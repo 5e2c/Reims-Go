@@ -133,3 +133,25 @@ func TestBuildUpdateOpenCoreArgs(t *testing.T) {
 		t.Fatalf("BuildUpdateOpenCoreArgs(false) = %q", gotOff)
 	}
 }
+
+func TestCreateDefaultNVMeAndPreview(t *testing.T) {
+	opts := CreateOpts{Name: "macos-tahoe", MacOS: "tahoe", CPUs: 8, Memory: "16G"}
+	if got := EffectiveCreateDiskController(opts); got != "nvme" {
+		t.Fatalf("EffectiveCreateDiskController default = %q, want nvme", got)
+	}
+	cmd, err := PreviewCreateCommand(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cmd, "&& reims-ctl set macos-tahoe --disk-controller nvme") {
+		t.Fatalf("PreviewCreateCommand missing nvme set step: %q", cmd)
+	}
+	opts.DiskController = "ahci"
+	cmdAhci, err := PreviewCreateCommand(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cmdAhci, "--disk-controller") {
+		t.Fatalf("PreviewCreateCommand should omit set step for ahci: %q", cmdAhci)
+	}
+}

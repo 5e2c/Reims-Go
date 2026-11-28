@@ -17,6 +17,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -67,11 +68,32 @@ func isRecoveryModeActive(d reims.VMDetail) bool {
 	return m == "on" || m == "want"
 }
 
+func (a *App) activeRuntimeHasPatch(substr string) bool {
+	a.mu.Lock()
+	cfgCopy := *a.cfg
+	a.mu.Unlock()
+	active, err := rt.ResolveActive(&cfgCopy)
+	if err != nil || active == nil {
+		return false
+	}
+	needle := strings.ToLower(substr)
+	for _, p := range active.Manifest.Patches {
+		if strings.Contains(strings.ToLower(p.Name), needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyProbedWHPXCompat pre-applies `-machine kernel-irqchip=off` on Windows 11
 // builds where WHvPartitionPropertyCodeNestedVirtualization is probed as
-// unsupported (e.g. hr=0x80370302), avoiding a noisy first-start crash & retry.
+// unsupported (e.g. hr=0x80370302) AND the active runtime lacks
+// qemu-whpx-nested-virt-nonfatal.patch, avoiding a noisy first-start crash & retry.
 func (a *App) applyProbedWHPXCompat(c *reims.Client, name string, rep host.Report, cur *reims.VMDetail) {
 	if rep.NeedsColdRebootWorkaround || !rep.WHPXCaps.KernelIrqchipAvailable || rep.WHPXCaps.NestedVirtProperty {
+		return
+	}
+	if a.activeRuntimeHasPatch("nested-virt-nonfatal") {
 		return
 	}
 	if reims.HasKernelIrqchipArg(cur.ExtraArgs) {

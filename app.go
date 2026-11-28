@@ -109,7 +109,14 @@ func (a *App) pollVMs(ctx context.Context) {
 			if err != nil {
 				continue
 			}
+			type pinCandidate struct {
+				name string
+				pid  int
+			}
+			var toPin []pinCandidate
 			a.mu.Lock()
+			loc := a.cfg.Locale
+			autoPin := a.cfg.AutoPinPCores
 			var b strings.Builder
 			for _, vm := range vms {
 				if tr, ok := a.transitions[vm.Name]; ok {
@@ -120,22 +127,46 @@ func (a *App) pollVMs(ctx context.Context) {
 						}
 					}
 				}
-				// Auto-pin P-cores once per running QEMU PID.
-				if a.cfg.AutoPinPCores && vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
+				if autoPin && vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
 					if cachedHost.HasHybridCores && cachedHost.PCoreMask > 0 {
-						if err := host.PinProcessToPCores(uint32(*vm.PID), cachedHost.PCoreMask); err == nil {
-							pinnedPIDs[*vm.PID] = true
-							a.emitLog(vm.Name, fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to %d P-cores", *vm.PID, cachedHost.PCoreCount))
-						} else {
-							pinnedPIDs[*vm.PID] = true
-							a.emitLog(vm.Name, fmt.Sprintf("[CPU] Warning: P-core pinning failed for PID %d: %v", *vm.PID, err))
-						}
+						pinnedPIDs[*vm.PID] = true
+						toPin = append(toPin, pinCandidate{name: vm.Name, pid: *vm.PID})
 					}
 				}
 				fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
 			}
 			sig := b.String()
 			a.mu.Unlock()
+			for _, cand := range toPin {
+				vmCPUs := 0
+				if c, cerr := a.client(); cerr == nil {
+					if det, derr := c.Show(ctx, cand.name); derr == nil {
+						vmCPUs = det.CPUs
+					}
+				}
+				safe, pThreads := host.CanSafelyPinPCores(cachedHost, vmCPUs)
+				if !safe {
+					if loc == i18n.ZhCN {
+						a.emitLog(cand.name, fmt.Sprintf("[CPU] 跳过 P 核绑定：虚拟机配置了 %d vCPU，而当前 CPU 仅有 %d 个 P 核（%d 个逻辑线程），强制绑核会引发核心超售与卡死，已使用全部核心运行",
+							vmCPUs, cachedHost.PCoreCount, pThreads))
+					} else {
+						a.emitLog(cand.name, fmt.Sprintf("[CPU] Skipped P-core pinning: VM has %d vCPUs, exceeding safe headroom for %d P-cores (%d logical CPUs); using all host CPUs to avoid spinlock stall",
+							vmCPUs, cachedHost.PCoreCount, pThreads))
+					}
+					continue
+				}
+				if err := host.PinProcessToPCores(uint32(cand.pid), cachedHost.PCoreMask); err == nil {
+					if loc == i18n.ZhCN {
+						a.emitLog(cand.name, fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 绑定到 %d 个 P 核（%d 个逻辑线程，掩码 %s；未占用 %d 个 E 核）",
+							cand.pid, cachedHost.PCoreCount, pThreads, cachedHost.PCoreMaskHex, cachedHost.ECoreCount))
+					} else {
+						a.emitLog(cand.name, fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to %d P-cores (%d logical CPUs, mask %s; %d E-cores excluded)",
+							cand.pid, cachedHost.PCoreCount, pThreads, cachedHost.PCoreMaskHex, cachedHost.ECoreCount))
+					}
+				} else {
+					a.emitLog(cand.name, fmt.Sprintf("[CPU] Warning: P-core pinning failed for PID %d: %v", cand.pid, err))
+				}
+			}
 			if sig != lastSig {
 				lastSig = sig
 				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)

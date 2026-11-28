@@ -374,6 +374,7 @@ export namespace reims {
 	    disk_size?: string;
 	    disk?: string;
 	    disk_mode?: string;
+	    disk_controller?: string;
 	    graphics?: string;
 	    gpu?: string;
 	    resolution?: string;
@@ -402,6 +403,7 @@ export namespace reims {
 	        this.disk_size = source["disk_size"];
 	        this.disk = source["disk"];
 	        this.disk_mode = source["disk_mode"];
+	        this.disk_controller = source["disk_controller"];
 	        this.graphics = source["graphics"];
 	        this.gpu = source["gpu"];
 	        this.resolution = source["resolution"];

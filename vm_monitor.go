@@ -364,6 +364,7 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 	case strings.Contains(lowExtra, "kernel-irqchip=on"):
 		irqMode = "on"
 	}
+	canPin, pThreads := host.CanSafelyPinPCores(rep, detail.CPUs)
 	if loc == i18n.ZhCN {
 		coldStr := "关闭"
 		if qmpAddr != "" {
@@ -371,7 +372,11 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 		}
 		pinStr := "关"
 		if pinPCores && rep.HasHybridCores {
-			pinStr = fmt.Sprintf("开(%dP)", rep.PCoreCount)
+			if canPin {
+				pinStr = fmt.Sprintf("开(%dP/%d线程)", rep.PCoreCount, pThreads)
+			} else {
+				pinStr = fmt.Sprintf("自动跳过(%d核≥%dP线程)", detail.CPUs, pThreads)
+			}
 		}
 		a.emitLog(name, fmt.Sprintf("[启动] 运行时 %s · %d 核 / %s（可用提交内存 %.1f GB）· 图形 %s · 磁盘 %s · irqchip=%s · 绑P核=%s · Win10冷重启=%s",
 			rtCommit, detail.CPUs, detail.Memory, rep.CommitAvailGB, detail.Graphics, strings.ToUpper(detail.DiskController), irqMode, pinStr, coldStr))
@@ -383,7 +388,11 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 	}
 	pinStr := "off"
 	if pinPCores && rep.HasHybridCores {
-		pinStr = fmt.Sprintf("on(%dP)", rep.PCoreCount)
+		if canPin {
+			pinStr = fmt.Sprintf("on(%dP/%dT)", rep.PCoreCount, pThreads)
+		} else {
+			pinStr = fmt.Sprintf("skipped(%dvCPU>=%dPT)", detail.CPUs, pThreads)
+		}
 	}
 	a.emitLog(name, fmt.Sprintf("[start] runtime %s · %d vCPU / %s (commit free %.1f GB) · graphics %s · disk %s · irqchip=%s · P-core=%s · Win10-cold-reboot=%s",
 		rtCommit, detail.CPUs, detail.Memory, rep.CommitAvailGB, detail.Graphics, strings.ToUpper(detail.DiskController), irqMode, pinStr, coldStr))

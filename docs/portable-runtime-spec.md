@@ -105,6 +105,8 @@ reims-runtime-<commit>/
 | 补丁 | 作用对象 | 解决的问题 | 状态 |
 | :--- | :--- | :--- | :--- |
 | `qemu-whpx-win10-compat.patch` | `vendor/qemu` 的 `target/i386/whpx/whpx-all.c` | ① `whpx_tsc_deadline_refused()`（`3210-3230`）原实现在真实分区上建、删 vCPU 0，Win10 19045 上随后 `whpx_init_vcpu()` 再次创建 vCPU 0 时必现 `WHvCreateVirtualProcessor` 返回 `E_INVALIDARG`（`hr=80070057`），改为独立临时探测分区；② `whpx_set_registers()`（`534`）直接调用 `WHvResetPartition` 未判空，Win10 19045 的 `WinHvPlatform.dll` 不导出该接口导致重置阶段必现 `0xc0000005 at 0x0` 崩溃（已核对导出表，10 个 supplemental API 中仅此一处漏判空） | 2026-11-28 实测复现并修复，待提交上游 PR（由人操作） |
+| `qemu-whpx-win10-startup-ipis.patch` | 同上（在前一项之后应用） | Win10 开启内核 irqchip 时转发多核 INIT/SIPI，避免 XNU 从核启动停住 | 已合入补丁队列，客体冷重启待验证，待提交上游 PR |
+| `qemu-whpx-nested-virt-nonfatal.patch` | 同上（在前两项之后应用） | 部分 Win11 宿主 `WHvSetPartitionProperty(NestedVirtualization)` 返回 `hr=0x80370302`（`WHV_E_UNKNOWN_PROPERTY`）导致 QEMU 在 `whpx-all.c:3479-3483` 直接致命退出，改为非致命警告并清零 `Bank1.NestedVirtSupport`，保留 `kernel-irqchip=on` 内核态 x2APIC 加速 | 2026-11-28 新增补丁，待编入下一版 candidate 运行时并在 Win11 真机冒烟验证后提 PR |
 
 ### 5.1 本机实测排障与待验证优化沉淀（2026-11-28，Win10 19045）
 1. **Win10 下默认关闭 `kernel-irqchip` 导致高 CPU 开销（待验证优化）**：

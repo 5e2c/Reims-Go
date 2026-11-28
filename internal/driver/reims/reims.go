@@ -87,10 +87,11 @@ type CreateOpts struct {
 	Installer  string `json:"installer,omitempty"`
 	CPUs       int    `json:"cpus,omitempty"`
 	Memory     string `json:"memory,omitempty"`
-	DiskSize   string `json:"disk_size,omitempty"`
-	Disk       string `json:"disk,omitempty"`
-	DiskMode   string `json:"disk_mode,omitempty"`
-	Graphics   string `json:"graphics,omitempty"`
+	DiskSize       string `json:"disk_size,omitempty"`
+	Disk           string `json:"disk,omitempty"`
+	DiskMode       string `json:"disk_mode,omitempty"`
+	DiskController string `json:"disk_controller,omitempty"`
+	Graphics       string `json:"graphics,omitempty"`
 	GPU        string `json:"gpu,omitempty"`
 	Resolution string `json:"resolution,omitempty"`
 	Displays   int    `json:"displays,omitempty"`
@@ -180,6 +181,9 @@ func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
 		if _, err := os.Stat(o.Disk); err != nil {
 			issues = append(issues, ValidationIssue{Field: "disk", Code: "disk_not_found", Message: "Selected disk image file does not exist"})
 		}
+	}
+	if dc := strings.ToLower(strings.TrimSpace(o.DiskController)); dc != "" && dc != "nvme" && dc != "ahci" && dc != "virtio" {
+		issues = append(issues, ValidationIssue{Field: "disk_controller", Code: "invalid_disk_controller", Message: "Disk controller must be nvme, ahci, or virtio"})
 	}
 	if o.Installer != "" {
 		if _, err := os.Stat(o.Installer); err != nil {
@@ -313,6 +317,18 @@ func BuildCreateArgs(o CreateOpts) ([]string, error) {
 	return args, nil
 }
 
+// EffectiveCreateDiskController returns the disk controller to apply to a newly
+// created VM. Defaults to NVMe because upstream reims-ctl confirms macOS
+// Recovery, installer, and installed macOS all support NVMe natively with lower
+// I/O overhead and TRIM/discard (upstream 3731afd vm.rs:188-190, qemu.rs:389-394).
+func EffectiveCreateDiskController(o CreateOpts) string {
+	dc := strings.ToLower(strings.TrimSpace(o.DiskController))
+	if dc == "" {
+		return "nvme"
+	}
+	return dc
+}
+
 // PreviewCreateCommand formats the exact CLI command shown on Step 5 of the wizard.
 func PreviewCreateCommand(o CreateOpts) (string, error) {
 	args, err := BuildCreateArgs(o)
@@ -328,7 +344,11 @@ func PreviewCreateCommand(o CreateOpts) (string, error) {
 			quoted = append(quoted, a)
 		}
 	}
-	return strings.Join(quoted, " "), nil
+	cmd := strings.Join(quoted, " ")
+	if dc := EffectiveCreateDiskController(o); dc != "ahci" {
+		cmd += fmt.Sprintf(" && reims-ctl set %s --disk-controller %s", o.Name, dc)
+	}
+	return cmd, nil
 }
 
 // BuildSetArgs converts SetOpts into reims-ctl set CLI arguments.

@@ -64,11 +64,52 @@ func TestEvaluateOptimizationsWin10AndWin11(t *testing.T) {
 		t.Fatalf("win11 cold_reboot = %+v", o)
 	}
 
+	// Win11 with nested-virt-nonfatal patch -> kernel_irqchip recommended even when probe returns 0x80370302.
+	opts11Patched := EvaluateOptimizations(win11BrokenNested, []string{"qemu-whpx-nested-virt-nonfatal.patch"})
+	if o := findOpt(t, opts11Patched, "kernel_irqchip"); o.Status != "recommended" || !o.Supported {
+		t.Fatalf("win11 with nested-virt-nonfatal patch = %+v", o)
+	}
+
 	// Win11 with full support.
 	win11BrokenNested.WHPXCaps.NestedVirtProperty = true
 	win11BrokenNested.WHPXCaps.NestedVirtProbeError = ""
 	opts11Ok := EvaluateOptimizations(win11BrokenNested, nil)
 	if o := findOpt(t, opts11Ok, "kernel_irqchip"); o.Status != "recommended" || !o.Supported {
 		t.Fatalf("win11 full support = %+v", o)
+	}
+}
+
+func TestCanSafelyPinPCores(t *testing.T) {
+	// Arrow Lake Core Ultra 9 285H: 6 P-cores with NO Hyper-Threading (6 logical CPUs).
+	arrowLake := Report{
+		HasHybridCores:   true,
+		PCoreCount:       6,
+		ECoreCount:       10,
+		PCoreMask:        0x3C03,
+		PCoreLogicalCPUs: []int{0, 1, 10, 11, 12, 13},
+	}
+	if ok, threads := CanSafelyPinPCores(arrowLake, 8); ok || threads != 6 {
+		t.Fatalf("arrowLake 8 vCPU: got (%v, %d), want (false, 6)", ok, threads)
+	}
+	if ok, threads := CanSafelyPinPCores(arrowLake, 6); ok || threads != 6 {
+		t.Fatalf("arrowLake 6 vCPU: got (%v, %d), want (false, 6)", ok, threads)
+	}
+	if ok, threads := CanSafelyPinPCores(arrowLake, 4); !ok || threads != 6 {
+		t.Fatalf("arrowLake 4 vCPU: got (%v, %d), want (true, 6)", ok, threads)
+	}
+
+	// Raptor Lake 6P with Hyper-Threading (12 logical CPUs).
+	raptorLake := Report{
+		HasHybridCores:   true,
+		PCoreCount:       6,
+		ECoreCount:       8,
+		PCoreMask:        0xFFF,
+		PCoreLogicalCPUs: []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+	}
+	if ok, threads := CanSafelyPinPCores(raptorLake, 8); !ok || threads != 12 {
+		t.Fatalf("raptorLake 8 vCPU: got (%v, %d), want (true, 12)", ok, threads)
+	}
+	if ok, threads := CanSafelyPinPCores(raptorLake, 12); ok || threads != 12 {
+		t.Fatalf("raptorLake 12 vCPU: got (%v, %d), want (false, 12)", ok, threads)
 	}
 }

@@ -338,6 +338,7 @@ export const App: React.FC = () => {
         memory: `${recommendedMemoryGB(state.host)}G`,
         disk_size: '128G',
         disk_mode: 'copy',
+        disk_controller: 'nvme',
         graphics: 'reims-vgpu',
         gpu: state.host.recommended_gpu?.vulkan_icd ?? 'auto',
         resolution: '1920x1080',

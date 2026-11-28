@@ -57,6 +57,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     disk_size: '128G',
     disk: '',
     disk_mode: 'copy',
+    disk_controller: 'nvme',
     graphics: 'reims-vgpu',
     gpu: host.recommended_gpu?.vulkan_icd ?? 'auto',
     resolution: '1920x1080',
@@ -305,27 +306,43 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
         )}
 
         {step === 3 && (
-          opts.source_mode !== 'disk' ? (
+          <>
+            {opts.source_mode !== 'disk' ? (
+              <div className="field">
+                <label className="field-label" htmlFor="vm-disk">{tr('diskSize')}</label>
+                {presets(['64G', '128G', '256G', '512G'], opts.disk_size, (s) => s, (disk_size) => set({ disk_size }))}
+                <input id="vm-disk" className="input" value={opts.disk_size ?? ''} onChange={(e) => set({ disk_size: e.target.value })} />
+                <span className="hint">{tr('diskSizeHint')}</span>
+              </div>
+            ) : (
+              <div className="field">
+                <label className="field-label" htmlFor="vm-diskmode">{tr('diskMode')}</label>
+                <select
+                  id="vm-diskmode"
+                  className="select"
+                  value={opts.disk_mode}
+                  onChange={(e) => set({ disk_mode: e.target.value as 'copy' | 'in-place' })}
+                >
+                  <option value="copy">{tr('diskModeCopy')}</option>
+                  <option value="in-place">{tr('diskModeInPlace')}</option>
+                </select>
+              </div>
+            )}
             <div className="field">
-              <label className="field-label" htmlFor="vm-disk">{tr('diskSize')}</label>
-              {presets(['64G', '128G', '256G', '512G'], opts.disk_size, (s) => s, (disk_size) => set({ disk_size }))}
-              <input id="vm-disk" className="input" value={opts.disk_size ?? ''} onChange={(e) => set({ disk_size: e.target.value })} />
-              <span className="hint">{tr('diskSizeHint')}</span>
-            </div>
-          ) : (
-            <div className="field">
-              <label className="field-label" htmlFor="vm-diskmode">{tr('diskMode')}</label>
+              <label className="field-label" htmlFor="vm-diskctl">{tr('diskController')}</label>
               <select
-                id="vm-diskmode"
+                id="vm-diskctl"
                 className="select"
-                value={opts.disk_mode}
-                onChange={(e) => set({ disk_mode: e.target.value as 'copy' | 'in-place' })}
+                value={opts.disk_controller ?? 'nvme'}
+                onChange={(e) => set({ disk_controller: e.target.value as 'nvme' | 'ahci' | 'virtio' })}
               >
-                <option value="copy">{tr('diskModeCopy')}</option>
-                <option value="in-place">{tr('diskModeInPlace')}</option>
+                <option value="nvme">NVMe ({locale === 'zh-CN' ? '推荐' : 'Recommended'})</option>
+                <option value="ahci">SATA (AHCI)</option>
+                {opts.source_mode === 'disk' && <option value="virtio">VirtIO</option>}
               </select>
+              <span className="hint">{tr('diskControllerNvmeHint')}</span>
             </div>
-          )
+          </>
         )}
 
         {step === 4 && (
@@ -499,9 +516,12 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
     {
       step: 3,
       title: 'step3',
-      rows: opts.source_mode !== 'disk'
-        ? [{ label: tr('diskSize'), value: tr('summaryDiskGrow', { size: formatMemory(opts.disk_size ?? '') }) }]
-        : [{ label: tr('diskMode'), value: tr(opts.disk_mode === 'in-place' ? 'diskModeInPlace' : 'diskModeCopy') }],
+      rows: [
+        ...(opts.source_mode !== 'disk'
+          ? [{ label: tr('diskSize'), value: tr('summaryDiskGrow', { size: formatMemory(opts.disk_size ?? '') }) }]
+          : [{ label: tr('diskMode'), value: tr(opts.disk_mode === 'in-place' ? 'diskModeInPlace' : 'diskModeCopy') }]),
+        { label: tr('diskController'), value: (opts.disk_controller ?? 'nvme').toUpperCase() === 'AHCI' ? 'SATA' : (opts.disk_controller ?? 'nvme').toUpperCase() },
+      ],
     },
     {
       step: 4,

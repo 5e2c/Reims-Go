@@ -154,6 +154,7 @@ export interface CreateOpts {
   disk_size?: string
   disk?: string
   disk_mode?: 'copy' | 'in-place'
+  disk_controller?: 'nvme' | 'ahci' | 'virtio'
   graphics: 'reims-vgpu' | 'vmware-svga'
   gpu: string
   resolution: string

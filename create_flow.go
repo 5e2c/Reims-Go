@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/installer"
@@ -63,11 +64,18 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 	}
 
 	err = c.Create(ctx, opts, w, w)
-	finishTask(err)
 	if err != nil {
+		finishTask(err)
 		a.emitLog(opts.Name, "Create error: "+err.Error())
 		return err
 	}
+	if dc := reims.EffectiveCreateDiskController(opts); dc != "ahci" {
+		a.emitLog(opts.Name, fmt.Sprintf("Setting disk controller for %s to %s...", opts.Name, strings.ToUpper(dc)))
+		if serr := c.Set(ctx, reims.SetOpts{Name: opts.Name, DiskController: dc}, w, w); serr != nil {
+			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not switch disk controller to %s (keeping SATA/AHCI): %v", dc, serr))
+		}
+	}
+	finishTask(nil)
 	a.emitLog(opts.Name, "VM "+opts.Name+" ready.")
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	if startAfterCreate {
