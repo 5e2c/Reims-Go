@@ -18,7 +18,7 @@ import (
 func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime available", flag.ContinueOnError)
 	candidate := fs.Bool("candidate", cfg.RuntimeChannel == rt.ChannelCandidate, "Include candidate runtimes")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
 	list, err := rt.DefaultSource().ListRemote(context.Background(), *candidate)
@@ -48,7 +48,7 @@ func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) err
 func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime fetch", flag.ContinueOnError)
 	candidate := fs.Bool("candidate", cfg.RuntimeChannel == rt.ChannelCandidate, "Allow candidate runtimes for \"latest\"")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
 	want := fs.Arg(0)
@@ -96,4 +96,19 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	}
 	fmt.Println(i18n.T(loc, "runtime.activated", r.Commit))
 	return nil
+}
+
+// flagsFirst moves "-x" arguments before positional ones, so
+// "fetch latest --candidate" works like "fetch --candidate latest" (the flag
+// package stops at the first positional argument).
+func flagsFirst(args []string) []string {
+	var flags, rest []string
+	for _, a := range args {
+		if len(a) > 1 && a[0] == '-' {
+			flags = append(flags, a)
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	return append(flags, rest...)
 }

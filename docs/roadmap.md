@@ -32,7 +32,8 @@ flowchart LR
 **目标**：先用纯 Go 打通所有底层能力与单元测试，确保 CLI 单独就能跑完整个生命周期。
 
 - [ ] **M1.1**：`internal/config` + `internal/i18n` — 实现配置持久化（`locale: zh-CN | en-US`、`data_root`）与双语消息字典；`internal/host` 实现 Windows 原生体检（`*_windows.go`：含 WHPX、**物理内存与可用提交内存 `FreeVirtualMemory` 安全档位推荐**、Vulkan ICD、P/E 核拓扑）与非 Windows 桩（`*_other.go`，确保 macOS 开发环境可直接 `go test ./...`）。
-- [ ] **M1.2**：`internal/runtime` — 实现便携运行时导入（本地 `.tar.zst` 与 HTTP 下载）、SHA256 校验、原子解压、版本切换与子进程环境变量构造（`XDG_*` + `REIMS_CTL_QEMU`）。
+- [x] **M1.2**：`internal/runtime` — 实现便携运行时导入（本地 `.tar.zst` 与 HTTP 下载）、SHA256 校验、原子解压、版本切换与子进程环境变量构造（`XDG_*` + `REIMS_CTL_QEMU`）。
+  - 2026-11-28：补上在线安装，运行时从本仓库的 GitHub Release 下载（`runtime-<commit>` tag，候选版和稳定版两个通道），支持续传，并对照 `SHA256SUMS.txt` 校验。CLI 用 `reims-go runtime available` 和 `reims-go runtime fetch [commit]`；界面在宿主页和首次启动页。细节见 `portable-runtime-spec.md` 第 4 节。
 - [x] **M1.3**：`internal/installer` — 封装 `reims-util offline-installer list --json`、`reims-util offline-installer <ver> -o <DataRoot>\data\reims-ctl\installers --json` 与 `reims-ctl downloads`：实现结构化 JSON 进度流解析、取消/断点续传与缓存清理。
   - 2026-11-28 完成。
     - CLI：`reims-go installer list | download <版本> | cached | delete <文件名>`。
@@ -64,6 +65,7 @@ flowchart LR
 **目标**：做成真正给普通开发者/自己点几下就能用的轻量桌面应用。
 
 - [ ] **M2.1**：**首次启动向导（中英双语实时切换）** — 自动识别系统语言（支持顶部一键切换 `中文 / English`）；展示环境体检卡片（WHPX、**提交内存与推荐 RAM**、显卡、磁盘）；WHPX 未开时提供「一键提权启用并重启」按钮；引导选择非 C 盘数据目录并一键安装/导入便携运行时。
+  - 2026-11-28 已完成一部分。首次启动先选数据目录：推荐有空间的非系统盘，USB 外置盘排在最后并标出风险，也可以手填路径；选好后进入运行时在线安装，这一步可以跳过。已有安装会被直接沿用，不再询问。选择结果记在 `%APPDATA%eims-go\location.json`（只有这一个小文件放在数据目录之外）。环境体检卡片和一键启用 WHPX 还没并进这个流程。
 - [ ] **M2.2**：**离线安装包下载管理器（核心体验）** — 调用 `reims-util --json` 展示可选 macOS Tahoe 精确版本，在 GUI 内直接触发宿主机直连下载、实时显示进度条 / 速率 / 已下体积 / 自动重试状态、支持「暂停/取消」与「断点续传」，并可视化管理 `<DataRoot>\data\reims-ctl\installers` 缓存。
 - [ ] **M2.3**：**VM 主面板与创建/装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 实例列表、实时状态、一键启停与串口/图形日志抽屉；新建默认推荐复用本地离线包（附 `--network false`，启动前校验提交内存），装机侧边栏展示离线安装 3 步引导（抹盘 APFS → `sh /Volumes/Installer/install-macos.sh` → 一键 **弹出安装盘并恢复网络**）。
 - [ ] **M2.4**：打包为单文件 `reims-go.exe`（验证体积与冷启动速度）。

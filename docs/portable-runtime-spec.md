@@ -89,6 +89,12 @@ reims-runtime-<commit>/
 ## 4. 打包与发布流水线（M0 / M4）
 
 - **本地打包验证（M0）**：编写 `scripts/pack-runtime.ps1`，直接从本机已编译的 `reims-vgpu` 产物生成 `reims-runtime-win-x64-3731afd.tar.zst` 与 `manifest.json`（含 SHA256），验证纯净解压启动。
+- **本地打包与发布（2026-11-28 起）**：`pwsh -File scripts/pack-runtime.ps1 -Channel candidate` 一次产出三个文件：运行时包、对应源码包 `reims-runtime-src-<commit>.tar.zst`、覆盖两者的 `SHA256SUMS.txt`。
+  - **打包前的检查**：脚本先核对每个补丁是否与构建目录里的 diff 完全一致；不一致、或者构建目录里有未登记的改动，就直接停止，不会自动修改补丁。
+  - **manifest 版本 2**：比版本 1 多记录 `vendor_qemu_commit`、`util_commit`、`metal2vulkan_commit`、`patches`（名称、作用对象、SHA256）、`channel`、`source_package`。`dll_count` 改为按实际文件统计；版本 1 的统计有误，记为 0。
+  - **发布位置**：运行时发布在 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go/releases) 的 GitHub Release。tag 为 `runtime-<commit>`，附件就是上面三个文件。GitHub 的预发布对应 `candidate`，正式发布对应 `stable`。三个附件缺任何一个，客户端就不会列出这个版本。
+  - **客户端安装**（`internal/runtime/remote.go`）：从 GitHub API 列出版本 → 下载运行时包，支持续传 → 对照 `SHA256SUMS.txt` 校验，不一致就丢弃 → 用原有的导入流程解压并激活 → 删除下载的压缩包。
+  - **已发布**：`runtime-3731afd`，候选版。实测从 GitHub 下载 169 MB、校验、解压、激活，全程约 75 秒。
 - **自动化 CI（M4）**：在 GitHub Actions `windows-latest` runner 上使用 MSYS2 CLANG64，先打上第 5 节的补丁队列，再执行上游构建脚本，产出 `reims-runtime-win-x64-<commit>.tar.zst`、`SHA256SUMS.txt` 和对应源码包（第 7 节）。CI 产物只进 `candidate` 通道，不直接发给用户（第 6 节）。
 - **CI 测不到 Win10**：`windows-latest` 是 Windows Server 2022/2025，复现不了第 5 节的 Win10 问题，而且 GitHub 托管 runner 一般不提供 WHPX。CI 只能保证「能构建、`-device help` 列出 `reims-graphics-pci`」，能不能启动 VM 要靠第 6 节的本机冒烟测试。
 
@@ -132,5 +138,10 @@ reims-runtime-<commit>/
 - `reims-vgpu`（含 `reims-ctl`）、`qemu-reims-vgpu`（**含本地补丁**）、`metal2vulkan`、`reims-util` 在所用 commit 的源码包；
 - 运行时里 MSYS2 CLANG64 DLL 对应的包名、版本，以及其中 LGPL/GPL 组件（如 glib）的源码或获取方式（具体清单**待 M0.1 打包时列出**）；
 - `licenses/` 里的许可证全文。
+
+2026-11-28 的做法（`runtime-3731afd`）：
+- **源码包内容**：四个上游仓库在对应 commit 的原始源码树（用 `git archive` 导出），加上构建时下载的 QEMU meson 子项目、`patches/` 里的补丁原文和重建说明。补丁不预先打在源码树上，由使用者按说明自行应用；已实测两个补丁都能直接打到这份源码上。
+- **DLL**：71 个 DLL 全部来自 55 个 MSYS2 包，`MSYS2-PACKAGES.txt` 按 DLL 列出所属包和版本，并给出源码下载地址（`repo.msys2.org/mingw/sources/` 和 MINGW-packages）。
+- **待人确认**：对 LGPL/GPL 的 DLL，只给出精确版本和源码获取地址，没有把源码一并打进 Release，这是否足够需要由人判断。如果不够，就把对应的 `.src.tar.zst` 一起放进源码包，预计会增加几百 MB。
 
 `reims-go` 外壳用 MIT，前提是它和这些组件只通过独立进程交互，不链接它们。

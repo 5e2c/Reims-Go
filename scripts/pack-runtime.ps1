@@ -263,7 +263,7 @@ $manifest = [ordered]@{
     built_at           = (Get-Date).ToString('o')
     file_count         = $allFiles.Count + 1
     dll_count          = $dlls.Count
-    raw_bytes          = ($allFiles | Measure-Object Length -Sum).Sum
+    raw_bytes          = [int64](($allFiles | Measure-Object Length -Sum).Sum)  # PowerShell 7 sums to a double; JSON must stay an integer
     sha256             = $hashes
 }
 Write-Utf8 "$bundleDir\manifest.json" ($manifest | ConvertTo-Json -Depth 5)
