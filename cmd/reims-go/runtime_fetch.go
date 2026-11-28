@@ -96,8 +96,8 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	}
 	fmt.Println(i18n.T(loc, "runtime.activated", r.Commit))
 	return nil
-}
-
+}
+
 // flagsFirst moves "-x" arguments before positional ones, so
 // "fetch latest --candidate" works like "fetch --candidate latest" (the flag
 // package stops at the first positional argument).
