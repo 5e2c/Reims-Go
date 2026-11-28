@@ -9,6 +9,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -77,7 +78,7 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 		return fmt.Errorf("CoW overlay file already exists: %s", overlayPath)
 	}
 
-	w := &logWriter{emit: func(line string) { a.emitLog(cloneName, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(cloneName, line) })
 	env := rt.BuildChildEnv(&cfgCopy, *active)
 	a.emitLog(cloneName, fmt.Sprintf("Creating CoW overlay for %s backed by %s...", cloneName, filepath.Base(srcDisk)))
 	if err := reims.CreateCoWOverlay(ctx, active.QemuImgPath(), env, srcDisk, overlayPath, w, w); err != nil {
@@ -117,7 +118,11 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 	}
 	if src.GuestLang != "" {
 		if cloned, serr := c.Show(ctx, cloneName); serr == nil && cloned.Directory != "" {
-			if lerr := a.applyGuestLang(ctx, cloneName, cloned.Directory, src.GuestLang, false); lerr != nil {
+			prep, lerr := a.prep(cloneName)
+			if lerr == nil {
+				lerr = prep.ApplyGuestLang(ctx, cloned.Directory, src.GuestLang, false)
+			}
+			if lerr != nil {
 				a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone language (%s): %v", src.GuestLang, lerr))
 			}
 		}

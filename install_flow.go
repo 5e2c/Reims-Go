@@ -7,17 +7,12 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
-	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -27,157 +22,12 @@ import (
 //   - "on":      --boot-selection=true is active on opencore.qcow2.
 //   - "restore": FinishInstall ran while VM was running; apply --boot-selection=false before next start.
 //   - "":        Normal direct boot (file absent).
-const recoveryPickerMarkerFile = ".reims-go-recovery-picker"
-
-func recoveryPickerMarker(vmDir string) string {
-	if vmDir == "" {
-		return ""
-	}
-	return filepath.Join(vmDir, recoveryPickerMarkerFile)
-}
-
-func readRecoveryPickerMarker(vmDir string) string {
-	p := recoveryPickerMarker(vmDir)
-	if p == "" {
-		return ""
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
-
-func writeRecoveryPickerMarker(vmDir, state string) {
-	p := recoveryPickerMarker(vmDir)
-	if p == "" {
-		return
-	}
-	if state == "" {
-		_ = os.Remove(p)
-		return
-	}
-	_ = os.WriteFile(p, []byte(state), 0o644)
-}
-
 func isRecoveryModeActive(d reims.VMDetail) bool {
 	if d.HasInstaller {
 		return true
 	}
-	m := readRecoveryPickerMarker(d.Directory)
+	m := vmstart.ReadRecoveryMarker(d.Directory)
 	return m == "on" || m == "want"
-}
-
-func (a *App) activeRuntimeHasPatch(substr string) bool {
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
-	active, err := rt.ResolveActive(&cfgCopy)
-	if err != nil || active == nil {
-		return false
-	}
-	needle := strings.ToLower(substr)
-	for _, p := range active.Manifest.Patches {
-		if strings.Contains(strings.ToLower(p.Name), needle) {
-			return true
-		}
-	}
-	return false
-}
-
-// applyProbedWHPXCompat pre-applies `-machine kernel-irqchip=off` on Windows 11
-// builds where WHvPartitionPropertyCodeNestedVirtualization is probed as
-// unsupported (e.g. hr=0x80370302) AND the active runtime lacks
-// qemu-whpx-nested-virt-nonfatal.patch, avoiding a noisy first-start crash & retry.
-func (a *App) applyProbedWHPXCompat(c *reims.Client, name string, rep host.Report, cur *reims.VMDetail) {
-	if rep.NeedsColdRebootWorkaround || !rep.WHPXCaps.KernelIrqchipAvailable || rep.WHPXCaps.NestedVirtProperty {
-		return
-	}
-	if a.activeRuntimeHasPatch("nested-virt-nonfatal") {
-		return
-	}
-	if reims.HasKernelIrqchipArg(cur.ExtraArgs) {
-		return
-	}
-	merged := reims.MergeKernelIrqchipOffArgs(cur.ExtraArgs)
-	if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
-		return
-	}
-	cur.ExtraArgs = merged
-	a.mu.Lock()
-	loc := a.cfg.Locale
-	a.mu.Unlock()
-	code := rep.WHPXCaps.NestedVirtProbeError
-	if code == "" {
-		code = "unsupported"
-	}
-	if loc == i18n.ZhCN {
-		a.emitLog(name, fmt.Sprintf("[兼容] 当前 Windows 不支持嵌套虚拟化属性（%s），已自动启用 kernel-irqchip=off", code))
-	} else {
-		a.emitLog(name, fmt.Sprintf("[compat] Host rejects nested-virtualization property (%s); enabled kernel-irqchip=off automatically", code))
-	}
-}
-
-// syncOfflineHelper prepares and attaches the REIMSHELP HFS+ helper disk when a
-// VM boots with an offline installer attached, or strips it once ejected.
-func (a *App) syncOfflineHelper(c *reims.Client, name string, cur *reims.VMDetail) {
-	ctx := context.Background()
-	if cur.HasInstaller && reims.IsOfflineInstallerPath(cur.InstallerPath) {
-		a.mu.Lock()
-		cacheDir := a.cfg.XDGCacheDir()
-		a.mu.Unlock()
-		a.emitLog(name, "Preparing offline install helper disk (REIMSHELP)...")
-		helperPath, err := installer.EnsureOfflineHelperImage(cacheDir, cur.InstallerPath)
-		if err != nil {
-			a.emitLog(name, "Warning: offline install helper disk skipped: "+err.Error())
-			return
-		}
-		merged := reims.MergeOfflineHelperArgs(cur.ExtraArgs, helperPath)
-		if merged != cur.ExtraArgs {
-			if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
-				a.emitLog(name, "Warning: could not attach REIMSHELP disk: "+err.Error())
-				return
-			}
-			cur.ExtraArgs = merged
-		}
-		return
-	}
-	stripped := reims.StripOfflineHelperArgs(cur.ExtraArgs)
-	if stripped != cur.ExtraArgs {
-		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &stripped}, io.Discard, io.Discard); err == nil {
-			cur.ExtraArgs = stripped
-		}
-	}
-}
-
-// syncRecoveryBootPicker reconciles OpenCore's ShowPicker flag when a VM was
-// switched into or out of recovery mode while running (update-opencore requires
-// a stopped VM: upstream 3731afd opencore.rs:400-402).
-func (a *App) syncRecoveryBootPicker(c *reims.Client, name string, cur *reims.VMDetail) {
-	marker := readRecoveryPickerMarker(cur.Directory)
-	if marker == "" {
-		return
-	}
-	ctx := context.Background()
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
-	switch marker {
-	case "want":
-		a.emitLog(name, "Enabling OpenCore boot picker for recovery mode...")
-		if err := c.UpdateOpenCore(ctx, name, true, w, w); err != nil {
-			a.emitLog(name, "Warning: could not enable OpenCore boot picker: "+err.Error())
-			return
-		}
-		writeRecoveryPickerMarker(cur.Directory, "on")
-		a.replaySavedGuestLang(ctx, name, cur.Directory)
-	case "restore":
-		a.emitLog(name, "Restoring OpenCore direct boot after exiting recovery mode...")
-		if err := c.UpdateOpenCore(ctx, name, false, w, w); err != nil {
-			a.emitLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
-			return
-		}
-		writeRecoveryPickerMarker(cur.Directory, "")
-		a.replaySavedGuestLang(ctx, name, cur.Directory)
-	}
 }
 
 func (a *App) pickCachedRecoveryInstaller() (string, error) {
@@ -234,13 +84,13 @@ func (a *App) EnterRecovery(name string) error {
 	if err != nil {
 		return err
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	ctx := context.Background()
 
 	if a.isVMRunning(ctx, c, name, d) {
-		marker := readRecoveryPickerMarker(d.Directory)
+		marker := vmstart.ReadRecoveryMarker(d.Directory)
 		if marker != "on" {
-			writeRecoveryPickerMarker(d.Directory, "want")
+			vmstart.WriteRecoveryMarker(d.Directory, "want")
 			a.mu.Lock()
 			a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
 				Field: "recovery",
@@ -255,8 +105,10 @@ func (a *App) EnterRecovery(name string) error {
 		if err := c.UpdateOpenCore(ctx, name, true, w, w); err != nil {
 			return err
 		}
-		writeRecoveryPickerMarker(d.Directory, "on")
-		a.replaySavedGuestLang(ctx, name, d.Directory)
+		vmstart.WriteRecoveryMarker(d.Directory, "on")
+		if prep, err := a.prep(name); err == nil {
+			prep.ReplayGuestLang(ctx, d.Directory)
+		}
 		a.emitLog(name, "Recovery mode enabled for "+name+" (pick Recovery in OpenCore boot menu)")
 	}
 	if a.ctx != nil {
@@ -288,7 +140,7 @@ func (a *App) AttachInstaller(name, installerPath string) (string, error) {
 			return "", errors.New("no cached installer image found")
 		}
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	ctx := context.Background()
 
 	base := filepath.Base(path)
@@ -388,7 +240,7 @@ func (a *App) FinishInstall(name string) error {
 	if err != nil {
 		return err
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	ctx := context.Background()
 
 	if d.HasInstaller {
@@ -424,7 +276,7 @@ func (a *App) FinishInstall(name string) error {
 	}
 
 	running := a.isVMRunning(ctx, c, name, d)
-	marker := readRecoveryPickerMarker(d.Directory)
+	marker := vmstart.ReadRecoveryMarker(d.Directory)
 	if running {
 		var diffs []PendingChange
 		if d.HasInstaller {
@@ -438,9 +290,9 @@ func (a *App) FinishInstall(name string) error {
 		}
 		switch marker {
 		case "want":
-			writeRecoveryPickerMarker(d.Directory, "")
+			vmstart.WriteRecoveryMarker(d.Directory, "")
 		case "on":
-			writeRecoveryPickerMarker(d.Directory, "restore")
+			vmstart.WriteRecoveryMarker(d.Directory, "restore")
 			diffs = append(diffs, PendingChange{Field: "recovery", From: "on", To: "off"})
 		}
 		if len(diffs) > 0 {
@@ -454,11 +306,13 @@ func (a *App) FinishInstall(name string) error {
 			if err := c.UpdateOpenCore(ctx, name, false, w, w); err != nil {
 				a.emitLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
 			} else {
-				writeRecoveryPickerMarker(d.Directory, "")
-				a.replaySavedGuestLang(ctx, name, d.Directory)
+				vmstart.WriteRecoveryMarker(d.Directory, "")
+				if prep, err := a.prep(name); err == nil {
+					prep.ReplayGuestLang(ctx, d.Directory)
+				}
 			}
 		} else if marker != "" {
-			writeRecoveryPickerMarker(d.Directory, "")
+			vmstart.WriteRecoveryMarker(d.Directory, "")
 		}
 	}
 	a.emitLog(name, "Exited recovery mode")
@@ -485,7 +339,7 @@ func (a *App) UpgradeDiskToNVMe(name string) error {
 	if strings.EqualFold(d.DiskController, "nvme") {
 		return nil
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	ctx := context.Background()
 	a.emitLog(name, "Upgrading disk controller for "+name+" to NVMe...")
 	if err := c.Set(ctx, reims.SetOpts{Name: name, DiskController: "nvme"}, w, w); err != nil {

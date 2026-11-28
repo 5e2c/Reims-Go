@@ -11,6 +11,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -174,7 +175,7 @@ func (a *App) AttachGuestTools(name string) error {
 		return fmt.Errorf("build REIMSTOOLS disk: %w", err)
 	}
 	merged := reims.MergeGuestToolsArgs(d.ExtraArgs, imgPath)
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	ctx := context.Background()
 	if merged != d.ExtraArgs {
 		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &merged}, w, w); err != nil {
@@ -210,7 +211,7 @@ func (a *App) DetachGuestTools(name string) error {
 	}
 	stripped := reims.StripGuestToolsArgs(d.ExtraArgs)
 	ctx := context.Background()
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	if stripped != d.ExtraArgs {
 		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &stripped}, w, w); err != nil {
 			return err

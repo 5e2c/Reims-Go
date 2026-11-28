@@ -19,6 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 func main() {
@@ -262,11 +263,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
 	}
-	active, err := rt.ResolveActive(cfg)
+	prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	if err != nil {
-		return fmt.Errorf("%s", i18n.T(loc, "err.runtime_not_installed"))
+		return err
 	}
-	client := reims.NewClient(cfg, *active)
+	client, active := prep.Client, &prep.Runtime
 	ctx := context.Background()
 
 	switch args[0] {
@@ -339,18 +340,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			} else if vmDir == "" {
 				vmDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", name)
 			}
-			if werr := opencore.WriteSavedGuestLang(vmDir, opts.GuestLang); werr != nil {
-				fmt.Fprintf(os.Stderr, "Warning: could not save macOS language preference: %v\n", werr)
-			} else if ocPath := opencore.ResolveOpenCorePath(vmDir); ocPath != "" {
-				if _, perr := opencore.PatchImagePrevLang(ctx, ocPath, opts.GuestLang, active.QemuImgPath(), client.Env); perr != nil {
-					fmt.Fprintf(os.Stderr, "Warning: could not apply macOS language (%s) to OpenCore: %v\n", opts.GuestLang, perr)
-				}
+			if lerr := prep.ApplyGuestLang(ctx, vmDir, opts.GuestLang, false); lerr != nil {
+				fmt.Fprintf(os.Stderr, "Warning: could not apply macOS language (%s): %v\n", opts.GuestLang, lerr)
 			}
 		}
 		if startAfterCreate {
-			if err := client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {
-				fmt.Fprintln(os.Stderr, msg)
-			}); err != nil {
+			if err := startVM(ctx, cfg, prep, name); err != nil {
 				return err
 			}
 		}
@@ -388,24 +383,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 		}
 		if setOpts.GuestLang != "" {
-			norm, err := opencore.NormalizeGuestLang(setOpts.GuestLang)
-			if err != nil {
-				return err
-			}
 			d, err := client.Show(ctx, setOpts.Name)
 			if err != nil {
 				return err
 			}
-			if err := opencore.WriteSavedGuestLang(d.Directory, norm); err != nil {
+			if err := prep.ApplyGuestLang(ctx, d.Directory, setOpts.GuestLang, d.State == "running"); err != nil {
 				return err
-			}
-			if d.State == "running" {
-				fmt.Printf("%s: macOS language (%s) saved; applies on next start\n", setOpts.Name, norm)
-			} else if ocPath := opencore.ResolveOpenCorePath(d.Directory); ocPath != "" {
-				if _, err := opencore.PatchImagePrevLang(ctx, ocPath, norm, active.QemuImgPath(), client.Env); err != nil {
-					return err
-				}
-				fmt.Printf("%s: macOS language set to %s\n", setOpts.Name, norm)
 			}
 		}
 		return nil
@@ -413,18 +396,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm start <name>")
 		}
-		if d, serr := client.Show(ctx, args[1]); serr == nil && d.Directory != "" {
-			if saved := opencore.ReadSavedGuestLang(d.Directory); saved != "" {
-				if ocPath := opencore.ResolveOpenCorePath(d.Directory); ocPath != "" {
-					if _, perr := opencore.PatchImagePrevLang(ctx, ocPath, saved, active.QemuImgPath(), client.Env); perr != nil {
-						fmt.Fprintf(os.Stderr, "Warning: could not apply macOS language (%s) to OpenCore: %v\n", saved, perr)
-					}
-				}
-			}
-		}
-		return client.StartWithCompat(ctx, args[1], os.Stdout, os.Stderr, func(msg string) {
-			fmt.Fprintln(os.Stderr, msg)
-		})
+		return startVM(ctx, cfg, prep, args[1])
 	case "stop":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm stop <name>")

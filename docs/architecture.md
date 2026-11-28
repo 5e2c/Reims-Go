@@ -10,7 +10,6 @@
 4. **C 盘零污染**：所有运行时、下载缓存、VM 磁盘与快照严格留在用户选定的 `<DataRoot>` 下。
 5. **Day-1 中英双语（`zh-CN` / `en-US`）**：前端界面、装机引导文案（默认贴合简体中文 macOS 恢复与安装界面术语，如「磁盘工具 → 抹掉为 APFS → 重新安装 macOS」）与 CLI 输出从第一天即内置双语字典，自动跟随系统语言并支持在界面顶部实时切换（持久化到 `reims-go.json`）。
 6. **跨平台开发友好**：虽然宿主机运行目标优先面向 Windows x86-64（WHPX），但所有 Windows 原生 API（`WinHvPlatform.dll`、注册表 Vulkan ICD、`GetLogicalProcessorInformationEx`、进程亲和性）严格隔离在 `*_windows.go` 构建标签中，提供 `*_other.go` 桩实现，确保在中文 macOS 开发环境上也能直接进行前端开发、`go build` 与 `go test ./...`。
-7. **面向未来扩展**：驱动层抽象出 `Engine` 接口，当前实现 `reims`（macOS x86-64 WHPX），预留扩展位以对接后续 `vphone`（iOS）或远程宿主模式。
 
 ## 2. 总体分层架构
 
@@ -18,15 +17,15 @@
 flowchart TB
     subgraph UI["交互层"]
         GUI["Wails 桌面界面\n(React / Vite + WebView2)"]
-        CLI["CLI 子命令\n(reims-go doctor/runtime/vm/clone/exec)"]
+        CLI["CLI 子命令\n(reims-go doctor/runtime/installer/vm)"]
     end
 
     subgraph Core["Go 核心服务层 (internal/)"]
         Preflight["host/ 环境体检与调优\n(WHPX检测与一键提权、提交内存预检、\nVulkan ICD扫描、P/E核亲和性绑核)"]
         RuntimeMgr["runtime/ 便携运行时管理\n(Release拉取、SHA256校验、\n原子解压、版本切换与回滚)"]
         InstallerMgr["installer/ 离线安装包下载管理\n(reims-util --json 宿主机直连下载、\n断点续传、版本目录与缓存清理)"]
-        VMMgr["vm/ 生命周期与工作流\n(向导创建、日志流、eject、\nGolden Image、CoW 派生与快照)"]
-        Control["control/ 带外控制\n(独立QMP客户端、SSH执行、\n截屏与状态监控)"]
+        VMMgr["driver/reims 与 App 编排\n(创建、启停、eject、日志流、\nCoW 派生、磁盘扩容与回收)"]
+        Control["qmp/ guesttools/ opencore/\n(QMP 键入与截屏、冷重启监视、\n剪贴板与共享目录、客体语言)"]
     end
 
     subgraph External["外部运行时（独立子进程，全部在 DataRoot 下）"]
@@ -60,18 +59,17 @@ flowchart TB
 
 ### 3.2 `internal/runtime` — 便携运行时管理
 - 维护 `<DataRoot>\runtimes\` 下的多版本便携运行时包：
-  - **可选 CDN / 镜像端点 + 环境自动探测**：支持配置多下载端点（`GitHub 官方`、可选国内加速镜像或用户自定义镜像前缀）及「导入本地 `.tar.zst` 包」离线安装；拉取前对已启用端点并行发轻量 `HEAD` 探测（2 秒超时），按延迟自动择优，也允许用户在设置中手动锁定端点；
+  - **来源**：本仓库的 GitHub Release（tag `runtime-<commit>`，预发布为 `alpha`（CI 每天自动构建），正式发布为 `stable`），支持断点续传，并对照 `SHA256SUMS.txt` 校验；也可以导入本地 `.tar.zst` 包。下载端点只有这一个，没有镜像，也不测速选路；
   - 校验 `manifest.json` 与 SHA256 后解压至 `<commit>.tmp` 再原子重命名，失败不破坏现有版本；
   - 统一构造子进程环境（`XDG_*`、`REIMS_CTL_QEMU`、`PATH`），彻底消除对用户全局环境变量与 C 盘的依赖；
-  - **可承接上游未来官方发布**：运行时源采用清单化拉取协议，若上游 `steelbrain/reims-vgpu` 日后提供官方 Windows 预编译包，可直接切换源承接。
 
 ### 3.3 `internal/installer` — GUI 离线安装包下载管理器（2026-11-28 实测沉淀）
 - **背景与痛点**：实测通过在线恢复镜像（`--macos tahoe`）在 Guest Recovery 内经 QEMU 用户态 NAT（`slirp`）拉取 ~17 GB 系统包时，受限于 Apple CDN 频繁 `Peer disconnected` 与 `OSISDownloadOperation` 抗断流能力弱，极易在耗时数十分钟后接近完成时失败重来。
 - **方案设计（基于 `reims-util 0.1.0` 一手 CLI 能力）**：
   1. **动态版本列表**：调用 `reims-util.exe offline-installer list --json` 获取 Apple 目录可用的 macOS Tahoe 精确版本（如 `26.7.3`），供 GUI 下拉选择（同时保留在线恢复模式作为备选）。
-  2. **下载路由可选 + 环境自动探测（合规直连 Apple 官方源）**：macOS 系统包一律从 Apple 官方软件更新目录拉取并校验 chunklist 哈希（不接入第三方非官方镜像）。支持在设置与下载页配置路由模式：`自动探测（推荐）` / `直连 Apple CDN（绕过系统代理，清空代理环境变量并注入 NO_PROXY=*）` / `跟随系统代理` / `自定义 HTTP/SOCKS5 代理`。自动模式下在下载前花 1–2 秒并行探测直连与系统代理访问 Apple 目录的连通性与首字节延迟，国内环境自动命中 Apple 国内边缘节点（2026-11-28 实测直连 `220.194.76.155` 稳定 11.2 MiB/s、零断流），直连受限时自动回退系统代理。
+  2. **只从 Apple 官方源下载**：macOS 系统包由 `reims-util` 从 Apple 软件更新目录拉取，并校验 chunklist，不接第三方镜像。`reims-go` 不做路由选择，`reims-util` 使用进程环境里的代理变量（2026-11-28 实测，国内直连 Apple 边缘节点稳定在 11.2 MiB/s）。
   3. **宿主机直连下载 + 结构化进度条**：调用 `reims-util.exe offline-installer <version> -o <DataRoot>\data\reims-ctl\installers --json`（或在建机时走 `reims-ctl create --macos <version> --offline --network false` 共享同一缓存目录）。`reims-util --json` 原生按行输出 JSON 进度事件，Go 后端实时解析并通过 Wails `EventsEmit` 推送进度百分比、已下载字节、速率与断流重试状态，无需脆弱正则匹配。
-  4. **暂停 / 断点续传与空间预警**：`reims-util` 原生支持中断后重跑同命令自动断点续传；GUI 提供「暂停/取消」与「继续下载」按钮，并在目标盘剩余空间不足 40 GB 时前置预警。
+  4. **暂停 / 断点续传与空间预警**：`reims-util` 原生支持中断后重跑同命令自动断点续传；GUI 提供「暂停/取消」与「继续下载」按钮。`reims-util` 一开始就会创建与完整镜像同样大小的 `.part` 文件，所以下载前先检查剩余空间是否够安装包大小的 1.1 倍。
   5. **缓存复用与可视化清理**：已下载的离线镜像常驻 `<DataRoot>\data\reims-ctl\installers\`，GUI 包装 `reims-ctl downloads` 与 `reims-ctl downloads delete <NAME>` 展示体积并支持一键清理；后续新建 VM 直接通过 `--installer <path>` 复用本地镜像，零重复下载。
   6. **离线装机 3 步引导卡**：使用离线包创建 VM 时默认开启 `--network false`（遵从 `reims-ctl create --help` 建议，阻止安装器联网拉更新），并在 GUI 突出提示：① 磁盘工具抹掉最大 `QEMU HARDDISK Media` 为 APFS → ② 打开终端执行 `sh /Volumes/Installer/install-macos.sh` → ③ 装完点击「弹出安装盘并恢复网络」。
 
@@ -79,14 +77,19 @@ flowchart TB
 - 包装 `list --json`、`show`、`create`、`start`、`stop`、`set`、`eject`、`delete`、`logs`、`command`、`doctor`、`downloads`。
 - 流式捕获 stdout/stderr 与串口日志，实时推送到 Wails 前端事件总线（`runtime.EventsEmit`），让用户在安装 macOS Tahoe 期间直观看到进度与内核启动日志。
 - **Win10 自动冷重启补偿（2026-11-28 实测沉淀）**：Win10 19045 缺少 `WHvResetPartition`，Guest 内部热重启时 QEMU 会停在 `WHPX: Unexpected VP exit code 4`。在 Win10 宿主上可通过 `--extra-args "-no-reboot"` 让 QEMU 收到 Guest 重启请求时干净退出，再由 `reims-go` 自动重新 `start` 建立新分区，实现无感重启体验（待实测验证）。
-- **QMP 不抢上游的 socket**：上游 `reims-ctl` 自己就有 QMP 客户端，走每台 VM 的 `qmp.sock`（Windows 上是 Winsock AF_UNIX，`crates/reims-ctl/src/qmp.rs:1-8`、`vm.rs:1000-1027`）。QEMU 的一个 `-qmp` 同一时间只接受一个客户端，第二个连接会一直等到超时（同上 `qmp.rs` 注释，引自 QEMU `chardev/char-socket.c`）。所以 `reims-go` **不连这个 socket**，否则会卡住 `reims-ctl stop` 等命令；它通过 `reims-ctl set --extra-args` 另开一个自己的 monitor（`-qmp tcp:127.0.0.1:<port>,server=on,wait=off`）。QEMU 允许多个 `-qmp`，但与上游参数是否冲突仍**待 M3.2 实测**。
+- **两条 QMP 通道**：上游 `reims-ctl` 给每台 VM 开一个 `qmp.sock`（Windows 上是 Winsock AF_UNIX，`crates/reims-ctl/src/qmp.rs:1-8`、`vm.rs:1000-1027`）。QEMU 的一个 `-qmp` 同一时间只接受一个客户端，第二个连接会一直等到超时（同上 `qmp.rs` 注释，引自 QEMU `chardev/char-socket.c`）。
+  - 键入（`qmp.TypeIntoVM`）和截屏缩略图（`qmp.Screendump`）都是短连接，直接连 `qmp.sock`，并且按 VM 串行（`type_flow.go` 的 `typing`、`thumbnail_flow.go` 的 `thumbLocks`）；键入期间不截屏。它们连着的时候，`reims-ctl stop` 要等它们断开，实际延迟**待验证**。
+  - Win10 冷重启监视需要长连接，所以通过 `reims-ctl set --extra-args` 另开一个 AF_UNIX monitor（`qmp.RebootSocketPath`），不占用 `qmp.sock`。不用 TCP，是为了不让客体经 SLIRP 的 `10.0.2.2` 访问到这个 monitor。
 - **配置写入只用 `set`**：`reims-ctl set` 的修改在**下次启动**时生效（`cli.rs:73`）；改图形会在 VM 停止时重建 OpenCore 镜像（`cli.rs:242`）。可改字段见 `cli.rs:551-616`，外壳如何呈现见 [`shell-design.md`](shell-design.md)。
 
-### 3.5 `internal/vm` 与 `internal/control` — 开发者进阶能力（M3）
-- **CoW 秒级派生**：使用便携运行时自带的 `qemu-img.exe create -f qcow2 -F qcow2 -b <golden> <overlay>` 生成写时复制派生盘，挂入临时实例，实现秒级拉起与无痕销毁（待验证 `reims-ctl create --disk <overlay> --disk-mode in-place` 对 backing file 的兼容性）。
-- **带外控制**：通过 QMP 查询运行态、优雅关机（失败再回退终止，避免粗暴 `taskkill` 伤盘）、截屏与键鼠注入；结合 `--ssh-port` 提供命令执行通道。
+### 3.5 启动编排：`internal/vmstart` 与 GUI 编排层
+- `internal/vmstart` 是 GUI 和 CLI 共用的启动步骤：提交内存预检、离线辅助盘、恢复模式引导菜单、客体语言重放、WHPX 嵌套虚拟化兼容，以及启动后的 P 核绑定。GUI 的 `StartVM`（`app.go`）和 CLI 的 `vm start`（`cmd/reims-go/start.go`）都调用它。
+- 只有 GUI 做的两步：Guest Tools 桥接（`guesttools_flow.go`）和 Win10 冷重启监视（`app.go`）。这两步都需要启动后仍在运行的进程，CLI 命令执行完就退出了，所以做不了。用 CLI 启动的 VM 没有剪贴板和共享目录；在 Win10 上，客体重启后 VM 会停下来，不会自动重新拉起。
+- GUI 的其余编排仍在根目录的 `App`（`app.go`）和各个 `*_flow.go` 里：CoW 派生（`clone_flow.go`）、磁盘扩容与回收（`disk_flow.go`）、运行监视与里程碑日志（`vm_monitor.go`）。
+- **CoW 派生**：先 `qemu-img create -f qcow2 -F qcow2 -b <golden> <overlay>`，再 `reims-ctl create --disk <overlay> --disk-mode in-place`，原盘不改。真机上从派生盘启动**待验证**。
+- **SSH**：只展示 `reims-ctl` 的 `--ssh-port` 转发端口，没有命令执行通道。
 
-## 4. 建议代码目录结构
+## 4. 代码目录结构
 
 ```text
 reims-go/
@@ -100,12 +103,20 @@ reims-go/
 │   ├── installer/            # reims-util --json 离线安装包下载、断点续传、缓存管理
 │   ├── driver/
 │   │   └── reims/            # reims-ctl 子进程包装与 JSON/日志解析
-│   ├── qmp/                  # 独立 QMP TCP 客户端
-│   └── vm/                   # VM 编排、CoW 派生、向导状态机
+│   ├── qmp/                  # QMP 客户端：键入、截屏、Win10 冷重启监视
+│   ├── vmstart/              # GUI 与 CLI 共用的启动前检查、准备与绑核
+│   ├── guesttools/           # 宿客剪贴板与 WebDAV 共享目录、REIMSTOOLS 辅助盘
+│   ├── opencore/             # 改写 OpenCore 镜像里的 prev-lang:kbd
+│   ├── thumb/                # 把截屏缩小成 JPEG
+│   ├── tray/                 # 系统托盘
+│   └── version/              # 版本号与更新检查
+├── *.go                      # GUI 的 App 与各 *_flow.go 编排（package main）
 ├── frontend/                 # Wails 前端（轻量 React + Vite + TypeScript + zh-CN/en-US i18n）
 ├── patches/                  # 上游临时补丁队列（合入即退役）
 ├── scripts/
-│   └── pack-runtime.ps1      # 从本地构建打包便携运行时（tar.zst + manifest）
+│   ├── pack-runtime.ps1      # 从本地构建打包便携运行时（tar.zst + manifest）
+│   ├── pack-msys2-sources.ps1 # 打包对应的 MSYS2 copyleft 源码
+│   └── smoke-runtime.ps1     # 生成 alpha → stable 冒烟报告
 └── docs/
 ```
 

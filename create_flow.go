@@ -113,7 +113,11 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		} else if vmDir == "" {
 			vmDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
 		}
-		if lerr := a.applyGuestLang(ctx, opts.Name, vmDir, guestLang, false); lerr != nil {
+		prep, lerr := a.prep(opts.Name)
+		if lerr == nil {
+			lerr = prep.ApplyGuestLang(ctx, vmDir, guestLang, false)
+		}
+		if lerr != nil {
 			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply macOS language (%s): %v", guestLang, lerr))
 		}
 	}

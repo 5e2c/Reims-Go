@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -289,7 +290,7 @@ func (a *App) ctlTaskWriterWithCancel(kind, vm string, cancel context.CancelFunc
 	lastStep := ""
 	lastLogAt := time.Now()
 	trim := func(s string) string { return strings.TrimPrefix(s, vm+": ") }
-	w = &logWriter{emit: func(line string) {
+	w = vmstart.LineWriter(func(line string) {
 		u, ok := installer.ParseCtlLine(line)
 		if !ok {
 			return
@@ -316,6 +317,6 @@ func (a *App) ctlTaskWriterWithCancel(kind, vm string, cancel context.CancelFunc
 		lastStep = step
 		lastLogAt = time.Now()
 		tasks.update(id, installer.Update{Kind: installer.KindStep, Message: step, Percent: -1})
-	}}
+	})
 	return id, w, func(err error) { tasks.finish(id, "", err) }
 }

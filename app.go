@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -20,6 +19,7 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -200,42 +200,7 @@ func (a *App) pollVMs(ctx context.Context) {
 						vmCPUs = det.CPUs
 					}
 				}
-				plan := host.SelectSafeAffinity(cachedHost, vmCPUs)
-				switch plan.Mode {
-				case "all":
-					if loc == i18n.ZhCN {
-						a.emitLog(cand.name, fmt.Sprintf("[CPU] 跳过绑核：虚拟机配置了 %d vCPU，超过可用安全绑定线程上限（P 核仅 %d 线程），已使用全部核心避免超售卡顿",
-							vmCPUs, plan.PThreads))
-					} else {
-						a.emitLog(cand.name, fmt.Sprintf("[CPU] Skipped CPU pinning: VM has %d vCPUs, exceeding safe headroom (only %d P-core threads); using all host CPUs to avoid spinlock stall",
-							vmCPUs, plan.PThreads))
-					}
-					continue
-				case "non_lpe":
-					if err := host.PinProcessToPCores(uint32(cand.pid), plan.Mask); err == nil {
-						if loc == i18n.ZhCN {
-							a.emitLog(cand.name, fmt.Sprintf("[CPU] 虚拟机配置了 %d vCPU（超过 %d 个 P 核线程），已自动将 QEMU (PID %d) 绑定到 P+E 核（%d 核 / %d 线程，掩码 %s；仅排除 %d 个慢速 LP-E 核）",
-								vmCPUs, plan.PThreads, cand.pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, cachedHost.LPECoreCount))
-						} else {
-							a.emitLog(cand.name, fmt.Sprintf("[CPU] VM has %d vCPUs (exceeds %d P-core threads); pinned QEMU (PID %d) to P+E cores (%d cores / %d logical CPUs, mask %s; %d slow LP-E cores excluded)",
-								vmCPUs, plan.PThreads, cand.pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, cachedHost.LPECoreCount))
-						}
-					} else {
-						a.emitLog(cand.name, fmt.Sprintf("[CPU] Warning: P+E core pinning failed for PID %d: %v", cand.pid, err))
-					}
-				default:
-					if err := host.PinProcessToPCores(uint32(cand.pid), plan.Mask); err == nil {
-						if loc == i18n.ZhCN {
-							a.emitLog(cand.name, fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 绑定到 %d 个 P 核（%d 个逻辑线程，掩码 %s；未占用 %d 个 E 核）",
-								cand.pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, cachedHost.ECoreCount+cachedHost.LPECoreCount))
-						} else {
-							a.emitLog(cand.name, fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to %d P-cores (%d logical CPUs, mask %s; %d E/LP-E cores excluded)",
-								cand.pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, cachedHost.ECoreCount+cachedHost.LPECoreCount))
-						}
-					} else {
-						a.emitLog(cand.name, fmt.Sprintf("[CPU] Warning: P-core pinning failed for PID %d: %v", cand.pid, err))
-					}
-				}
+				a.emitLog(cand.name, vmstart.PinQEMU(loc, cachedHost, cand.pid, vmCPUs))
 			}
 			if sig != lastSig {
 				lastSig = sig
@@ -281,22 +246,6 @@ func (a *App) emitLog(source, line string) {
 		"source": source,
 		"line":   redacted,
 	})
-}
-
-type logWriter struct {
-	emit func(string)
-	buf  strings.Builder
-}
-
-func (w *logWriter) Write(p []byte) (int, error) {
-	sc := bufio.NewScanner(strings.NewReader(string(p)))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line != "" {
-			w.emit(line)
-		}
-	}
-	return len(p), nil
 }
 
 func (a *App) GetState() AppState {
@@ -576,7 +525,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	if err != nil {
 		return err
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(opts.Name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(opts.Name, line) })
 	if reims.HasCtlSetChanges(opts) {
 		if err := c.Set(context.Background(), opts, w, w); err != nil {
 			a.emitLog(opts.Name, "Set error: "+err.Error())
@@ -585,13 +534,19 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	}
 	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
 	if guestLangChanged {
-		if err := a.applyGuestLang(context.Background(), opts.Name, cur.Directory, opts.GuestLang, cur.State == "running"); err != nil {
+		prep, err := a.prep(opts.Name)
+		if err == nil {
+			err = prep.ApplyGuestLang(context.Background(), cur.Directory, opts.GuestLang, cur.State == "running")
+		}
+		if err != nil {
 			a.emitLog(opts.Name, "Guest language error: "+err.Error())
 			return err
 		}
 	} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
 		// Switching graphics rebuilds opencore.qcow2; replay any saved prev-lang:kbd.
-		a.replaySavedGuestLang(context.Background(), opts.Name, cur.Directory)
+		if prep, err := a.prep(opts.Name); err == nil {
+			prep.ReplayGuestLang(context.Background(), cur.Directory)
+		}
 	}
 	if cur.State == "running" {
 		var diffs []PendingChange
@@ -639,13 +594,6 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	a.emitLog(opts.Name, "Updated VM settings for "+opts.Name)
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
-}
-
-func (a *App) needsColdRebootWorkaround() bool {
-	a.mu.Lock()
-	root := a.cfg.DataRoot
-	a.mu.Unlock()
-	return host.Inspect(root).NeedsColdRebootWorkaround
 }
 
 func (a *App) cancelRebootWatcher(name string) {
@@ -737,28 +685,25 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 }
 
 func (a *App) StartVM(name string) error {
-	c, err := a.client()
+	prep, err := a.prep(name)
 	if err != nil {
 		return err
 	}
-	if err := a.checkStartMemory(c, name); err != nil {
-		a.emitLog(name, "Start refused: "+err.Error())
-		return err
-	}
-	a.cancelRebootWatcher(name)
-
+	c := prep.Client
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	tmpDir := a.cfg.TempDir()
 	a.mu.Unlock()
 	rep := host.Inspect(root)
 	curDetail, _ := c.Show(context.Background(), name)
+	if err := prep.CheckMemory(curDetail.Memory, rep); err != nil {
+		a.emitLog(name, "Start refused: "+err.Error())
+		return err
+	}
+	a.cancelRebootWatcher(name)
 
-	a.syncOfflineHelper(c, name, &curDetail)
 	a.syncGuestTools(c, name, &curDetail)
-	a.syncRecoveryBootPicker(c, name, &curDetail)
-	a.replaySavedGuestLang(context.Background(), name, curDetail.Directory)
-	a.applyProbedWHPXCompat(c, name, rep, &curDetail)
+	prep.Prepare(context.Background(), name, rep, &curDetail)
 	var qmpAddr string
 	if rep.NeedsColdRebootWorkaround {
 		sockPath := qmp.RebootSocketPath(curDetail.Directory, tmpDir, name)
@@ -781,7 +726,7 @@ func (a *App) StartVM(name string) error {
 
 	startAt := time.Now()
 	a.emitStartSummary(name, curDetail, rep, qmpAddr)
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, "Starting "+name+"...")
 	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
 		a.emitLog(name, msg)
@@ -813,7 +758,7 @@ func (a *App) StopVM(name string, force bool) error {
 	a.mu.Unlock()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
 	if force {
 		err = c.StopForce(context.Background(), name, w, w)
@@ -846,7 +791,7 @@ func (a *App) EjectInstaller(name string) error {
 	if err != nil {
 		return err
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, "Ejecting installer from "+name+"...")
 	if err := c.Eject(context.Background(), name, w, w); err != nil {
 		a.emitLog(name, "Eject error: "+err.Error())
@@ -864,7 +809,7 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	}
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
-	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
 	if err := c.Delete(context.Background(), name, keepFiles, w, w); err != nil {
 		a.emitLog(name, "Delete error: "+err.Error())
