@@ -62,9 +62,19 @@ func isManagedQMPTarget(arg string) bool {
 // capabilities, and waits for a SHUTDOWN event. It returns true iff the VM exited
 // because the guest requested a reset (`reason == "guest-reset"` under `-no-reboot`).
 func WatchForGuestReset(ctx context.Context, addr string) (bool, error) {
-	conn, err := dialWithRetry(ctx, addr, 20*time.Second)
+	reason, err := WatchShutdownReason(ctx, addr)
 	if err != nil {
 		return false, err
+	}
+	return reason == "guest-reset", nil
+}
+
+// WatchShutdownReason waits for QEMU's SHUTDOWN event over QMP and returns its
+// reason (e.g. "guest-reset", "guest-shutdown", "host-qmp-quit"), or "" on EOF.
+func WatchShutdownReason(ctx context.Context, addr string) (string, error) {
+	conn, err := dialWithRetry(ctx, addr, 20*time.Second)
+	if err != nil {
+		return "", err
 	}
 	defer conn.Close()
 
@@ -80,13 +90,13 @@ func WatchForGuestReset(ctx context.Context, addr string) (bool, error) {
 	// Read QMP greeting.
 	if !reader.Scan() {
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return "", ctx.Err()
 		}
-		return false, reader.Err()
+		return "", reader.Err()
 	}
 
 	if _, err := conn.Write([]byte("{\"execute\":\"qmp_capabilities\"}\n")); err != nil {
-		return false, err
+		return "", err
 	}
 
 	for reader.Scan() {
@@ -99,13 +109,13 @@ func WatchForGuestReset(ctx context.Context, addr string) (bool, error) {
 			continue
 		}
 		if ev.Event == "SHUTDOWN" {
-			return ev.Data.Reason == "guest-reset", nil
+			return ev.Data.Reason, nil
 		}
 	}
 	if ctx.Err() != nil {
-		return false, ctx.Err()
+		return "", ctx.Err()
 	}
-	return false, reader.Err()
+	return "", reader.Err()
 }
 
 func dialWithRetry(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error) {

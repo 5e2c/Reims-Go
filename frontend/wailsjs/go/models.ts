@@ -43,6 +43,46 @@ export namespace host {
 	        this.kind = source["kind"];
 	    }
 	}
+	export class Optimization {
+	    id: string;
+	    status: string;
+	    supported: boolean;
+	    recommended: boolean;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Optimization(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.status = source["status"];
+	        this.supported = source["supported"];
+	        this.recommended = source["recommended"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class WHPXCapabilities {
+	    modern_os: boolean;
+	    apic_emulation: boolean;
+	    kernel_irqchip_available: boolean;
+	    nested_virt_property: boolean;
+	    nested_virt_probe_error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WHPXCapabilities(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modern_os = source["modern_os"];
+	        this.apic_emulation = source["apic_emulation"];
+	        this.kernel_irqchip_available = source["kernel_irqchip_available"];
+	        this.nested_virt_property = source["nested_virt_property"];
+	        this.nested_virt_probe_error = source["nested_virt_probe_error"];
+	    }
+	}
 	export class Report {
 	    os: string;
 	    arch: string;
@@ -62,6 +102,7 @@ export namespace host {
 	    data_root: string;
 	    free_disk_gb: number;
 	    whpx: string;
+	    whpx_caps: WHPXCapabilities;
 	    needs_cold_reboot_workaround: boolean;
 	    gpus: GPUInfo[];
 	    recommended_gpu?: GPUInfo;
@@ -90,6 +131,7 @@ export namespace host {
 	        this.data_root = source["data_root"];
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
+	        this.whpx_caps = this.convertValues(source["whpx_caps"], WHPXCapabilities);
 	        this.needs_cold_reboot_workaround = source["needs_cold_reboot_workaround"];
 	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
 	        this.recommended_gpu = this.convertValues(source["recommended_gpu"], GPUInfo);
@@ -174,6 +216,7 @@ export namespace main {
 	export class AppState {
 	    config?: config.Config;
 	    host: host.Report;
+	    optimizations: host.Optimization[];
 	    runtimes: runtime.Installed[];
 	    active_runtime?: runtime.Installed;
 	    vms: reims.VMListItem[];
@@ -189,6 +232,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.config = this.convertValues(source["config"], config.Config);
 	        this.host = this.convertValues(source["host"], host.Report);
+	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
 	        this.runtimes = this.convertValues(source["runtimes"], runtime.Installed);
 	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
 	        this.vms = this.convertValues(source["vms"], reims.VMListItem);

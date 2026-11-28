@@ -20,38 +20,47 @@ type GPUInfo struct {
 type WHPXState string
 
 const (
-	WHPXReady       WHPXState = "ready"
+	WHPXReady        WHPXState = "ready"
 	WHPXNoHypervisor WHPXState = "no_hypervisor"
-	WHPXMissing     WHPXState = "missing"
-	WHPXUnsupported WHPXState = "unsupported"
+	WHPXMissing      WHPXState = "missing"
+	WHPXUnsupported  WHPXState = "unsupported"
 )
 
+type WHPXCapabilities struct {
+	ModernOS               bool   `json:"modern_os"`
+	APICEmulation          bool   `json:"apic_emulation"`
+	KernelIrqchipAvailable bool   `json:"kernel_irqchip_available"`
+	NestedVirtProperty     bool   `json:"nested_virt_property"`
+	NestedVirtProbeError   string `json:"nested_virt_probe_error,omitempty"`
+}
+
 type Report struct {
-	OS               string    `json:"os"`
-	Arch             string    `json:"arch"`
-	LogicalCPUs      int       `json:"logical_cpus"`
-	PhysicalCores    int       `json:"physical_cores"`
-	HasHybridCores   bool      `json:"has_hybrid_cores"`
-	PCoreCount       int       `json:"p_core_count"`
-	ECoreCount       int       `json:"e_core_count"`
-	PCoreMask        uint64    `json:"p_core_mask"`
-	PCoreMaskHex     string    `json:"p_core_mask_hex"`
-	PCoreLogicalCPUs []int     `json:"p_core_logical_cpus,omitempty"`
-	ECoreLogicalCPUs []int     `json:"e_core_logical_cpus,omitempty"`
-	TotalRAMGB       float64   `json:"total_ram_gb"`
-	AvailRAMGB       float64   `json:"avail_ram_gb"`
+	OS               string  `json:"os"`
+	Arch             string  `json:"arch"`
+	LogicalCPUs      int     `json:"logical_cpus"`
+	PhysicalCores    int     `json:"physical_cores"`
+	HasHybridCores   bool    `json:"has_hybrid_cores"`
+	PCoreCount       int     `json:"p_core_count"`
+	ECoreCount       int     `json:"e_core_count"`
+	PCoreMask        uint64  `json:"p_core_mask"`
+	PCoreMaskHex     string  `json:"p_core_mask_hex"`
+	PCoreLogicalCPUs []int   `json:"p_core_logical_cpus,omitempty"`
+	ECoreLogicalCPUs []int   `json:"e_core_logical_cpus,omitempty"`
+	TotalRAMGB       float64 `json:"total_ram_gb"`
+	AvailRAMGB       float64 `json:"avail_ram_gb"`
 	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
 	// a VM needs its memory free in the commit charge, not just in physical RAM.
 	// Measured 2026-11-28: 14.7 GiB commit free with 17.3 GiB physical free, and a
 	// 16G guest failed ("Cannot set up guest memory"). portable-runtime-spec.md §5.1.
-	CommitAvailGB float64 `json:"commit_avail_gb"`
-	CommitLimitGB float64 `json:"commit_limit_gb"`
-	DataRoot         string    `json:"data_root"`
-	FreeDiskGB                float64   `json:"free_disk_gb"`
-	WHPX                      WHPXState `json:"whpx"`
-	NeedsColdRebootWorkaround bool      `json:"needs_cold_reboot_workaround"`
-	GPUs                      []GPUInfo `json:"gpus"`
-	RecommendedGPU            *GPUInfo  `json:"recommended_gpu,omitempty"`
+	CommitAvailGB             float64          `json:"commit_avail_gb"`
+	CommitLimitGB             float64          `json:"commit_limit_gb"`
+	DataRoot                  string           `json:"data_root"`
+	FreeDiskGB                float64          `json:"free_disk_gb"`
+	WHPX                      WHPXState        `json:"whpx"`
+	WHPXCaps                  WHPXCapabilities `json:"whpx_caps"`
+	NeedsColdRebootWorkaround bool             `json:"needs_cold_reboot_workaround"`
+	GPUs                      []GPUInfo        `json:"gpus"`
+	RecommendedGPU            *GPUInfo         `json:"recommended_gpu,omitempty"`
 }
 
 // ClassifyGPU distinguishes discrete, integrated, and virtual display adapters.

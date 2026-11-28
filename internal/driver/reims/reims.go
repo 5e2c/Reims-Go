@@ -606,10 +606,17 @@ func (c *Client) Eject(ctx context.Context, name string, stdout, stderr io.Write
 	return c.run(ctx, stdout, stderr, "eject", name)
 }
 
-func (c *Client) Delete(ctx context.Context, name string, keepFiles bool, stdout, stderr io.Writer) error {
-	args := []string{"delete", name}
+// BuildDeleteArgs builds `reims-ctl delete` arguments. Always passes --yes
+// because reims-ctl prompts interactively on stdin when omitted and exits 0
+// with "nothing deleted" on EOF (upstream reims-vgpu 3731afd cli.rs:1089-1099).
+func BuildDeleteArgs(name string, keepFiles bool) []string {
+	args := []string{"delete", "--yes", name}
 	if keepFiles {
 		args = append(args, "--keep-files")
 	}
-	return c.run(ctx, stdout, stderr, args...)
+	return args
+}
+
+func (c *Client) Delete(ctx context.Context, name string, keepFiles bool, stdout, stderr io.Writer) error {
+	return c.run(ctx, stdout, stderr, BuildDeleteArgs(name, keepFiles)...)
 }

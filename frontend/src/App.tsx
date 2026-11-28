@@ -53,6 +53,7 @@ export const App: React.FC = () => {
   const [logTab, setLogTab] = useState<LogTab>('app')
   const [logLines, setLogLines] = useState<LogLine[]>([])
   const [serialLog, setSerialLog] = useState('')
+  const [qemuLog, setQemuLog] = useState('')
   const [unseenErrors, setUnseenErrors] = useState(0)
   const logsOpenRef = useRef(logsOpen)
   logsOpenRef.current = logsOpen
@@ -167,14 +168,20 @@ export const App: React.FC = () => {
     setUnseenErrors(0)
   }
 
-  const loadSerial = async (name = selectedVM?.name) => {
+  const loadVMLog = async (serial: boolean, name = selectedVM?.name) => {
     if (!name) return
     try {
-      setSerialLog(await backend.readVMLogs(name, true))
+      const text = await backend.readVMLogs(name, serial)
+      if (serial) setSerialLog(text)
+      else setQemuLog(text)
     } catch (e) {
-      setSerialLog(errText(e))
+      if (serial) setSerialLog(errText(e))
+      else setQemuLog(errText(e))
     }
   }
+
+  const loadSerial = (name?: string) => loadVMLog(true, name)
+  const loadQemu = (name?: string) => loadVMLog(false, name)
 
   const fail = (title: string, e: unknown) =>
     toasts.push({ kind: 'error', title, description: errText(e), action: { label: tr('viewLogs'), onClick: () => openLogs('app') } })
@@ -238,12 +245,15 @@ export const App: React.FC = () => {
         setSelected(name)
         return refresh()
       })
-      .catch((e) => toasts.push({
-        kind: 'error',
-        title: tr('failCreate', { name }),
-        description: errText(e),
-        action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
-      }))
+      .catch((e) => {
+        void refresh()
+        toasts.push({
+          kind: 'error',
+          title: tr('failCreate', { name }),
+          description: errText(e),
+          action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
+        })
+      })
   }
 
   const copy = async (text: string) => {
@@ -379,13 +389,15 @@ export const App: React.FC = () => {
               open={logsOpen}
               onToggle={toggleLogs}
               tab={selectedVM ? logTab : 'app'}
-              onTab={(tab) => { setLogTab(tab); if (tab === 'serial') loadSerial() }}
+              onTab={(tab) => { setLogTab(tab); if (tab === 'serial') loadSerial(); if (tab === 'qemu') loadQemu() }}
               lines={logLines}
               unseenErrors={unseenErrors}
               onClear={() => setLogLines([])}
               serialText={serialLog}
+              qemuText={qemuLog}
               showSerial={!!selectedVM}
               onRefreshSerial={() => loadSerial()}
+              onRefreshQemu={() => loadQemu()}
               task={activeTask}
               runningTasks={runningTasks}
               onCancelTask={cancelTask}
@@ -409,6 +421,7 @@ export const App: React.FC = () => {
             locale={locale}
             detail={detail}
             host={state.host}
+            optimizations={state.optimizations}
             running={effectiveState === 'running'}
             onClose={() => setShowSettings(false)}
             onSaved={() => {

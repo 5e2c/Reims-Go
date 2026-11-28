@@ -170,6 +170,20 @@ func (m *taskManager) cancel(id string) error {
 	return nil
 }
 
+func (m *taskManager) cancelAll() {
+	m.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(m.tasks))
+	for _, e := range m.tasks {
+		if e.cancel != nil {
+			cancels = append(cancels, e.cancel)
+		}
+	}
+	m.mu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+}
+
 func (m *taskManager) dismiss(id string) {
 	m.mu.Lock()
 	if e, ok := m.tasks[id]; ok && e.task.Status != TaskRunning {
@@ -265,9 +279,15 @@ func (a *App) ensureTaskEmitter() {
 // once, so the log keeps the milestones without one line per percent.
 // finish closes the task with the command's error.
 func (a *App) ctlTaskWriter(kind, vm string) (w io.Writer, finish func(error)) {
+	_, w, finish = a.ctlTaskWriterWithCancel(kind, vm, nil)
+	return w, finish
+}
+
+func (a *App) ctlTaskWriterWithCancel(kind, vm string, cancel context.CancelFunc) (id string, w io.Writer, finish func(error)) {
 	a.ensureTaskEmitter()
-	id := tasks.start(kind, vm, vm, nil)
+	id = tasks.start(kind, vm, vm, cancel)
 	lastStep := ""
+	lastLogAt := time.Now()
 	trim := func(s string) string { return strings.TrimPrefix(s, vm+": ") }
 	w = &logWriter{emit: func(line string) {
 		u, ok := installer.ParseCtlLine(line)
@@ -278,7 +298,15 @@ func (a *App) ctlTaskWriter(kind, vm string) (w io.Writer, finish func(error)) {
 			u.Step = trim(u.Step)
 			if u.Step != lastStep {
 				lastStep = u.Step
+				lastLogAt = time.Now()
 				a.emitLog(vm, u.Step)
+			} else if time.Since(lastLogAt) >= 30*time.Second {
+				lastLogAt = time.Now()
+				if u.Total > 0 {
+					a.emitLog(vm, fmt.Sprintf("%s: %.0f%% (%.1f / %.1f MB)", u.Step, u.Percent, float64(u.Done)/1e6, float64(u.Total)/1e6))
+				} else if u.Done > 0 {
+					a.emitLog(vm, fmt.Sprintf("%s: %.1f MB", u.Step, float64(u.Done)/1e6))
+				}
 			}
 			tasks.update(id, u)
 			return
@@ -286,7 +314,8 @@ func (a *App) ctlTaskWriter(kind, vm string) (w io.Writer, finish func(error)) {
 		a.emitLog(vm, line)
 		step := trim(u.Message)
 		lastStep = step
+		lastLogAt = time.Now()
 		tasks.update(id, installer.Update{Kind: installer.KindStep, Message: step, Percent: -1})
 	}}
-	return w, func(err error) { tasks.finish(id, "", err) }
+	return id, w, func(err error) { tasks.finish(id, "", err) }
 }

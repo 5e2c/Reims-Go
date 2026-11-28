@@ -13,13 +13,13 @@ import (
 )
 
 var (
-	kernel32                              = syscall.NewLazyDLL("kernel32.dll")
-	procGetLogicalProcessorInformationEx  = kernel32.NewProc("GetLogicalProcessorInformationEx")
-	procGlobalMemoryStatusEx              = kernel32.NewProc("GlobalMemoryStatusEx")
-	procGetDiskFreeSpaceExW               = kernel32.NewProc("GetDiskFreeSpaceExW")
-	procOpenProcess                       = kernel32.NewProc("OpenProcess")
-	procSetProcessAffinityMask            = kernel32.NewProc("SetProcessAffinityMask")
-	procCloseHandle                       = kernel32.NewProc("CloseHandle")
+	kernel32                             = syscall.NewLazyDLL("kernel32.dll")
+	procGetLogicalProcessorInformationEx = kernel32.NewProc("GetLogicalProcessorInformationEx")
+	procGlobalMemoryStatusEx             = kernel32.NewProc("GlobalMemoryStatusEx")
+	procGetDiskFreeSpaceExW              = kernel32.NewProc("GetDiskFreeSpaceExW")
+	procOpenProcess                      = kernel32.NewProc("OpenProcess")
+	procSetProcessAffinityMask           = kernel32.NewProc("SetProcessAffinityMask")
+	procCloseHandle                      = kernel32.NewProc("CloseHandle")
 
 	advapi32             = syscall.NewLazyDLL("advapi32.dll")
 	procRegOpenKeyExW    = advapi32.NewProc("RegOpenKeyExW")
@@ -31,12 +31,12 @@ var (
 )
 
 const (
-	hkeyLocalMachine       = 0x80000002
-	keyRead                = 0x20019
-	regSZ                  = 1
-	regExpandSZ            = 2
-	regMultiSZ             = 7
-	processSetInformation  = 0x0200
+	hkeyLocalMachine        = 0x80000002
+	keyRead                 = 0x20019
+	regSZ                   = 1
+	regExpandSZ             = 2
+	regMultiSZ              = 7
+	processSetInformation   = 0x0200
 	whvCapHypervisorPresent = 0x00000001
 )
 
@@ -55,13 +55,16 @@ type memoryStatusEx struct {
 // Inspect collects Windows host capabilities without requiring administrator privileges.
 func Inspect(dataRoot string) Report {
 	rep := Report{
-		OS:          "windows",
-		Arch:        runtime.GOARCH,
-		LogicalCPUs: runtime.NumCPU(),
+		OS:                        "windows",
+		Arch:                      runtime.GOARCH,
+		LogicalCPUs:               runtime.NumCPU(),
 		DataRoot:                  dataRoot,
 		WHPX:                      probeWHPX(),
 		NeedsColdRebootWorkaround: probeNeedsColdRebootWorkaround(),
 		GPUs:                      probeVulkanGPUs(),
+	}
+	if rep.WHPX == WHPXReady {
+		rep.WHPXCaps = probeWHPXCapabilities()
 	}
 	rep.RecommendedGPU = PickRecommendedGPU(rep.GPUs)
 

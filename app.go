@@ -27,6 +27,7 @@ type PendingChange struct {
 type AppState struct {
 	Config         *config.Config             `json:"config"`
 	Host           host.Report                `json:"host"`
+	Optimizations  []host.Optimization        `json:"optimizations"`
 	Runtimes       []rt.Installed             `json:"runtimes"`
 	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
 	VMs            []reims.VMListItem         `json:"vms"`
@@ -78,6 +79,8 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.stopPoll != nil {
 		a.stopPoll()
 	}
+	tasks.cancelAll()
+	stopAllVMMonitors()
 	a.mu.Lock()
 	for name, entry := range a.rebootWatchers {
 		entry.cancel()
@@ -122,6 +125,10 @@ func (a *App) pollVMs(ctx context.Context) {
 					if cachedHost.HasHybridCores && cachedHost.PCoreMask > 0 {
 						if err := host.PinProcessToPCores(uint32(*vm.PID), cachedHost.PCoreMask); err == nil {
 							pinnedPIDs[*vm.PID] = true
+							a.emitLog(vm.Name, fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to %d P-cores", *vm.PID, cachedHost.PCoreCount))
+						} else {
+							pinnedPIDs[*vm.PID] = true
+							a.emitLog(vm.Name, fmt.Sprintf("[CPU] Warning: P-core pinning failed for PID %d: %v", *vm.PID, err))
 						}
 					}
 				}
@@ -163,13 +170,13 @@ func (a *App) emitLog(source, line string) {
 	wailsRuntime.EventsEmit(a.ctx, "reims:log", map[string]string{
 		"ts":     time.Now().Format("15:04:05"),
 		"source": source,
-		"line":   line,
+		"line":   reims.RedactLogLine(line),
 	})
 }
 
 type logWriter struct {
-	emit   func(string)
-	buf    strings.Builder
+	emit func(string)
+	buf  strings.Builder
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
@@ -202,9 +209,18 @@ func (a *App) GetState() AppState {
 	active, _ := rt.ResolveActive(&cfgCopy)
 	vms, _ := a.listVMsInternal(context.Background())
 
+	var activePatches []string
+	if active != nil {
+		for _, p := range active.Manifest.Patches {
+			activePatches = append(activePatches, p.Name)
+		}
+	}
+	opts := host.EvaluateOptimizations(rep, activePatches)
+
 	return AppState{
 		Config:         &cfgCopy,
 		Host:           rep,
+		Optimizations:  opts,
 		Runtimes:       runtimes,
 		ActiveRuntime:  active,
 		VMs:            vms,
@@ -320,32 +336,7 @@ func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {
-	if issues := a.ValidateCreate(opts); len(issues) > 0 {
-		return fmt.Errorf("%s", issues[0].Message)
-	}
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	startAfterCreate := opts.Start
-	if startAfterCreate && a.needsColdRebootWorkaround() {
-		// Defer starting so StartVM can inject Win10 -no-reboot + QMP watcher first.
-		opts.Start = false
-	}
-	w, finishTask := a.ctlTaskWriter("vm-create", opts.Name)
-	a.emitLog(opts.Name, "Creating VM "+opts.Name+"...")
-	err = c.Create(context.Background(), opts, w, w)
-	finishTask(err)
-	if err != nil {
-		a.emitLog(opts.Name, "Create error: "+err.Error())
-		return err
-	}
-	a.emitLog(opts.Name, "VM "+opts.Name+" ready.")
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	if startAfterCreate && !opts.Start {
-		return a.StartVM(opts.Name)
-	}
-	return nil
+	return a.createVMFlow(opts)
 }
 
 func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
@@ -443,8 +434,17 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 			a.mu.Unlock()
 		}()
 
-		guestReset, err := qmp.WatchForGuestReset(watchCtx, qmpAddr)
-		if err != nil || !guestReset {
+		reason, err := qmp.WatchShutdownReason(watchCtx, qmpAddr)
+		if err != nil {
+			if watchCtx.Err() == nil {
+				a.emitLog(name, "Win10 WHPX cold-reboot monitor disconnected: "+err.Error())
+			}
+			return
+		}
+		if reason != "guest-reset" {
+			if reason != "" {
+				a.emitLog(name, "Win10 WHPX cold-reboot: VM exited ("+reason+"), not restarting")
+			}
 			return
 		}
 		a.mu.Lock()
@@ -454,7 +454,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 			return
 		}
 
-		a.emitLog(name, "Win10 WHPX cold-reboot: guest requested reboot, restarting in a fresh Hyper-V partition...")
+		a.emitLog(name, "Win10 WHPX cold-reboot: guest requested reboot (guest-reset), restarting in a fresh Hyper-V partition...")
 		c, err := a.client()
 		if err != nil {
 			a.emitLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
@@ -501,19 +501,21 @@ func (a *App) StartVM(name string) error {
 	}
 	a.cancelRebootWatcher(name)
 
+	a.mu.Lock()
+	root := a.cfg.DataRoot
+	a.mu.Unlock()
+	rep := host.Inspect(root)
+	curDetail, _ := c.Show(context.Background(), name)
+
 	var qmpAddr string
-	if a.needsColdRebootWorkaround() {
+	if rep.NeedsColdRebootWorkaround {
 		if port, perr := qmp.AllocateFreePort(); perr == nil {
-			cur, serr := c.Show(context.Background(), name)
-			existing := ""
-			if serr == nil {
-				existing = cur.ExtraArgs
-			}
-			merged := qmp.MergeWin10RebootArgs(existing, port)
+			merged := qmp.MergeWin10RebootArgs(curDetail.ExtraArgs, port)
 			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
 				a.emitLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
 			} else {
 				qmpAddr = fmt.Sprintf("127.0.0.1:%d", port)
+				curDetail.ExtraArgs = merged
 			}
 		}
 	}
@@ -524,9 +526,13 @@ func (a *App) StartVM(name string) error {
 	a.mu.Unlock()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 
+	startAt := time.Now()
+	a.emitStartSummary(name, curDetail, rep, qmpAddr)
 	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
 	a.emitLog(name, "Starting "+name+"...")
-	if err := c.Start(context.Background(), name, w, w); err != nil {
+	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
+		a.emitLog(name, msg)
+	}); err != nil {
 		a.mu.Lock()
 		delete(a.transitions, name)
 		a.mu.Unlock()
@@ -537,6 +543,7 @@ func (a *App) StartVM(name string) error {
 	if qmpAddr != "" {
 		a.watchWin10ColdReboot(name, qmpAddr)
 	}
+	a.startVMMonitor(name, curDetail, startAt)
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }
@@ -547,6 +554,7 @@ func (a *App) StopVM(name string, force bool) error {
 		return err
 	}
 	a.cancelRebootWatcher(name)
+	stopVMMonitor(name)
 	a.mu.Lock()
 	a.transitions[name] = "stopping"
 	a.mu.Unlock()
@@ -602,8 +610,11 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 		return err
 	}
 	a.cancelRebootWatcher(name)
+	stopVMMonitor(name)
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
 	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
-	if err := c.Delete(context.Background(), name, keepFiles, io.Discard, io.Discard); err != nil {
+	if err := c.Delete(context.Background(), name, keepFiles, w, w); err != nil {
+		a.emitLog(name, "Delete error: "+err.Error())
 		return err
 	}
 	a.mu.Lock()

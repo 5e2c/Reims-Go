@@ -15,6 +15,24 @@ export interface GPUInfo {
   kind: 'discrete' | 'integrated' | 'virtual' | 'unknown'
 }
 
+export interface WHPXCapabilities {
+  modern_os: boolean
+  apic_emulation: boolean
+  kernel_irqchip_available: boolean
+  nested_virt_property: boolean
+  nested_virt_probe_error?: string
+}
+
+export type OptimizationStatus = 'recommended' | 'available' | 'experimental' | 'auto' | 'unavailable'
+
+export interface Optimization {
+  id: 'pcore_pin' | 'kernel_irqchip' | 'cold_reboot' | 'discrete_gpu' | string
+  status: OptimizationStatus
+  supported: boolean
+  recommended: boolean
+  detail?: string
+}
+
 export interface HostReport {
   os: string
   arch: string
@@ -35,6 +53,8 @@ export interface HostReport {
   data_root: string
   free_disk_gb: number
   whpx: 'ready' | 'no_hypervisor' | 'missing' | 'unsupported'
+  whpx_caps?: WHPXCapabilities
+  needs_cold_reboot_workaround?: boolean
   gpus: GPUInfo[]
   recommended_gpu?: GPUInfo
 }
@@ -73,6 +93,7 @@ export interface PendingChange {
 export interface AppState {
   config: Config
   host: HostReport
+  optimizations?: Optimization[]
   runtimes: InstalledRuntime[] | null
   active_runtime?: InstalledRuntime
   vms: VMListItem[] | null

@@ -1,7 +1,15 @@
 import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { recommendedMemoryGB, shortGPUName } from '../lib/format'
-import { HostReport, Locale, SetOpts, ValidationIssue, VMDetail } from '../types'
+import {
+  applyKernelIrqchip,
+  findOptimization,
+  kernelIrqchipHint,
+  optBadgeClass,
+  optStatusLabel,
+  parseKernelIrqchip,
+} from '../lib/optimizations'
+import { HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMDetail } from '../types'
 import { Button } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { backend } from '../wails'
@@ -25,13 +33,15 @@ interface Props {
   locale: Locale
   detail: VMDetail
   host: HostReport
+  optimizations?: Optimization[]
   running: boolean
   onClose: () => void
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, host, running, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizations, running, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const [cat, setCat] = useState<Cat>('cpu')
   const [busy, setBusy] = useState(false)
   const [issues, setIssues] = useState<ValidationIssue[]>([])
@@ -197,7 +207,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, running, 
                   <option value="nvme">NVMe</option>
                   <option value="virtio">VirtIO</option>
                 </select>
-                {detail.has_installer && <span className="hint warn">{tr('diskControllerWarn')}</span>}
+                {detail.has_installer
+                  ? <span className="hint warn">{tr('diskControllerWarn')} · {tr('diskControllerInstallHint')}</span>
+                  : form.disk_controller === 'ahci' && <span className="hint">{tr('diskControllerNvmeHint')}</span>}
               </div>
             </>
           )}
@@ -228,6 +240,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, running, 
                   <option value="auto">{tr('gpuAutoOption')}</option>
                   {realGPUs.map((g) => <option key={g.vulkan_icd} value={g.vulkan_icd}>{shortGPUName(g.name)}</option>)}
                 </select>
+                {realGPUs.length === 0 && <span className="hint warn">{tr('gpuUnavailableHint')}</span>}
               </div>
               <div className="field-row">
                 <div className="field">
@@ -258,6 +271,40 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, running, 
 
           {cat === 'advanced' && (
             <>
+              <div className="field">
+                <label className="field-label">
+                  {tr('kernelIrqchipLabel')}
+                  {' '}
+                  <span className={`badge ${optBadgeClass(irqOpt?.status)}`}>{optStatusLabel(locale, irqOpt?.status)}</span>
+                </label>
+                <div className="segmented" role="group" aria-label={tr('kernelIrqchipLabel')}>
+                  <button
+                    type="button"
+                    aria-pressed={parseKernelIrqchip(form.extra_args) === 'auto'}
+                    onClick={() => set({ extra_args: applyKernelIrqchip(form.extra_args, 'auto') })}
+                  >
+                    {tr('kernelIrqchipAuto')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!irqOpt?.supported}
+                    aria-pressed={parseKernelIrqchip(form.extra_args) === 'on'}
+                    onClick={() => set({ extra_args: applyKernelIrqchip(form.extra_args, 'on') })}
+                  >
+                    {tr('kernelIrqchipOn')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={parseKernelIrqchip(form.extra_args) === 'off'}
+                    onClick={() => set({ extra_args: applyKernelIrqchip(form.extra_args, 'off') })}
+                  >
+                    {tr('kernelIrqchipOff')}
+                  </button>
+                </div>
+                <span className={`hint ${irqOpt?.status === 'unavailable' && irqOpt.detail?.startsWith('0x') ? 'warn' : ''}`}>
+                  {kernelIrqchipHint(locale, irqOpt)}
+                </span>
+              </div>
               <div className="field">
                 <label className="field-label" htmlFor="set-timeout">{tr('stopTimeout')}</label>
                 <input id="set-timeout" className="input" type="number" min={0} value={form.stop_timeout ?? 90} onChange={(e) => set({ stop_timeout: Number(e.target.value) })} />

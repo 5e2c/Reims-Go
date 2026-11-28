@@ -6,7 +6,7 @@ import { taskDetail, taskTitle } from '../lib/tasks'
 import { Locale, Task } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 
-export type LogTab = 'app' | 'serial'
+export type LogTab = 'app' | 'serial' | 'qemu'
 
 interface Props {
   locale: Locale
@@ -18,8 +18,10 @@ interface Props {
   unseenErrors: number
   onClear: () => void
   serialText: string
+  qemuText: string
   showSerial: boolean
   onRefreshSerial: () => void
+  onRefreshQemu: () => void
   task: Task | null
   runningTasks: number
   onCancelTask: (id: string) => void
@@ -49,11 +51,11 @@ function useStickToBottom(dep: unknown, active: boolean) {
 }
 
 export const LogPanel: React.FC<Props> = ({
-  locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, showSerial, onRefreshSerial,
+  locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, qemuText, showSerial, onRefreshSerial, onRefreshQemu,
   task, runningTasks, onCancelTask,
 }) => {
   const tr = (k: Parameters<typeof t>[1]) => t(locale, k)
-  const content = tab === 'app' ? lines : serialText
+  const content = tab === 'app' ? lines : tab === 'serial' ? serialText : qemuText
   const { ref, stuck, onScroll, jump } = useStickToBottom(content, open)
 
   return (
@@ -87,9 +89,14 @@ export const LogPanel: React.FC<Props> = ({
               {tr('logActivity')}
             </button>
             {showSerial && (
-              <button type="button" role="tab" className="tab" aria-selected={tab === 'serial'} onClick={() => onTab('serial')}>
-                {tr('logSerial')}
-              </button>
+              <>
+                <button type="button" role="tab" className="tab" aria-selected={tab === 'serial'} onClick={() => onTab('serial')}>
+                  {tr('logSerial')}
+                </button>
+                <button type="button" role="tab" className="tab" aria-selected={tab === 'qemu'} onClick={() => onTab('qemu')}>
+                  {tr('logQemu')}
+                </button>
+              </>
             )}
           </div>
         )}
@@ -98,6 +105,9 @@ export const LogPanel: React.FC<Props> = ({
         )}
         {open && tab === 'serial' && (
           <IconButton small tipSide="top" label={tr('refresh')} icon={<RefreshCw size={14} />} onClick={onRefreshSerial} />
+        )}
+        {open && tab === 'qemu' && (
+          <IconButton small tipSide="top" label={tr('refresh')} icon={<RefreshCw size={14} />} onClick={onRefreshQemu} />
         )}
         {!open && unseenErrors > 0 && <span className="badge badge-error" aria-hidden="true">{unseenErrors}</span>}
         <IconButton
@@ -124,7 +134,9 @@ export const LogPanel: React.FC<Props> = ({
                         <span className="log-msg">{l.line}</span>
                       </div>
                     )))
-              : (serialText || <span className="muted">{tr('logsEmpty')}</span>)}
+              : tab === 'serial'
+                ? (serialText || <span className="muted">{tr('logsEmpty')}</span>)
+                : (qemuText || <span className="muted">{tr('logsEmpty')}</span>)}
           </div>
           {!stuck && (
             <Button className="jump-latest" icon={<ArrowDown size={14} />} onClick={jump}>

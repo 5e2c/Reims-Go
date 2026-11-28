@@ -13,6 +13,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/installer"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -283,6 +284,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return fmt.Errorf("usage: reims-go vm create [flags] <name>")
 		}
 		name := fs.Arg(0)
+		startAfterCreate := *start
 		opts := reims.CreateOpts{
 			Name:     name,
 			Dir:      *dir,
@@ -292,10 +294,26 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			DiskSize: *diskSize,
 			GPU:      *gpu,
 			Logs:     logs,
-			Start:    *start,
+			Start:    false,
+		}
+		existingVMs, _ := client.List(ctx)
+		if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr == nil && removed != "" {
+			fmt.Fprintf(os.Stderr, "Removed unfinished directory from earlier interrupted create: %s\n", removed)
+		}
+		if installer.ShouldPrefetchOcBinaryData(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
+			if err := installer.EnsureCachedAsset(ctx, cfg.XDGCacheDir(), installer.OcBinaryDataAsset, nil, nil); err != nil {
+				fmt.Fprintf(os.Stderr, "OpenCore resource pre-fetch skipped (reims-ctl will retry): %v\n", err)
+			}
 		}
 		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
 			return err
+		}
+		if startAfterCreate {
+			if err := client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {
+				fmt.Fprintln(os.Stderr, msg)
+			}); err != nil {
+				return err
+			}
 		}
 		fmt.Println("\n" + i18n.T(loc, "vm.install_guide.title"))
 		fmt.Println(i18n.T(loc, "vm.install_guide.step1"))
@@ -325,7 +343,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm start <name>")
 		}
-		return client.Start(ctx, args[1], os.Stdout, os.Stderr)
+		return client.StartWithCompat(ctx, args[1], os.Stdout, os.Stderr, func(msg string) {
+			fmt.Fprintln(os.Stderr, msg)
+		})
 	case "stop":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm stop <name>")

@@ -1,6 +1,7 @@
 import { Cpu, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
 import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
+import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, Locale, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { backend } from '../wails'
@@ -21,8 +22,12 @@ interface Props {
 export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
-  const { host, config, runtimes } = state
+  const { host, config, runtimes, optimizations } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
+  const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
+  const rebootOpt = findOptimization(optimizations, 'cold_reboot')
+  const gpuOpt = findOptimization(optimizations, 'discrete_gpu')
 
   const whpx = {
     ready: { short: tr('whpxReady'), hint: '', tone: 'ok' },
@@ -140,30 +145,80 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
             </div>
             <div className="row-right"><Button onClick={pickDataRoot}>{tr('choose')}</Button></div>
           </div>
-          {host.has_hybrid_cores && (
-            <div className="row">
-              <div className="row-main">
-                <div className="row-title">{tr('autoPinPCores')}</div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('autoPinPCores')}
+                <span className={`badge ${optBadgeClass(pcoreOpt?.status)}`}>
+                  {optStatusLabel(locale, pcoreOpt?.status)}
+                </span>
               </div>
-              <div className="row-right">
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    aria-label={tr('autoPinPCores')}
-                    checked={config.auto_pin_pcores}
-                    onChange={(e) => guard(() => backend.setAutoPinPCores(e.target.checked))()}
-                  />
-                  <span className="slider" />
-                </label>
+              <div className="row-sub">
+                {pcoreOpt?.supported
+                  ? tr('optPCoreSub', { detail: pcoreOpt.detail ?? `${host.p_core_count}P+${host.e_core_count}E` })
+                  : tr('optPCoreUnavailable')}
               </div>
             </div>
-          )}
+            <div className="row-right">
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  aria-label={tr('autoPinPCores')}
+                  disabled={!pcoreOpt?.supported}
+                  checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
+                  onChange={(e) => guard(() => backend.setAutoPinPCores(e.target.checked))()}
+                />
+                <span className="slider" />
+              </label>
+            </div>
+          </div>
           <div className="row">
             <div className="row-main"><div className="row-title">{tr('language')}</div></div>
             <div className="row-right">
               <div className="segmented" role="group" aria-label={tr('language')}>
                 <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onSetLocale('zh-CN')}>中文</button>
                 <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onSetLocale('en-US')}>English</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-title">{tr('hostOptimizations')}</div>
+        <div className="list">
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('optKernelIrqchipTitle')}
+                <span className={`badge ${optBadgeClass(irqOpt?.status)}`}>{optStatusLabel(locale, irqOpt?.status)}</span>
+              </div>
+              <div className="row-sub">{kernelIrqchipHint(locale, irqOpt)}</div>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('optColdRebootTitle')}
+                <span className={`badge ${optBadgeClass(rebootOpt?.status)}`}>{optStatusLabel(locale, rebootOpt?.status)}</span>
+              </div>
+              <div className="row-sub">
+                {tr(rebootOpt?.supported ? 'optColdRebootAuto' : 'optColdRebootUnavailable')}
+              </div>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('optDiscreteGpuTitle')}
+                <span className={`badge ${optBadgeClass(gpuOpt?.status)}`}>{optStatusLabel(locale, gpuOpt?.status)}</span>
+              </div>
+              <div className="row-sub">
+                {gpuOpt?.status === 'recommended'
+                  ? tr('optDiscreteGpuRec', { name: gpuOpt.detail ?? '' })
+                  : gpuOpt?.status === 'available'
+                    ? tr('optDiscreteGpuIntegrated', { name: gpuOpt.detail ?? '' })
+                    : tr('optDiscreteGpuUnavailable')}
               </div>
             </div>
           </div>
