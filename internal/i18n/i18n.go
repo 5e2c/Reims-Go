@@ -1,0 +1,119 @@
+package i18n
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+type Locale string
+
+const (
+	ZhCN Locale = "zh-CN"
+	EnUS Locale = "en-US"
+)
+
+// Normalize maps user or OS locale strings to supported locales.
+func Normalize(raw string) Locale {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.HasPrefix(s, "zh"):
+		return ZhCN
+	case strings.HasPrefix(s, "en"):
+		return EnUS
+	default:
+		return ZhCN
+	}
+}
+
+// Detect returns the preferred locale from REIMS_GO_LANG / LANG / LC_ALL,
+// defaulting to zh-CN.
+func Detect() Locale {
+	for _, k := range []string{"REIMS_GO_LANG", "LC_ALL", "LANG"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return Normalize(v)
+		}
+	}
+	return ZhCN
+}
+
+var catalog = map[Locale]map[string]string{
+	ZhCN: {
+		"doctor.title":              "reims-go 宿主机环境体检",
+		"doctor.os":                 "操作系统",
+		"doctor.cpu":                "处理器与核心拓扑",
+		"doctor.pcores":             "P-Core 性能核",
+		"doctor.ecores":             "E-Core 能效核",
+		"doctor.ram":                "宿主机内存",
+		"doctor.disk":               "数据盘剩余空间",
+		"doctor.whpx":               "Windows 虚拟机监控程序平台 (WHPX)",
+		"doctor.whpx.ok":            "可用（WinHvPlatform.dll 已就绪，hypervisor 运行中）",
+		"doctor.whpx.no_hv":         "已加载 WinHvPlatform.dll，但未检测到虚拟化（请在 BIOS 开启 VT-x/AMD-V）",
+		"doctor.whpx.missing":       "未启用（请点击一键启用 HypervisorPlatform 并重启 Windows）",
+		"doctor.whpx.unsupported":   "非 Windows 宿主（当前处于跨平台开发模式）",
+		"doctor.gpu":                "Vulkan 显卡列表",
+		"doctor.gpu.none":           "未检测到已注册的 Vulkan ICD 显卡驱动",
+		"doctor.gpu.recommended":    "推荐独显",
+		"doctor.runtime":            "便携运行时",
+		"doctor.runtime.none":       "尚未安装（运行 reims-go runtime install <压缩包> 导入）",
+		"doctor.runtime.active":     "当前激活：%s（%s）",
+		"runtime.installed":         "便携运行时已安装：%s -> %s",
+		"runtime.activated":         "已切换激活运行时：%s",
+		"runtime.empty":             "尚未安装任何便携运行时。",
+		"vm.empty":                  "当前没有已创建的虚拟机。",
+		"vm.install_guide.title":    "macOS 装机步骤（简体中文恢复界面）：",
+		"vm.install_guide.step1":    "1. 打开「磁盘工具」，选中「QEMU HARDDISK Media」并点「抹掉」（格式选 APFS）。",
+		"vm.install_guide.step2":    "2. 退出磁盘工具，选择「重新安装 macOS Tahoe」并等待完成。",
+		"vm.install_guide.step3":    "3. 进入桌面后，运行 `reims-go vm eject %s`（或在界面点击「弹出安装盘」）。",
+		"err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
+	},
+	EnUS: {
+		"doctor.title":              "reims-go Host Environment Check",
+		"doctor.os":                 "Operating System",
+		"doctor.cpu":                "CPU & Core Topology",
+		"doctor.pcores":             "P-Cores (Performance)",
+		"doctor.ecores":             "E-Cores (Efficiency)",
+		"doctor.ram":                "Host Memory",
+		"doctor.disk":               "Data Drive Free Space",
+		"doctor.whpx":               "Windows Hypervisor Platform (WHPX)",
+		"doctor.whpx.ok":            "Ready (WinHvPlatform.dll active, hypervisor running)",
+		"doctor.whpx.no_hv":         "WinHvPlatform.dll present, but no hypervisor detected (enable VT-x/AMD-V in BIOS)",
+		"doctor.whpx.missing":       "Not enabled (enable Windows Hypervisor Platform and restart Windows)",
+		"doctor.whpx.unsupported":   "Non-Windows host (cross-platform dev mode)",
+		"doctor.gpu":                "Vulkan GPUs",
+		"doctor.gpu.none":           "No registered Vulkan ICD driver found",
+		"doctor.gpu.recommended":    "Recommended discrete GPU",
+		"doctor.runtime":            "Portable Runtime",
+		"doctor.runtime.none":       "Not installed (run `reims-go runtime install <archive>`)",
+		"doctor.runtime.active":     "Active: %s (%s)",
+		"runtime.installed":         "Portable runtime installed: %s -> %s",
+		"runtime.activated":         "Active runtime switched to: %s",
+		"runtime.empty":             "No portable runtimes installed.",
+		"vm.empty":                  "No virtual machines found.",
+		"vm.install_guide.title":    "macOS Setup Steps (Recovery UI):",
+		"vm.install_guide.step1":    "1. Open 'Disk Utility', select 'QEMU HARDDISK Media', and Erase as APFS.",
+		"vm.install_guide.step2":    "2. Quit Disk Utility, choose 'Reinstall macOS Tahoe', and wait for completion.",
+		"vm.install_guide.step3":    "3. Once on the desktop, run `reims-go vm eject %s` (or click 'Eject Installer').",
+		"err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
+	},
+}
+
+// T looks up a localized template and formats optional args.
+func T(loc Locale, key string, args ...any) string {
+	table, ok := catalog[loc]
+	if !ok {
+		table = catalog[EnUS]
+	}
+	tmpl, ok := table[key]
+	if !ok {
+		if fallback, ok2 := catalog[EnUS][key]; ok2 {
+			tmpl = fallback
+		} else {
+			return key
+		}
+	}
+	if len(args) == 0 {
+		return tmpl
+	}
+	return fmt.Sprintf(tmpl, args...)
+}

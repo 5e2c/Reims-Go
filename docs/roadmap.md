@@ -1,0 +1,97 @@
+# 开发路线图与里程碑（Roadmap）
+
+> 原则：先打通“最小可用闭环”（本地打包便携运行时 → Go 核心驱动 → Wails GUI），再扩展自动化与 CI 自动发版。每个里程碑均有明确的可验证验收标准（DoD）。
+
+```mermaid
+flowchart LR
+    M0["M0 便携包与环境验证\n（2–3 天）"] --> M1["M1 Go 核心层与 CLI\n（1 周）"]
+    M1 --> M2["M2 Wails 桌面 GUI MVP\n（1–2 周）"]
+    M2 --> M3["M3 硬件调优与 CoW/QMP\n（1–2 周）"]
+    M3 --> M4["M4 CI 自动构建与发版\n（1 周）"]
+```
+
+---
+
+## M0：便携运行时打包与纯净验证
+
+**目标**：把本机已验证可用的 `reims-vgpu` 产出一份标准、可复现、可校验的便携运行时压缩包，并在纯净目录中验证完整建机/启动闭环。
+
+- [ ] **M0.0**：把 Win10 补丁的来龙去脉记清楚：在 `vendor/qemu` 里 `git diff` 与 `patches/qemu-whpx-win10-compat.patch` 比对一致；用一份**不带补丁**的上游构建在本机启动一次 VM，记下失败现象（作为补丁必要性的证据，也是向上游提 PR 的材料）。
+- [ ] **M0.1**：编写 `scripts/pack-runtime.ps1`，从本地 `reims-vgpu` 安装产物打包 `reims-runtime-win-x64-<commit>.tar.zst`、`manifest.json`（含 SHA256、`vendor/qemu` commit、补丁清单与哈希）、`patches/`、`NOTICE.md` 与 `licenses/`，实测压缩体积，并列出包内 MSYS2 DLL 对应的包名与许可证。
+- [ ] **M0.2**：在 `D:\Build\Temp\` 纯净路径中解压该包，验证在不依赖 MSYS2 / Rust / 源码仓库的条件下，可正常 `list --json`、`doctor`（9/9 运行时项通过）并拉起现有 `m0` 虚拟机进入 macOS 桌面。
+- [ ] **M0.3**：在本地初始化 `go.mod` 与 Wails 工具链检查（确认 `wails doctor` 通过）。
+
+**DoD**：
+- 存在可重复生成的便携运行时包及其 SHA256 清单；
+- 脱离 MSYS2 后实测可成功引导 macOS Tahoe 桌面，且 C 盘无新增 reims 文件。
+
+---
+
+## M1：Go 核心层与 CLI（`reims-go` 无界面闭环）
+
+**目标**：先用纯 Go 打通所有底层能力与单元测试，确保 CLI 单独就能跑完整个生命周期。
+
+- [ ] **M1.1**：`internal/config` + `internal/i18n` — 实现配置持久化（`locale: zh-CN | en-US`、`data_root`）与双语消息字典；`internal/host` 实现 Windows 原生体检（`*_windows.go`）与非 Windows 桩（`*_other.go`，确保 macOS 开发环境可直接 `go test ./...`）。
+- [ ] **M1.2**：`internal/runtime` — 实现便携运行时导入（本地 `.tar.zst` 与 HTTP 下载）、SHA256 校验、原子解压、版本切换与子进程环境变量构造（`XDG_*` + `REIMS_CTL_QEMU`）。
+- [ ] **M1.3**：`internal/driver/reims` — 封装 `reims-ctl` 的 `list --json`、`show`、`create`、`start`、`stop`、`set`、`eject`、`delete`、`logs`，带 Fake CLI 单元测试。
+- [ ] **M1.4**：`cmd/reims-go` — 提供 `doctor`、`runtime install/list/use`、`vm list/create/start/stop/eject/logs` 子命令，支持 `--lang zh|en` 与中英双语输出。
+
+**DoD**：
+- 在一个从未 dot-source `reims-env.ps1` 的全新 PowerShell 中，仅运行 `reims-go` CLI 即可完成体检、导入运行时、启动/查看 VM；
+- `go test ./...` 全通过。
+
+---
+
+## M2：Wails 桌面 GUI MVP（一站式开箱体验）
+
+**目标**：做成真正给普通开发者/自己点几下就能用的轻量桌面应用。
+
+- [ ] **M2.1**：**首次启动向导（中英双语实时切换）** — 自动识别系统语言（支持顶部一键切换 `中文 / English`）；展示环境体检卡片（WHPX、显卡、内存、磁盘）；WHPX 未开时提供「一键提权启用并重启」按钮；引导选择非 C 盘数据目录并一键安装/导入便携运行时。
+- [ ] **M2.2**：**VM 主面板** — 实例列表、实时状态、一键启停、实时输出下载进度与串口/图形日志抽屉。
+- [ ] **M2.3**：**创建与装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 选版本（macOS Tahoe）、存放目录、核数、内存、磁盘上限、目标 GPU（默认锁定独显 ICD），安装完毕后突出提示一键 **弹出安装盘（Eject）**。
+- [ ] **M2.4**：打包为单文件 `reims-go.exe`（验证体积与冷启动速度）。
+- [ ] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 第 3 节的类别分页（平台、引导、CPU、内存、存储、网络、图形与显示器、音频、键盘与指针、串口与日志、高级）；VM 运行中也能打开、能改，每个字段标出生效时机；保存前先在 Go 里校验，再调用 `reims-ctl set` 写入；平台类字段只读且脱敏。
+- [ ] **M2.6**：**待生效修改** — 详情页列出「已保存、下次启动才生效」的修改（例如 `cpus 8→12`），提供「重启以应用」按钮；状态模型按 `shell-design.md` 第 4 节实现。
+- [ ] **M2.7**：**主窗口结构** — 侧边栏 + 详情 + 工具栏，新建用分步助手，最后一步显示将执行的 `reims-ctl create` 命令（`shell-design.md` 第 5 节）。
+
+**DoD**：
+- 双击 `reims-go.exe` 即可走完「体检 → 导入运行时 → 创建/启动 VM → 查看日志 → 弹出安装盘」全流程，无需打开命令行。
+- VM 运行中修改 CPU / 内存 / 显示器数量并保存，重启后 `reims-ctl show` 显示新值；非法输入（如内存超过宿主物理内存、ICD 文件不存在）在保存前被拦下。
+- **可测量的时间目标**：从首次双击到出现 macOS 安装界面 ≤ 10 分钟。不计入：开启 WHPX 后的重启、运行时下载、从 Apple 下载恢复镜像。macOS 图形安装本身的耗时单独实测记录（**待验证**，预计几十分钟），不作为 DoD。
+
+---
+
+## M3：硬件自动调优与开发者进阶能力
+
+**目标**：补齐现有社区 GUI 的空白，对接 `macos-vm-lab` 的工程化需求。
+
+- [ ] **M3.1**：**P-Core 自动绑核** — 启动 VM 后自动定位对应 `qemu-system-x86_64.exe` PID 并应用 P-Core 亲和性掩码，界面显示当前绑核状态。
+- [ ] **M3.2**：**QMP 与优雅关机** — 通过 `--extra-args` 接入 QMP，实现运行态监控、优雅关机与截屏（实测验证不与上游内置参数冲突）。
+- [ ] **M3.3**：**Golden Image 与 CoW 秒级派生** — 支持将已装好系统的 VM 标记为模板，用 `qemu-img` 秒级派生临时测试实例，销毁后模板哈希不变。
+- [ ] **M3.4**：**一键打包排障日志** — 收集体检报告、QEMU/串口日志（自动脱敏序列号/MAC/OSK），一键导出 `.zip`。
+
+**DoD**：
+- P-Core 绑核、QMP 连接、CoW 派生在本机均有实测通过记录。
+
+---
+
+## M4：GitHub Actions 自动化构建与发布
+
+**目标**：彻底自动化上游跟进，用户点「检查更新」即可拉取新版运行时与外壳。
+
+- [ ] **M4.1**：编写 GitHub Actions workflow：在 `windows-latest` 上通过 MSYS2 CLANG64，先 `git apply --check` 并打上 `patches/` 补丁队列，再构建指定上游 commit 的 `reims-runtime-win-x64-<commit>.tar.zst`、`SHA256SUMS.txt` 与源码包。产物只进 `candidate` 通道。补丁打不上时 workflow 失败，不自动修补丁。
+- [ ] **M4.2**：**`candidate` → `stable` 升级流程**（排在自动发版之前）：编写 `scripts/smoke-runtime.ps1`，在真实宿主上解压候选包，跑 `doctor`、用 golden 镜像启动到桌面、截屏、正常关机，输出报告；由人看过报告后再升级为 `stable`。规则见 `portable-runtime-spec.md` 第 6 节。
+- [ ] **M4.3**：自动构建 `reims-go.exe` 并发布 GitHub Release，客户端接入在线版本检查，默认只拉 `stable`，支持一键回滚旧版本。
+- [ ] **M4.4**：补齐 `NOTICE.md`、第三方许可证包、对应源码包（含本地补丁）与安全/合规核验清单（`portable-runtime-spec.md` 第 7 节）。
+- [ ] **M4.5**：补丁上游化：整理 `patches/` 里每个补丁的复现步骤与实测证据，交给人向上游提 PR；合并后从队列删除。
+
+**DoD**：
+- 触发一次 tag/手动 workflow 即可产出完整的 `candidate`（App + Runtime + SHA256 + 源码包）；冒烟通过并经人确认后升为 `stable`；在干净目录下载 `stable` 后，按 M2 的时间目标跑通。
+
+---
+
+## 不做的事
+
+- **不维护长期 fork**：对上游的改动只走补丁队列，目标是清零（见 `portable-runtime-spec.md` 第 5 节）。
+- **不跟踪上游最新 commit**：用户只拿到冒烟过的 `stable`。
+- **暂不实现 `vphone` 等其他 `Engine`**：接口位置先留着，等 x86 macOS 主线稳定后再说。

@@ -1,0 +1,324 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("reims-go", flag.ContinueOnError)
+	langFlag := fs.String("lang", "", "UI/CLI language: zh-CN | en-US")
+	dataRootFlag := fs.String("data-root", "", "Override reims-go data root directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfgPath := ""
+	if *dataRootFlag != "" {
+		cfgPath = filepath.Join(*dataRootFlag, "reims-go.json")
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return err
+	}
+	if *dataRootFlag != "" {
+		cfg.DataRoot = *dataRootFlag
+	}
+	if *langFlag != "" {
+		cfg.Locale = i18n.Normalize(*langFlag)
+	}
+	loc := cfg.Locale
+
+	rest := fs.Args()
+	if len(rest) == 0 {
+		printUsage(loc)
+		return nil
+	}
+
+	switch rest[0] {
+	case "doctor":
+		return cmdDoctor(cfg, loc, rest[1:])
+	case "runtime":
+		return cmdRuntime(cfg, loc, rest[1:])
+	case "vm":
+		return cmdVM(cfg, loc, rest[1:])
+	case "help", "-h", "--help":
+		printUsage(loc)
+		return nil
+	default:
+		return fmt.Errorf("unknown command %q", rest[0])
+	}
+}
+
+func printUsage(loc i18n.Locale) {
+	if loc == i18n.ZhCN {
+		fmt.Println("reims-go - Windows 一站式免编译 reims-vgpu 启动器与 CLI")
+		fmt.Println("\n用法:")
+		fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <命令> [参数]")
+		fmt.Println("\n命令:")
+		fmt.Println("  doctor                     宿主机环境体检（WHPX / 显卡 ICD / P-E 核 / 磁盘 / 运行时）")
+		fmt.Println("  runtime install <archive>  导入并校验便携运行时包（.tar.zst 或 .zip）")
+		fmt.Println("  runtime list               查看已安装的便携运行时版本")
+		fmt.Println("  runtime use <commit>       切换当前激活运行时")
+		fmt.Println("  vm list                    列出已创建的虚拟机")
+		fmt.Println("  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）")
+		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
+		fmt.Println("  vm start|stop|eject <name> 启动 / 停止 / 弹出安装盘")
+		return
+	}
+	fmt.Println("reims-go - Portable one-stop reims-vgpu launcher & CLI for Windows")
+	fmt.Println("\nUsage:")
+	fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <command> [args]")
+	fmt.Println("\nCommands:")
+	fmt.Println("  doctor                     Inspect host (WHPX / Vulkan GPUs / P-E cores / disk / runtime)")
+	fmt.Println("  runtime install <archive>  Verify and install a portable runtime (.tar.zst or .zip)")
+	fmt.Println("  runtime list               List installed portable runtimes")
+	fmt.Println("  runtime use <commit>       Activate an installed runtime version")
+	fmt.Println("  vm list                    List virtual machines")
+	fmt.Println("  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)")
+	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
+	fmt.Println("  vm start|stop|eject <name> Start / stop / eject installer")
+}
+
+func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	rep := host.Inspect(cfg.DataRoot)
+	active, _ := rt.ResolveActive(cfg)
+
+	if *asJSON {
+		payload := map[string]any{
+			"host":    rep,
+			"config":  cfg,
+			"runtime": active,
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(payload)
+	}
+
+	fmt.Printf("=== %s ===\n", i18n.T(loc, "doctor.title"))
+	fmt.Printf("%-36s: %s/%s\n", i18n.T(loc, "doctor.os"), rep.OS, rep.Arch)
+	fmt.Printf("%-36s: %dC / %dT\n", i18n.T(loc, "doctor.cpu"), rep.PhysicalCores, rep.LogicalCPUs)
+	if rep.HasHybridCores {
+		fmt.Printf("%-36s: %d cores, mask %s (CPUs %v)\n", i18n.T(loc, "doctor.pcores"), rep.PCoreCount, rep.PCoreMaskHex, rep.PCoreLogicalCPUs)
+		fmt.Printf("%-36s: %d cores (CPUs %v)\n", i18n.T(loc, "doctor.ecores"), rep.ECoreCount, rep.ECoreLogicalCPUs)
+	}
+	if rep.TotalRAMGB > 0 {
+		fmt.Printf("%-36s: %.1f GB total / %.1f GB avail\n", i18n.T(loc, "doctor.ram"), rep.TotalRAMGB, rep.AvailRAMGB)
+	}
+	if rep.FreeDiskGB > 0 {
+		fmt.Printf("%-36s: %.1f GB (%s)\n", i18n.T(loc, "doctor.disk"), rep.FreeDiskGB, rep.DataRoot)
+	}
+
+	whpxKey := "doctor.whpx.unsupported"
+	switch rep.WHPX {
+	case host.WHPXReady:
+		whpxKey = "doctor.whpx.ok"
+	case host.WHPXNoHypervisor:
+		whpxKey = "doctor.whpx.no_hv"
+	case host.WHPXMissing:
+		whpxKey = "doctor.whpx.missing"
+	}
+	fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.whpx"), i18n.T(loc, whpxKey))
+
+	if len(rep.GPUs) == 0 {
+		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.gpu"), i18n.T(loc, "doctor.gpu.none"))
+	} else {
+		fmt.Printf("%s:\n", i18n.T(loc, "doctor.gpu"))
+		for _, g := range rep.GPUs {
+			rec := ""
+			if rep.RecommendedGPU != nil && rep.RecommendedGPU.VulkanICD == g.VulkanICD {
+				rec = " [" + i18n.T(loc, "doctor.gpu.recommended") + "]"
+			}
+			fmt.Printf("  - [%s] %s%s\n      ICD: %s\n", g.Kind, g.Name, rec, g.VulkanICD)
+		}
+	}
+
+	if active == nil {
+		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.runtime"), i18n.T(loc, "doctor.runtime.none"))
+	} else {
+		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.runtime"), i18n.T(loc, "doctor.runtime.active", active.Commit, active.Dir))
+	}
+	return nil
+}
+
+func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: reims-go runtime <install|list|use>")
+	}
+	switch args[0] {
+	case "install":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go runtime install <archive.tar.zst|zip>")
+		}
+		inst, err := rt.InstallFromArchive(cfg, args[1])
+		if err != nil {
+			return err
+		}
+		cfg.ActiveRuntime = inst.Commit
+		if err := config.Save("", cfg); err != nil {
+			return err
+		}
+		fmt.Println(i18n.T(loc, "runtime.installed", inst.Commit, inst.Dir))
+		return nil
+	case "list":
+		list, err := rt.List(cfg)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println(i18n.T(loc, "runtime.empty"))
+			return nil
+		}
+		for _, item := range list {
+			mark := " "
+			if item.Active {
+				mark = "*"
+			}
+			fmt.Printf("%s %s  %s  (%s)\n", mark, item.Commit, item.Manifest.QemuVersion, item.Dir)
+		}
+		return nil
+	case "use":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go runtime use <commit>")
+		}
+		list, err := rt.List(cfg)
+		if err != nil {
+			return err
+		}
+		for _, item := range list {
+			if item.Commit == args[1] {
+				cfg.ActiveRuntime = item.Commit
+				if err := config.Save("", cfg); err != nil {
+					return err
+				}
+				fmt.Println(i18n.T(loc, "runtime.activated", item.Commit))
+				return nil
+			}
+		}
+		return fmt.Errorf("runtime %q not found", args[1])
+	default:
+		return fmt.Errorf("unknown runtime subcommand %q", args[0])
+	}
+}
+
+func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject>")
+	}
+	active, err := rt.ResolveActive(cfg)
+	if err != nil {
+		return fmt.Errorf("%s", i18n.T(loc, "err.runtime_not_installed"))
+	}
+	client := reims.NewClient(cfg, *active)
+	ctx := context.Background()
+
+	switch args[0] {
+	case "list":
+		vms, err := client.ListRaw(ctx)
+		if err != nil {
+			return err
+		}
+		if len(vms) == 0 {
+			fmt.Println(i18n.T(loc, "vm.empty"))
+			return nil
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(vms)
+	case "create":
+		fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
+		dir := fs.String("dir", "", "Custom VM directory")
+		macos := fs.String("macos", "tahoe", "macOS version (e.g. tahoe)")
+		cpus := fs.Int("cpus", 8, "vCPU count")
+		mem := fs.String("memory", "16G", "RAM size (e.g. 8G, 16G)")
+		diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
+		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
+		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
+		start := fs.Bool("start", false, "Start VM immediately after creation")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm create [flags] <name>")
+		}
+		name := fs.Arg(0)
+		opts := reims.CreateOpts{
+			Name:     name,
+			Dir:      *dir,
+			MacOS:    *macos,
+			CPUs:     *cpus,
+			Memory:   *mem,
+			DiskSize: *diskSize,
+			GPU:      *gpu,
+			Logs:     logs,
+			Start:    *start,
+		}
+		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
+			return err
+		}
+		fmt.Println("\n" + i18n.T(loc, "vm.install_guide.title"))
+		fmt.Println(i18n.T(loc, "vm.install_guide.step1"))
+		fmt.Println(i18n.T(loc, "vm.install_guide.step2"))
+		fmt.Println(i18n.T(loc, "vm.install_guide.step3", name))
+		return nil
+	case "set":
+		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
+		cpus := fs.Int("cpus", 0, "vCPU count")
+		mem := fs.String("memory", "", "RAM size")
+		gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
+		res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm set [flags] <name>")
+		}
+		return client.Set(ctx, reims.SetOpts{
+			Name:       fs.Arg(0),
+			CPUs:       *cpus,
+			Memory:     *mem,
+			GPU:        *gpu,
+			Resolution: *res,
+		}, os.Stdout, os.Stderr)
+	case "start":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm start <name>")
+		}
+		return client.Start(ctx, args[1], os.Stdout, os.Stderr)
+	case "stop":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm stop <name>")
+		}
+		return client.Stop(ctx, args[1], os.Stdout, os.Stderr)
+	case "eject":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm eject <name>")
+		}
+		return client.Eject(ctx, args[1], os.Stdout, os.Stderr)
+	default:
+		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
+	}
+}

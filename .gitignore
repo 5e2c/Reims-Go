@@ -1,0 +1,30 @@
+# Build & Wails artifacts
+/build/bin/
+/dist/
+/frontend/dist/
+/frontend/node_modules/
+*.exe
+*.dll
+*.so
+*.dylib
+*.zip
+*.tar.zst
+*.7z
+
+# Runtime & VM data (NEVER commit images, firmware, or runtime bundles)
+/runtime/
+/data/
+*.qcow2
+*.img
+*.dmg
+*.ipsw
+*.fd
+*.rom
+*.iso
+
+# OS / IDE / Logs
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
