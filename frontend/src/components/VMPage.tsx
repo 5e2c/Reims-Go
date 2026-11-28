@@ -1,7 +1,9 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
+  Archive,
   ChevronRight,
   Copy,
+  CopyPlus,
   Disc,
   Ellipsis,
   FolderOpen,
@@ -33,6 +35,9 @@ export type VMAction =
   | 'attachGuestTools'
   | 'detachGuestTools'
   | 'openSharedFolder'
+  | 'upgradeNVMe'
+  | 'exportDiagnostics'
+  | 'cloneVM'
   | 'type'
   | 'delete'
   | 'openFolder'
@@ -128,11 +133,19 @@ export const VMPage: React.FC<Props> = ({
                     <LifeBuoy size={14} /> {tr('finishInstall')}
                   </Menu.Item>
                 )}
+                {detail && !detail.has_installer && !detail.recovery_mode && (
+                  <Menu.Item className="menu-item" disabled={running || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                    <CopyPlus size={14} /> {tr('cloneVM')}
+                  </Menu.Item>
+                )}
                 <Menu.Item className="menu-item" onSelect={() => onAction('openFolder')}>
                   <FolderOpen size={14} /> {tr('openFolder')}
                 </Menu.Item>
                 <Menu.Item className="menu-item" onSelect={onViewLogs}>
                   <Terminal size={14} /> {tr('viewLogs')}
+                </Menu.Item>
+                <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('exportDiagnostics')}>
+                  <Archive size={14} /> {tr('exportDiagnostics')}
                 </Menu.Item>
                 <Menu.Separator className="menu-sep" />
                 <Menu.Item className="menu-item danger" disabled={running || transitioning || busy} onSelect={onDelete}>
@@ -166,6 +179,27 @@ export const VMPage: React.FC<Props> = ({
               {tr('restartToApply')}
             </Button>
           )}
+        </div>
+      )}
+
+      {(host.data_root_drive_type === 'usb' || host.data_root_drive_type === 'removable' || host.data_root_drive_type === 'network') && (
+        <div className="notice">
+          <span>{tr('diagExternalDriveWarn', { dir: host.data_root })}</span>
+        </div>
+      )}
+
+      {(host.memory_load_pct ?? 0) >= 85 && (
+        <div className="notice">
+          <span>{tr('diagHighMemWarn', { pct: host.memory_load_pct ?? 0 })}</span>
+        </div>
+      )}
+
+      {detail && !detail.has_installer && detail.disk_controller === 'ahci' && (
+        <div className="notice">
+          <span>{tr('diagAhciUpgradeHint')}</span>
+          <Button busy={busyAction === 'upgradeNVMe'} disabled={busy} onClick={() => onAction('upgradeNVMe')}>
+            {tr('upgradeToNVMe')}
+          </Button>
         </div>
       )}
 

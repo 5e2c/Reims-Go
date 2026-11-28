@@ -101,9 +101,11 @@ export namespace host {
 	    non_lpe_logical_cpus?: number[];
 	    total_ram_gb: number;
 	    avail_ram_gb: number;
+	    memory_load_pct: number;
 	    commit_avail_gb: number;
 	    commit_limit_gb: number;
 	    data_root: string;
+	    data_root_drive_type?: string;
 	    free_disk_gb: number;
 	    whpx: string;
 	    whpx_caps: WHPXCapabilities;
@@ -134,9 +136,11 @@ export namespace host {
 	        this.non_lpe_logical_cpus = source["non_lpe_logical_cpus"];
 	        this.total_ram_gb = source["total_ram_gb"];
 	        this.avail_ram_gb = source["avail_ram_gb"];
+	        this.memory_load_pct = source["memory_load_pct"];
 	        this.commit_avail_gb = source["commit_avail_gb"];
 	        this.commit_limit_gb = source["commit_limit_gb"];
 	        this.data_root = source["data_root"];
+	        this.data_root_drive_type = source["data_root_drive_type"];
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
 	        this.whpx_caps = this.convertValues(source["whpx_caps"], WHPXCapabilities);
@@ -388,6 +392,7 @@ export namespace reims {
 	    resolution?: string;
 	    displays?: number;
 	    borderless?: boolean;
+	    capture?: boolean;
 	    audio?: boolean;
 	    network?: boolean;
 	    ssh_port?: number;
@@ -417,6 +422,7 @@ export namespace reims {
 	        this.resolution = source["resolution"];
 	        this.displays = source["displays"];
 	        this.borderless = source["borderless"];
+	        this.capture = source["capture"];
 	        this.audio = source["audio"];
 	        this.network = source["network"];
 	        this.ssh_port = source["ssh_port"];

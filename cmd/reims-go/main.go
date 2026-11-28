@@ -279,6 +279,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		mem := fs.String("memory", "16G", "RAM size (e.g. 8G, 16G)")
 		diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
 		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
+		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
 		start := fs.Bool("start", false, "Start VM immediately after creation")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -297,6 +298,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			Memory:   *mem,
 			DiskSize: *diskSize,
 			GPU:      *gpu,
+			Capture:  capture,
 			Logs:     logs,
 			Start:    false,
 		}
@@ -311,6 +313,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
 			return err
+		}
+		if postSet, ok := reims.PostCreateSetOpts(opts); ok {
+			if serr := client.Set(ctx, postSet, os.Stdout, os.Stderr); serr != nil {
+				fmt.Fprintf(os.Stderr, "Warning: could not apply post-create defaults: %v\n", serr)
+			}
 		}
 		if startAfterCreate {
 			if err := client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {

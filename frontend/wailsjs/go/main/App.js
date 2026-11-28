@@ -22,6 +22,10 @@ export function CheckDataRoot(arg1) {
   return window['go']['main']['App']['CheckDataRoot'](arg1);
 }
 
+export function CloneVMCoW(arg1, arg2) {
+  return window['go']['main']['App']['CloneVMCoW'](arg1, arg2);
+}
+
 export function CompleteSetup(arg1) {
   return window['go']['main']['App']['CompleteSetup'](arg1);
 }
@@ -64,6 +68,10 @@ export function EnableWHPX() {
 
 export function EnterRecovery(arg1) {
   return window['go']['main']['App']['EnterRecovery'](arg1);
+}
+
+export function ExportDiagnostics(arg1) {
+  return window['go']['main']['App']['ExportDiagnostics'](arg1);
 }
 
 export function FinishInstall(arg1) {
@@ -164,6 +172,10 @@ export function TypeClipboard(arg1) {
 
 export function TypeText(arg1, arg2) {
   return window['go']['main']['App']['TypeText'](arg1, arg2);
+}
+
+export function UpgradeDiskToNVMe(arg1) {
+  return window['go']['main']['App']['UpgradeDiskToNVMe'](arg1);
 }
 
 export function UseRuntime(arg1) {

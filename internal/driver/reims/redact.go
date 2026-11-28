@@ -1,16 +1,34 @@
 package reims
 
-import "regexp"
-
-var (
-	reLogMac    = regexp.MustCompile(`(?i)\bmac\s+[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b`)
-	reLogSerial = regexp.MustCompile(`(?i)\bserial\s+[A-Z0-9]{8,}\b`)
+import (
+	"regexp"
+	"strings"
 )
 
-// RedactLogLine removes MAC addresses and SMBIOS serial numbers before lines
-// are emitted to the activity log panel (docs/shell-design.md §3).
+var (
+	reLogMac      = regexp.MustCompile(`(?i)\b(mac[\s:=]+)["']?[0-9a-f]{2}(?::[0-9a-f]{2}){5}["']?`)
+	reLogSerial   = regexp.MustCompile(`(?i)\b(serial[\s:=]+)["']?[A-Z0-9]{8,}["']?`)
+	reLogOSK      = regexp.MustCompile(`(?i)\b(osk=)[^\s,"']+`)
+	reLogBearer   = regexp.MustCompile(`(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{16,}`)
+	reLogTokenKV  = regexp.MustCompile(`(?i)((?:REIMS_TOKEN|"token")\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{16,}(["']?)`)
+)
+
+// RedactLogLine removes MAC addresses, SMBIOS serial numbers, SMC OSK keys, and
+// Guest Tools Bearer tokens before lines are emitted or exported.
 func RedactLogLine(line string) string {
-	line = reLogMac.ReplaceAllString(line, "mac [redacted]")
-	line = reLogSerial.ReplaceAllString(line, "serial [redacted]")
+	line = reLogMac.ReplaceAllString(line, "${1}[redacted]")
+	line = reLogSerial.ReplaceAllString(line, "${1}[redacted]")
+	line = reLogOSK.ReplaceAllString(line, "${1}[redacted]")
+	line = reLogBearer.ReplaceAllString(line, "${1}[redacted]")
+	line = reLogTokenKV.ReplaceAllString(line, "${1}[redacted]${2}")
 	return line
+}
+
+// RedactText applies RedactLogLine across a multi-line log or JSON text block.
+func RedactText(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = RedactLogLine(l)
+	}
+	return strings.Join(lines, "\n")
 }

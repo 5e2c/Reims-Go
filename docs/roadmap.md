@@ -89,10 +89,10 @@ flowchart LR
 - [x] **M3.1**：**三层大小核防超售绑核与 WHPX 兼容自愈** — 识别三层混合架构（P + E + LP-E，如 Intel Core Ultra 200 无超线程 CPU），`vCPU < P 核逻辑线程数` 时绑 P 核，超出时自动改绑 `P + E`（仅排除慢速 LP-E 核）避免自旋锁超售卡顿；自动探测 Win11 `hr=0x80370302` 嵌套虚拟化属性并预置/补丁化处理；新建 VM 默认 `NVMe` 控制器。
 - [x] **M3.2**：**安全 AF_UNIX QMP 通道与键入** — Win10 冷重启辅助 QMP 通道已迁至 Windows `AF_UNIX` 套接字（杜绝 SLIRP 下 `10.0.2.2:<port>` 宿主机逃逸风险，自动清理旧 TCP 参数）；已基于 `reims-ctl` 的 `qmp.sock` 实现 QMP 键盘一键键入。后续按需补齐优雅关机增强与 QMP 截屏。
 - [x] **M3.3（v0.3 核心）**：**安全鉴权 Guest Tools（双向剪贴板 + 共享目录）** — 内置仅监听 `127.0.0.1` 的纯 Go HTTP 宿客桥接（每台 VM 独立 256-bit 随机 Bearer Token + 严格共享目录路径隔离），通过纯 Go HFS+ 辅助盘 `REIMSTOOLS` 一键安装免 Xcode/Python 的 macOS LaunchAgent，支持双向 UTF-8 剪贴板与 `~/Desktop/ReimsShare` ↔ `<DataRoot>/shared/<vm>` 双向文件同步。**（macOS 桌面端真机联调待验证）**
-- [ ] **M3.4（v0.3 后续）**：**退出恢复模式自动升级 `NVMe` + 存储/内存性能诊断** — 对旧 `AHCI` VM 在退出恢复模式时一键/自动切至 `NVMe`；在宿主页/VM 页自动识别外置 USB/机械盘、内存占用过高等瓶颈并给出可操作提示。
-- [ ] **M3.5（v0.3 后续）**：**一键导出脱敏排障日志包（`.zip`）** — 收集体检报告、VM 配置、自动脱敏（序列号/MAC/OSK）的 QEMU 与串口日志，一键导出并定位文件，降低社区排障成本。
-- [ ] **M3.6（v0.3 后续）**：**磁盘导入增强（VMDK / RAW 自动转 qcow2）** — 复用便携运行时内置 `qemu-img convert`，在新建向导支持直接导入 VMware `.vmdk` 与 `.raw` 镜像。
-- [ ] **M3.7（v0.4 差异化王牌）**：**Golden Image 与 CoW 秒级派生 / 快照** — 支持将已装好系统的 VM 标记为模板，用 `qemu-img` 秒级派生临时测试实例，销毁后模板哈希不变。
+- [x] **M3.4（v0.3 后续）**：**退出恢复模式自动升级 `NVMe` + 存储/内存性能诊断** — 对旧 `AHCI` VM 在退出恢复模式时自动切至 `NVMe`，并在 VM 主页提供一键升级按钮；自动检测外置 USB/网络盘（`GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY` `BusTypeUsb`）与高内存负载（≥ 85%）并展示可操作提示。
+- [x] **M3.5（v0.3 后续）**：**一键导出脱敏排障日志包（`.zip`）** — 收集体检报告、运行时清单、VM 配置、自动脱敏（序列号/MAC/SMC OSK/Bearer Token）的 QEMU、串口与应用日志，一键导出到 `<DataRoot>/reports/` 并定位目录（已通过单测验证零敏感信息泄漏）。
+- [x] **M3.6（v0.3 后续）**：**磁盘导入增强（VMDK / RAW 自动转 qcow2）** — 复用便携运行时内置 `qemu-img convert`，新建向导支持直接选择 `.vmdk` / `.raw` 并自动转为 `.qcow2` 导入。**（真机大容量 VMDK 转换待验证）**
+- [x] **M3.7（v0.4 差异化王牌）**：**Golden Image 与 CoW 秒级派生** — 已停止的已装系统 VM 支持在「更多」里通过 `qemu-img create -f qcow2 -b <golden> -F qcow2` + `reims-ctl create --disk --disk-mode in-place` 秒级派生独立身份副本，原盘只读不改。**（真机 CoW 派生启动待验证）**
 
 **DoD**：
 - 三层大小核防超售绑核、`AF_UNIX` QMP、Guest Tools 剪贴板与共享目录、CoW 派生在真实宿主均有实测通过记录。
@@ -106,8 +106,8 @@ flowchart LR
 - [ ] **M4.1**：**上游窗口与性能 PR 跟进（运行时升级）** — 跟踪上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 关键 Windows PR 合入并纳入新 `candidate` 运行时：
   - 图形与平台层：**#153**（Windows NVIDIA MAILBOX 经 FIFO 首帧优化）、**#152**（原生 Windows Vulkan 后端）、**#107**（采样纹理回读就地消费）；
   - 窗口与键位体验：**#123**（`Ctrl+Alt+Enter` 热切全屏）、**#172**（Windows 拖动窗口贴合消除黑边）；以及评估「自由指针下 Win 键映射 Command」是否提交上游 PR 或短期进补丁队列。
-- [ ] **M4.2**：编写 GitHub Actions workflow：在 `windows-latest` 上通过 MSYS2 CLANG64，先 `git apply --check` 并打上 `patches/` 补丁队列，再构建指定上游 commit 的 `reims-runtime-win-x64-<commit>.tar.zst`、`SHA256SUMS.txt` 与源码包。产物只进 `candidate` 通道。补丁打不上时 workflow 失败，不自动修补丁。
-- [ ] **M4.3**：**`candidate` → `stable` 冒烟升级流程** — 编写 `scripts/smoke-runtime.ps1`，在真实宿主上解压候选包，跑 `doctor`、用 golden 镜像启动到桌面、验证 Guest Tools 与截屏、正常关机，输出报告；由人确认后升为 `stable`（`portable-runtime-spec.md` 第 6 节）。
+- [x] **M4.2**：编写 GitHub Actions workflow（[ci.yml](.github/workflows/ci.yml) + [build-runtime.yml](.github/workflows/build-runtime.yml)）：常规 CI 自动执行 `go test` / `go vet` / 前端构建与 CLI 编译；手动运行时构建 workflow 在 `windows-latest` 上通过 MSYS2 CLANG64 先 `git apply --check` 并应用 `patches/`（补丁不匹配即硬失败），产出 `candidate` 预发布包与源码包。**（GitHub Actions 实跑验证待触发）**
+- [x] **M4.3**：**`candidate` → `stable` 冒烟脚本** — 已编写 [scripts/smoke-runtime.ps1](scripts/smoke-runtime.ps1)，支持校验 SHA-256、在干净隔离目录（无 MSYS2 PATH）解压并跑 `reims-ctl doctor` / `list --json` 与合规文件核查，产出供人工评审的 Markdown 冒烟报告。
 - [ ] **M4.4**：自动构建 `reims-go.exe` 并发布 GitHub Release，客户端接入在线版本检查，默认只拉 `stable`，支持一键回滚旧版本；补齐 `NOTICE.md`、第三方许可证包、对应源码包与合规核验清单。
 - [ ] **M4.5**：补丁上游化：整理 `patches/` 里每个补丁（Win10 兼容/startup-ipis、Win11 nested-virt-nonfatal）的复现步骤与实测证据，交给人向上游提 PR；合并后从队列删除。
 

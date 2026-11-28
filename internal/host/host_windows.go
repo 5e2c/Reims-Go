@@ -17,6 +17,7 @@ var (
 	procGetLogicalProcessorInformationEx = kernel32.NewProc("GetLogicalProcessorInformationEx")
 	procGlobalMemoryStatusEx             = kernel32.NewProc("GlobalMemoryStatusEx")
 	procGetDiskFreeSpaceExW              = kernel32.NewProc("GetDiskFreeSpaceExW")
+	procDeviceIoControl                  = kernel32.NewProc("DeviceIoControl")
 	procOpenProcess                      = kernel32.NewProc("OpenProcess")
 	procSetProcessAffinityMask           = kernel32.NewProc("SetProcessAffinityMask")
 	procCloseHandle                      = kernel32.NewProc("CloseHandle")
@@ -88,6 +89,9 @@ func Inspect(dataRoot string) Report {
 		rep.TotalRAMGB = totalGB
 		rep.AvailRAMGB = availGB
 	}
+	if ms, ok := memoryStatus(); ok {
+		rep.MemoryLoadPct = int(ms.MemoryLoad)
+	}
 	if limitGB, availGB, ok := probeCommitGB(); ok {
 		rep.CommitLimitGB = limitGB
 		rep.CommitAvailGB = availGB
@@ -95,6 +99,7 @@ func Inspect(dataRoot string) Report {
 	if freeGB, ok := probeFreeDiskGB(dataRoot); ok {
 		rep.FreeDiskGB = freeGB
 	}
+	rep.DataRootDriveType = probeDriveType(dataRoot)
 	return rep
 }
 
@@ -317,6 +322,72 @@ func probeFreeDiskGB(path string) (float64, bool) {
 		return 0, false
 	}
 	return float64(freeBytesAvail) / (1024 * 1024 * 1024), true
+}
+
+// probeDriveType detects whether path resides on a local fixed drive, USB
+// external enclosure (via IOCTL_STORAGE_QUERY_PROPERTY BusTypeUsb=7),
+// removable drive, or network share. Requires no admin privileges.
+func probeDriveType(path string) string {
+	vol := filepath.VolumeName(path)
+	if vol == "" {
+		return "unknown"
+	}
+	root := vol + `\`
+	p, err := syscall.UTF16PtrFromString(root)
+	if err != nil {
+		return "unknown"
+	}
+	dt, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(p)))
+	switch dt {
+	case 2: // DRIVE_REMOVABLE
+		return "removable"
+	case 4: // DRIVE_REMOTE
+		return "network"
+	case 3: // DRIVE_FIXED
+		if isUSBBusVolume(vol) {
+			return "usb"
+		}
+		return "fixed"
+	default:
+		return "unknown"
+	}
+}
+
+func isUSBBusVolume(vol string) bool {
+	if len(vol) < 2 || vol[1] != ':' {
+		return false
+	}
+	devPath, err := syscall.UTF16PtrFromString(`\\.\` + vol[:2])
+	if err != nil {
+		return false
+	}
+	// Access = 0 allows metadata IOCTLs (IOCTL_STORAGE_QUERY_PROPERTY) without elevation.
+	h, err := syscall.CreateFile(devPath, 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil || h == syscall.InvalidHandle {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+
+	const ioctlStorageQueryProperty = 0x002D1400
+	var query [12]byte // STORAGE_PROPERTY_QUERY: PropertyId=0 (StorageDeviceProperty), QueryType=0
+	var out [512]byte
+	var returned uint32
+	r, _, _ := procDeviceIoControl.Call(
+		uintptr(h),
+		ioctlStorageQueryProperty,
+		uintptr(unsafe.Pointer(&query[0])),
+		uintptr(len(query)),
+		uintptr(unsafe.Pointer(&out[0])),
+		uintptr(len(out)),
+		uintptr(unsafe.Pointer(&returned)),
+		0,
+	)
+	if r == 0 || returned < 32 {
+		return false
+	}
+	// STORAGE_DEVICE_DESCRIPTOR.BusType is a 4-byte enum at offset 28; BusTypeUsb == 7.
+	busType := binary.LittleEndian.Uint32(out[28:32])
+	return busType == 7
 }
 
 func probeVulkanGPUs() []GPUInfo {

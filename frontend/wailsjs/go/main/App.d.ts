@@ -15,6 +15,8 @@ export function CancelTask(arg1:string):Promise<void>;
 
 export function CheckDataRoot(arg1:string):Promise<main.DataRootCheck>;
 
+export function CloneVMCoW(arg1:string,arg2:string):Promise<void>;
+
 export function CompleteSetup(arg1:string):Promise<void>;
 
 export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
@@ -36,6 +38,8 @@ export function EjectInstaller(arg1:string):Promise<void>;
 export function EnableWHPX():Promise<void>;
 
 export function EnterRecovery(arg1:string):Promise<void>;
+
+export function ExportDiagnostics(arg1:string):Promise<string>;
 
 export function FinishInstall(arg1:string):Promise<void>;
 
@@ -86,6 +90,8 @@ export function SuggestDataRoots():Promise<Array<main.DataRootChoice>>;
 export function TypeClipboard(arg1:string):Promise<number>;
 
 export function TypeText(arg1:string,arg2:string):Promise<number>;
+
+export function UpgradeDiskToNVMe(arg1:string):Promise<void>;
 
 export function UseRuntime(arg1:string):Promise<void>;
 

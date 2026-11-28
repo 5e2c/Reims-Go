@@ -107,6 +107,12 @@ func TestServerAuthClipboardAndSharedFiles(t *testing.T) {
 	if r.StatusCode != 200 {
 		t.Fatalf("clipboard POST: status=%d", r.StatusCode)
 	}
+	// Reject invalid non-UTF-8 (e.g. raw GBK bytes) instead of corrupting host clipboard.
+	r = doReq("POST", "/v1/clipboard", bytes.NewReader([]byte{0xB6, 0xE0, 0xBA, 0xCB}))
+	r.Body.Close()
+	if r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("non-UTF-8 clipboard POST: got %d, want 400", r.StatusCode)
+	}
 	if got, _ := clip.ReadText(); got != "你好 macOS" {
 		t.Fatalf("host clipboard = %q, want %q", got, "你好 macOS")
 	}

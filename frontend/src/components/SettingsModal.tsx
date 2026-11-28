@@ -257,7 +257,12 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
           )}
 
           {cat === 'audio' && check('audio', 'enableAudio')}
-          {cat === 'input' && check('capture', 'captureInput')}
+          {cat === 'input' && (
+            <>
+              {check('capture', 'captureInput')}
+              <span className="hint">{tr('captureInputHint')}</span>
+            </>
+          )}
 
           {cat === 'logs' && (
             <>

@@ -2,6 +2,7 @@ import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { CreateWizard, WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
+import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
 import { HostView } from './components/HostView'
 import { LogPanel, LogTab } from './components/LogPanel'
@@ -33,6 +34,9 @@ const failKey: Record<VMAction, I18nKey> = {
   attachGuestTools: 'failGuestTools',
   detachGuestTools: 'failGuestTools',
   openSharedFolder: 'failOpenFolder',
+  upgradeNVMe: 'failUpgradeNVMe',
+  exportDiagnostics: 'failExportDiagnostics',
+  cloneVM: 'failCloneVM',
   type: 'failType',
   delete: 'failDelete',
   openFolder: 'failOpenFolder',
@@ -46,6 +50,7 @@ export const App: React.FC = () => {
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [cloneSource, setCloneSource] = useState<string | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const [loadError, setLoadError] = useState('')
@@ -288,6 +293,12 @@ export const App: React.FC = () => {
       case 'detachGuestTools': return runVMAction(name, action, () => backend.detachGuestTools(name), tr(isRunning ? 'toastGuestToolsDetachedNextStart' : 'toastGuestToolsDetached'))
       case 'openSharedFolder':
         return backend.openSharedFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
+      case 'upgradeNVMe':
+        return runVMAction(name, action, () => backend.upgradeDiskToNVMe(name), tr(isRunning ? 'toastNVMeNextStart' : 'toastNVMeReady'))
+      case 'exportDiagnostics':
+        return runVMAction(name, action, async () => { await backend.exportDiagnostics(name) }, tr('toastDiagExported'))
+      case 'cloneVM':
+        return setCloneSource(name)
       case 'type': return typeInto(name, () => backend.typeClipboard(name))
       case 'openFolder':
         return backend.openVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
@@ -308,6 +319,16 @@ export const App: React.FC = () => {
     backend.downloadAndAttachOnlineRecovery(name, 'latest')
       .then(() => toasts.push({ kind: 'ok', title: tr('toastOnlineRecoveryStarted') }))
       .catch((e) => fail(tr('failAttachInstaller'), e))
+  }
+
+  const confirmClone = (cloneName: string) => {
+    const src = cloneSource
+    setCloneSource(null)
+    if (!src) return
+    runVMAction(src, 'cloneVM', async () => {
+      await backend.cloneVMCoW(src, cloneName)
+      setSelected(cloneName)
+    }, tr('toastCloned', { name: cloneName }))
   }
 
   const openWizard = () => {
@@ -351,6 +372,7 @@ export const App: React.FC = () => {
         resolution: '1920x1080',
         displays: 1,
         borderless: false,
+        capture: false,
         audio: true,
         network: !isOffline,
         ssh_port: 0,
@@ -564,6 +586,16 @@ export const App: React.FC = () => {
 
         {deleteTarget && (
           <DeleteDialog locale={locale} name={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
+        )}
+
+        {cloneSource && (
+          <CloneDialog
+            locale={locale}
+            sourceName={cloneSource}
+            defaultCloneName={`${cloneSource}-clone`}
+            onCancel={() => setCloneSource(null)}
+            onConfirm={confirmClone}
+          />
         )}
 
         {onlineRecoveryTarget && (

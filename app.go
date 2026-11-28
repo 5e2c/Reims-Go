@@ -55,6 +55,7 @@ type App struct {
 	nextWatcherID  uint64
 	stopPoll       context.CancelFunc
 	guestTools     *guesttools.Server
+	recentLogs     []string
 	needsSetup     bool
 }
 
@@ -220,13 +221,21 @@ func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
 }
 
 func (a *App) emitLog(source, line string) {
+	redacted := reims.RedactLogLine(line)
+	ts := time.Now().Format("15:04:05")
+	a.mu.Lock()
+	a.recentLogs = append(a.recentLogs, fmt.Sprintf("%s [%s] %s", ts, source, redacted))
+	if len(a.recentLogs) > 1000 {
+		a.recentLogs = a.recentLogs[len(a.recentLogs)-1000:]
+	}
+	a.mu.Unlock()
 	if a.ctx == nil {
 		return
 	}
 	wailsRuntime.EventsEmit(a.ctx, "reims:log", map[string]string{
-		"ts":     time.Now().Format("15:04:05"),
+		"ts":     ts,
 		"source": source,
-		"line":   reims.RedactLogLine(line),
+		"line":   redacted,
 	})
 }
 

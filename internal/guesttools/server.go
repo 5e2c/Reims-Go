@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -312,6 +313,10 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(body) > MaxClipboardBytes {
 			http.Error(w, "clipboard too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if !utf8.Valid(body) {
+			http.Error(w, "clipboard payload must be valid UTF-8", http.StatusBadRequest)
 			return
 		}
 		text := strings.ReplaceAll(string(body), "\r\n", "\n")

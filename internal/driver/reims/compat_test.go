@@ -139,20 +139,25 @@ func TestCreateDefaultNVMeAndPreview(t *testing.T) {
 	if got := EffectiveCreateDiskController(opts); got != "nvme" {
 		t.Fatalf("EffectiveCreateDiskController default = %q, want nvme", got)
 	}
+	if EffectiveCreateCapture(opts) {
+		t.Fatalf("EffectiveCreateCapture default = true, want false")
+	}
 	cmd, err := PreviewCreateCommand(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(cmd, "&& reims-ctl set macos-tahoe --disk-controller nvme") {
-		t.Fatalf("PreviewCreateCommand missing nvme set step: %q", cmd)
+	if !strings.Contains(cmd, "&& reims-ctl set macos-tahoe --disk-controller nvme --capture false") {
+		t.Fatalf("PreviewCreateCommand missing nvme + capture=false set step: %q", cmd)
 	}
 	opts.DiskController = "ahci"
-	cmdAhci, err := PreviewCreateCommand(opts)
+	on := true
+	opts.Capture = &on
+	cmdAhciCaptureOn, err := PreviewCreateCommand(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(cmdAhci, "--disk-controller") {
-		t.Fatalf("PreviewCreateCommand should omit set step for ahci: %q", cmdAhci)
+	if strings.Contains(cmdAhciCaptureOn, "&& reims-ctl set") {
+		t.Fatalf("PreviewCreateCommand should omit set step for ahci + capture=true: %q", cmdAhciCaptureOn)
 	}
 }
 
@@ -165,5 +170,22 @@ func TestMergeAndStripGuestToolsArgs(t *testing.T) {
 	stripped := StripGuestToolsArgs(merged)
 	if stripped != base || HasGuestToolsArgs(stripped) {
 		t.Fatalf("StripGuestToolsArgs = %q, want %q", stripped, base)
+	}
+}
+
+func TestDiskImportAndCoWArgs(t *testing.T) {
+	if !NeedsDiskConversion(`D:\vms\mac.vmdk`) || !NeedsDiskConversion(`D:\vms\mac.RAW`) {
+		t.Fatalf("expected .vmdk and .raw to need conversion")
+	}
+	if NeedsDiskConversion(`D:\vms\disk.qcow2`) || NeedsDiskConversion(`D:\vms\disk.img`) {
+		t.Fatalf("did not expect .qcow2/.img to need conversion")
+	}
+	conv := strings.Join(BuildConvertToQCOW2Args("in.vmdk", "out.qcow2"), " ")
+	if conv != "convert -O qcow2 in.vmdk out.qcow2" {
+		t.Fatalf("BuildConvertToQCOW2Args = %q", conv)
+	}
+	cow := strings.Join(BuildCoWOverlayArgs("golden.qcow2", "cow-dev.qcow2"), " ")
+	if cow != "create -f qcow2 -b golden.qcow2 -F qcow2 cow-dev.qcow2" {
+		t.Fatalf("BuildCoWOverlayArgs = %q", cow)
 	}
 }

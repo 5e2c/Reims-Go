@@ -45,12 +45,18 @@ export interface HostReport {
   p_core_mask_hex: string
   p_core_logical_cpus?: number[]
   e_core_logical_cpus?: number[]
+  lpe_core_count?: number
+  non_lpe_mask?: number
+  non_lpe_mask_hex?: string
+  non_lpe_logical_cpus?: number[]
   total_ram_gb: number
   avail_ram_gb: number
+  memory_load_pct?: number
   /** Windows commit memory: QEMU commits all guest RAM at start. */
   commit_avail_gb: number
   commit_limit_gb: number
   data_root: string
+  data_root_drive_type?: string
   free_disk_gb: number
   whpx: 'ready' | 'no_hypervisor' | 'missing' | 'unsupported'
   whpx_caps?: WHPXCapabilities
@@ -164,6 +170,7 @@ export interface CreateOpts {
   resolution: string
   displays: number
   borderless?: boolean
+  capture?: boolean
   audio?: boolean
   network?: boolean
   ssh_port?: number

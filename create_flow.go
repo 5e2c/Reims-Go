@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/installer"
@@ -63,16 +66,39 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		}
 	}
 
+	// Convert VMDK / RAW disks into qcow2 before invoking reims-ctl create.
+	var convertedTmp string
+	if opts.Disk != "" && reims.NeedsDiskConversion(opts.Disk) {
+		convertedTmp = filepath.Join(cfgCopy.TempDir(), fmt.Sprintf("import-%s-%d.qcow2", opts.Name, time.Now().Unix()))
+		defer os.Remove(convertedTmp)
+		a.emitLog(opts.Name, fmt.Sprintf("Converting %s to qcow2 via qemu-img...", filepath.Base(opts.Disk)))
+		env := rt.BuildChildEnv(&cfgCopy, *active)
+		if cerr := reims.ConvertDiskToQCOW2(ctx, active.QemuImgPath(), env, opts.Disk, convertedTmp, w, w); cerr != nil {
+			finishTask(cerr)
+			a.emitLog(opts.Name, "Disk conversion error: "+cerr.Error())
+			return cerr
+		}
+		opts.Disk = convertedTmp
+		opts.DiskMode = "copy"
+	}
+
 	err = c.Create(ctx, opts, w, w)
 	if err != nil {
 		finishTask(err)
 		a.emitLog(opts.Name, "Create error: "+err.Error())
 		return err
 	}
-	if dc := reims.EffectiveCreateDiskController(opts); dc != "ahci" {
-		a.emitLog(opts.Name, fmt.Sprintf("Setting disk controller for %s to %s...", opts.Name, strings.ToUpper(dc)))
-		if serr := c.Set(ctx, reims.SetOpts{Name: opts.Name, DiskController: dc}, w, w); serr != nil {
-			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not switch disk controller to %s (keeping SATA/AHCI): %v", dc, serr))
+	if postSet, ok := reims.PostCreateSetOpts(opts); ok {
+		var parts []string
+		if postSet.DiskController != "" {
+			parts = append(parts, "disk="+strings.ToUpper(postSet.DiskController))
+		}
+		if postSet.Capture != nil && !*postSet.Capture {
+			parts = append(parts, "capture=off")
+		}
+		a.emitLog(opts.Name, fmt.Sprintf("Applying VM defaults for %s (%s)...", opts.Name, strings.Join(parts, ", ")))
+		if serr := c.Set(ctx, postSet, w, w); serr != nil {
+			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply post-create defaults (%s): %v", strings.Join(parts, ", "), serr))
 		}
 	}
 	finishTask(nil)

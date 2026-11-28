@@ -48,6 +48,9 @@ declare global {
           AttachGuestTools(name: string): Promise<void>
           DetachGuestTools(name: string): Promise<void>
           OpenSharedFolder(name: string): Promise<void>
+          UpgradeDiskToNVMe(name: string): Promise<void>
+          ExportDiagnostics(name: string): Promise<string>
+          CloneVMCoW(sourceName: string, cloneName: string): Promise<void>
           TypeText(name: string, text: string): Promise<number>
           TypeClipboard(name: string): Promise<number>
           GetTasks(): Promise<Task[]>
@@ -113,6 +116,9 @@ export const backend = {
   attachGuestTools: (name: string) => app().AttachGuestTools(name),
   detachGuestTools: (name: string) => app().DetachGuestTools(name),
   openSharedFolder: (name: string) => app().OpenSharedFolder(name),
+  upgradeDiskToNVMe: (name: string) => app().UpgradeDiskToNVMe(name),
+  exportDiagnostics: (name: string) => app().ExportDiagnostics(name),
+  cloneVMCoW: (sourceName: string, cloneName: string) => app().CloneVMCoW(sourceName, cloneName),
   typeText: (name: string, text: string) => app().TypeText(name, text),
   typeClipboard: (name: string) => app().TypeClipboard(name),
   getTasks: () => app().GetTasks(),

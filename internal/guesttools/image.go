@@ -65,6 +65,13 @@ func GuestAgentScript() []byte {
 # Reims Guest Tools: token-authenticated two-way clipboard & ReimsShare sync.
 set -u
 
+# Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
+# Chinese macOS defaults __CF_USER_TEXT_ENCODING to GB18030/GBK, causing
+# mojibake when decoded as UTF-8 on Windows).
+export LANG="en_US.UTF-8"
+export LC_ALL="en_US.UTF-8"
+export __CF_USER_TEXT_ENCODING="0x$(printf '%X' "$(id -u)"):0x08000100:0x08000100"
+
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
 SHARE="$HOME/ReimsShare"
@@ -239,6 +246,9 @@ chmod 600 "$APP_DIR/config"
 chmod 755 "$APP_DIR/guest-tools.sh"
 [ -e "$HOME/Desktop/ReimsShare" ] || ln -s "$SHARE" "$HOME/Desktop/ReimsShare" 2>/dev/null || true
 
+uid=$(id -u)
+cf_enc="0x$(printf '%X' "$uid"):0x08000100:0x08000100"
+
 cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -246,6 +256,15 @@ cat >"$PLIST" <<EOF
 <dict>
   <key>Label</key>
   <string>com.reimsgo.guest-tools</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>LC_ALL</key>
+    <string>en_US.UTF-8</string>
+    <key>__CF_USER_TEXT_ENCODING</key>
+    <string>$cf_enc</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/sh</string>
@@ -263,7 +282,6 @@ cat >"$PLIST" <<EOF
 </plist>
 EOF
 
-uid=$(id -u)
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
 

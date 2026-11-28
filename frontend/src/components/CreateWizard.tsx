@@ -63,6 +63,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     resolution: '1920x1080',
     displays: 1,
     borderless: false,
+    capture: false,
     audio: true,
     network: false,
     ssh_port: 0,
@@ -269,7 +270,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                   <Button
                     onClick={() => (opts.source_mode === 'installer'
                       ? pickFile('installer', '*.img;*.dmg')
-                      : pickFile('disk', '*.qcow2;*.img'))}
+                      : pickFile('disk', '*.qcow2;*.img;*.vmdk;*.raw'))}
                   >
                     {tr('choose')}
                   </Button>
@@ -410,6 +411,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
               {([
                 ['audio', 'enableAudio'],
                 ['network', 'enableNetwork'],
+                ['capture', 'captureInput'],
                 ['logs', 'enableLogs'],
                 ['start', 'startAfterCreate'],
               ] as const).map(([key, label]) => (
@@ -423,6 +425,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 </label>
               ))}
             </div>
+            <span className="hint">{tr('captureInputHint')}</span>
             {opts.source_mode === 'offline' && <span className="hint">{tr('networkOfflineHint')}</span>}
           </>
         )}
@@ -530,6 +533,7 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
         ...graphicsRows,
         { label: tr('fieldAudio'), value: onOff(opts.audio) },
         { label: tr('fieldNetwork'), value: onOff(opts.network) },
+        { label: tr('captureInput'), value: onOff(opts.capture) },
         { label: tr('summarySSH'), value: opts.ssh_port ? tr('summarySSHPort', { n: opts.ssh_port }) : tr('off') },
         { label: tr('summaryLogs'), value: onOff(opts.logs) },
         { label: tr('summaryStartAfter'), value: onOff(opts.start) },

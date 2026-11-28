@@ -397,11 +397,18 @@ func (a *App) FinishInstall(name string) error {
 	stripped := reims.StripOfflineHelperArgs(d.ExtraArgs)
 	setOpts := reims.SetOpts{Name: name}
 	needSet := false
+	upgradedNVMe := false
 	if !d.Network {
 		on := true
 		setOpts.Network = &on
 		needSet = true
 		a.emitLog(name, "Turning the network on for "+name+"...")
+	}
+	if d.HasInstaller && strings.EqualFold(d.DiskController, "ahci") {
+		setOpts.DiskController = "nvme"
+		needSet = true
+		upgradedNVMe = true
+		a.emitLog(name, "Upgrading disk controller for "+name+" from SATA/AHCI to NVMe...")
 	}
 	if stripped != d.ExtraArgs {
 		setOpts.ExtraArgs = &stripped
@@ -422,6 +429,9 @@ func (a *App) FinishInstall(name string) error {
 		}
 		if !d.Network {
 			diffs = append(diffs, PendingChange{Field: "network", From: "off", To: "on"})
+		}
+		if upgradedNVMe {
+			diffs = append(diffs, PendingChange{Field: "disk_controller", From: "ahci", To: "nvme"})
 		}
 		switch marker {
 		case "want":
@@ -448,6 +458,44 @@ func (a *App) FinishInstall(name string) error {
 		}
 	}
 	a.emitLog(name, "Exited recovery mode")
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
+// UpgradeDiskToNVMe switches an existing installed VM from legacy SATA/AHCI to
+// NVMe via `reims-ctl set --disk-controller nvme` (applies at next start if running).
+func (a *App) UpgradeDiskToNVMe(name string) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return err
+	}
+	if d.HasInstaller {
+		return errors.New("exit recovery mode (eject installer) before switching disk controller")
+	}
+	if strings.EqualFold(d.DiskController, "nvme") {
+		return nil
+	}
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	ctx := context.Background()
+	a.emitLog(name, "Upgrading disk controller for "+name+" to NVMe...")
+	if err := c.Set(ctx, reims.SetOpts{Name: name, DiskController: "nvme"}, w, w); err != nil {
+		return err
+	}
+	if a.isVMRunning(ctx, c, name, d) {
+		a.mu.Lock()
+		a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
+			Field: "disk_controller",
+			From:  d.DiskController,
+			To:    "nvme",
+		})
+		a.mu.Unlock()
+	}
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
