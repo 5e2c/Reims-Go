@@ -1,24 +1,14 @@
 package qmp
 
-import (
-	"context"
-	"strings"
-)
+import "context"
 
-// Screendump asks QEMU to write the current frame of console 0 to path and
-// returns the format it wrote ("png" or "ppm"). PNG needs a libpng-enabled
-// QEMU (format argument since QEMU 7.1); older or slimmer builds reject it,
-// so the call falls back to the always-available PPM.
+// Screendump asks QEMU to write the current frame of console 0 to path as a
+// binary PPM and returns "ppm". PPM rather than PNG on purpose: QEMU encodes
+// the dump on its main loop, and on a 2880×1620 reims-vgpu console PNG took
+// ~820 ms there against ~35 ms for PPM (measured 2026-11-28, QEMU 11.1), so
+// PNG would stall the guest each time the page refreshes its thumbnail.
 func (c *Conn) Screendump(path string) (string, error) {
-	err := c.Execute("screendump", map[string]any{"filename": path, "format": "png"})
-	if err == nil {
-		return "png", nil
-	}
-	msg := strings.ToLower(err.Error())
-	if !strings.Contains(msg, "format") && !strings.Contains(msg, "png") && !strings.Contains(msg, "parameter") {
-		return "", err
-	}
-	if err := c.Execute("screendump", map[string]any{"filename": path}); err != nil {
+	if err := c.Execute("screendump", map[string]any{"filename": path, "format": "ppm"}); err != nil {
 		return "", err
 	}
 	return "ppm", nil
