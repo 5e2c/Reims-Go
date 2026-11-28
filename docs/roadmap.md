@@ -69,6 +69,7 @@ flowchart LR
 - [ ] **M2.2**：**离线安装包下载管理器（核心体验）** — 调用 `reims-util --json` 展示可选 macOS Tahoe 精确版本，在 GUI 内直接触发宿主机直连下载、实时显示进度条 / 速率 / 已下体积 / 自动重试状态、支持「暂停/取消」与「断点续传」，并可视化管理 `<DataRoot>\data\reims-ctl\installers` 缓存。
 - [ ] **M2.3**：**VM 主面板与创建/装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 实例列表、实时状态、一键启停与串口/图形日志抽屉；新建默认推荐复用本地离线包（附 `--network false`，启动前校验提交内存），装机侧边栏展示离线安装 3 步引导（抹盘 APFS → `sh /Volumes/Installer/install-macos.sh` → 一键 **弹出安装盘并恢复网络**）。
 - [ ] **M2.4**：打包为单文件 `reims-go.exe`（验证体积与冷启动速度）。
+  - 2026-11-28：`wails build -trimpath` 产出 12.7 MB 的单文件，命令行版 7.7 MB，作为 [v0.1.0](https://github.com/Nwflower/reims-go/releases/tag/v0.1.0) 发布。没有代码签名，首次运行会被 SmartScreen 拦截一次。冷启动时间还没测。
 - [ ] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 第 3 节的类别分页（平台、引导、CPU、内存、存储、网络、图形与显示器、音频、键盘与指针、串口与日志、高级）；VM 运行中也能打开、能改，每个字段标出生效时机；保存前先在 Go 里校验（含提交内存与 ICD 检查），再调用 `reims-ctl set` 写入；平台类字段只读且脱敏。
 - [ ] **M2.6**：**待生效修改** — 详情页列出「已保存、下次启动才生效」的修改（例如 `cpus 8→12`），提供「重启以应用」按钮；状态模型按 `shell-design.md` 第 4 节实现。
 - [ ] **M2.7**：**主窗口结构** — 侧边栏 + 详情 + 工具栏，新建用分步助手，最后一步显示将执行的 `reims-ctl create` 命令（`shell-design.md` 第 5 节）。
