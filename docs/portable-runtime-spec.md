@@ -107,6 +107,7 @@ reims-runtime-<commit>/
 | `qemu-whpx-win10-compat.patch` | `vendor/qemu` 的 `target/i386/whpx/whpx-all.c` | ① `whpx_tsc_deadline_refused()`（`3210-3230`）原实现在真实分区上建、删 vCPU 0，Win10 19045 上随后 `whpx_init_vcpu()` 再次创建 vCPU 0 时必现 `WHvCreateVirtualProcessor` 返回 `E_INVALIDARG`（`hr=80070057`），改为独立临时探测分区；② `whpx_set_registers()`（`534`）直接调用 `WHvResetPartition` 未判空，Win10 19045 的 `WinHvPlatform.dll` 不导出该接口导致重置阶段必现 `0xc0000005 at 0x0` 崩溃（已核对导出表，10 个 supplemental API 中仅此一处漏判空） | 2026-11-28 实测复现并修复，待提交上游 PR（由人操作） |
 | `qemu-whpx-win10-startup-ipis.patch` | 同上（在前一项之后应用） | Win10 开启内核 irqchip 时转发多核 INIT/SIPI，避免 XNU 从核启动停住 | 已合入补丁队列，客体冷重启待验证，待提交上游 PR |
 | `qemu-whpx-nested-virt-nonfatal.patch` | 同上（在前两项之后应用） | 部分 Win11 宿主 `WHvSetPartitionProperty(NestedVirtualization)` 返回 `hr=0x80370302`（`WHV_E_UNKNOWN_PROPERTY`）导致 QEMU 在 `whpx-all.c:3479-3483` 直接致命退出，改为非致命警告并清零 `Bank1.NestedVirtSupport`，保留 `kernel-irqchip=on` 内核态 x2APIC 加速 | 2026-11-28 新增补丁，待编入下一版 candidate 运行时并在 Win11 真机冒烟验证后提 PR |
+| `qemu-win32-coroutine-fiber-commit.patch` | `vendor/qemu` 的 `util/coroutine-windows.c` | 登录 Apple ID 等高并发 VA-API + 磁盘 I/O 场景下，`CreateFiber(1 MiB)` 预先提交整块 1 MiB 协程栈易耗尽 Windows Commit Charge 返回 `NULL`，未判空即调用 `SwitchToFiber(NULL)` 触发 `0xc0000005`（读 `0x0000000000000010`）崩溃；改用 `CreateFiberEx(64 KiB, 1 MiB, 0, ...)` 并将 `NULL` 与 `IsThreadAFiber()` 纳入显式处理 | 2026-11-28 符号化定位并新增补丁，待编入下一版 candidate 运行时实测验证后提 PR |
 
 ### 5.1 本机实测排障与待验证优化沉淀（2026-11-28，Win10 19045）
 1. **Win10 下默认关闭 `kernel-irqchip` 导致高 CPU 开销（待验证优化）**：
@@ -116,6 +117,9 @@ reims-runtime-<commit>/
    - 32 GB 物理内存宿主在开启常见软件后，实测可用提交内存（`FreeVirtualMemory`）仅 `14.7 GiB`（即使空闲物理内存仍有 `17.3 GiB`）；QEMU 启动时一次性 `CreateFileMapping` 提交全部 Guest RAM，分配 `16G` 直接退出报 `Cannot set up guest memory 'ram': 系统资源不足`。`reims-go` 必须在体检与启动前检测提交内存并动态限位（详见 [`architecture.md`](architecture.md) 3.1 节）。
 3. **在线 Recovery 拉取 17 GB 极易因 Apple CDN 断流失败**：
    - 实测拉取 961 MB 恢复镜像期间 Apple CDN 即出现 6 次 `Peer disconnected`；在 Recovery 内经 QEMU 用户态 NAT（`slirp`）拉取 ~17 GB 系统包时，`OSISDownloadOperation` 抗断流能力差，易在接近完成（实测 `disk.qcow2` 已达 `16.95 GiB`）时失败。因此 `reims-go` GUI 默认改为宿主机调用 `reims-util offline-installer --json` 断点续传下载离线安装包（详见 [`architecture.md`](architecture.md) 3.3 节）。
+4. **登录 Apple ID 后 `SwitchToFiber(NULL)` 崩溃（`0xc0000005`，读 `0x10`）**：
+   - 2026-11-28 对真实崩溃栈在 `runtime-3731afd` 上符号化定位：`whpx_vcpu_run` → `execute_ncq_command`（`hw/ide/ahci.c:1096`）→ `blk_aio_prwv`（`block/block-backend.c:1624`）→ `qemu_aio_coroutine_enter`（`util/qemu-coroutine.c:298`）→ `qemu_coroutine_switch`（`util/coroutine-windows.c:59`）→ `KERNELBASE!SwitchToFiber`（`movq 0x10(%rcx), %rax`）。
+   - 根因是 `util/coroutine-windows.c:78` 调用 `CreateFiber(COROUTINE_STACK_SIZE, ...)` 预提交整块 1 MiB 栈，在 VA-API HEVC 批量解码 + iCloud/AHCI 并发读盘叠加导致 Commit Charge 见底时返回 `NULL`，且未判空直接传给 `SwitchToFiber`。补丁 [`qemu-win32-coroutine-fiber-commit.patch`](../patches/qemu-win32-coroutine-fiber-commit.patch) 改用 `CreateFiberEx(64 KiB, 1 MiB, 0, ...)` 并补齐空指针诊断与 `IsThreadAFiber()` 保护。
 
 规则：
 1. 补丁原文的权威副本放在 `reims-go/patches/`。macos-vm-lab 的那份是研究时的原始记录。

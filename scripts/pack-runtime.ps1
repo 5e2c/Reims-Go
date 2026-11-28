@@ -37,7 +37,8 @@ param(
     [ValidateSet('candidate', 'stable')]
     [string]$Channel    = 'candidate',
     [int]$ZstdLevel     = 15,
-    [switch]$IncludeNestedVirtPatch
+    [switch]$IncludeNestedVirtPatch,
+    [switch]$IncludeWin32FiberPatch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -109,6 +110,9 @@ $patchSpecs = @(
 )
 if ($IncludeNestedVirtPatch) {
     $patchSpecs += @{ Name = 'qemu-whpx-nested-virt-nonfatal.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo; Paths = @() }
+}
+if ($IncludeWin32FiberPatch) {
+    $patchSpecs += @{ Name = 'qemu-win32-coroutine-fiber-commit.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo; Paths = @() }
 }
 $patches = @()
 # Group patches by repo so multi-patch stacks (e.g. 2-3 QEMU WHPX patches) are

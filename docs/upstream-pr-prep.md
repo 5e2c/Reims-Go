@@ -16,6 +16,7 @@
 | `#123` | 窗口体验 | `Ctrl+Alt+Enter` 热切全屏 | 合入后在前端文档/帮助提示同步快捷键 |
 | `#172` | 窗口体验 | Windows 拖动窗口贴合，消除缩放黑边 | 合入后验证高 DPI 与多显示器缩放 |
 | Win → Command | 键位映射 | 自由指针下 Windows 键映射为 macOS Command | 优先向上游提议/提交 PR，避免长期维护私有补丁 |
+| `reims-util` `--lang` / `prev-lang:kbd` | 客体语言预设 | `reims-util@7867384` `src/opencore/config.rs:216-228` 硬编码 `prev-lang:kbd=en-US:0` 并置于 `NVRAM > Delete`，导致恢复模式/设置助理强制回退英文 | 短期本仓停机改写 `opencore.qcow2` 并在 `update-opencore` 后重放；长期向上游提议 `opencore --lang` 与重建保留 |
 
 ---
 
@@ -55,6 +56,20 @@
 - **最小修复**：
   - 将 `error_report` + `goto error` 改为 `warn_report` 并将 `processor_features.Bank1.NestedVirtSupport` 清零，继续保留完整 `kernel-irqchip=on` 启动。
 - **实测状态**：已在 `Reims-Go` 宿主探测逻辑（`internal/host/whpx_probe_windows.go`）复现 `hr=0x80370302`；带该补丁的 `candidate` 运行时需经真机编译冒烟验证后再提上游 PR（**待验证**）。
+
+### PR 4：`util/coroutine-windows: reserve 1 MiB stack with 64 KiB initial commit and check fiber creation`
+
+- **补丁文件**：[`patches/qemu-win32-coroutine-fiber-commit.patch`](../patches/qemu-win32-coroutine-fiber-commit.patch)（独立于 PR 1–3，修改 `util/coroutine-windows.c`）
+- **影响环境**：Windows 10 / 11 宿主在高并发磁盘 I/O + GPU/VA-API 显存提交叠加场景（如登录 Apple ID 触发 iCloud/Spotlight 并发读盘与 HEVC 硬解）。
+- **复现与根因**：
+  1. `runtime-3731afd` 真机崩溃日志在 `CPU 0/WHPX` 线程触发 `0xc0000005`（read of `0x0000000000000010`），符号化调用栈为 `execute_ncq_command`（`hw/ide/ahci.c:1096`）→ `blk_aio_prwv`（`block/block-backend.c:1624`）→ `qemu_aio_coroutine_enter`（`util/qemu-coroutine.c:298`）→ `qemu_coroutine_switch`（`util/coroutine-windows.c:58`）→ `KERNELBASE!SwitchToFiber`（`movq 0x10(%rcx), %rax`）。
+  2. `qemu_coroutine_new()`（`util/coroutine-windows.c:78`）调用 `CreateFiber(COROUTINE_STACK_SIZE, ...)`，Windows 会将 `1 MiB` 全部作为初始 Commit Size 立即扣除系统 Commit Charge；当提交内存见底时 `CreateFiber` 返回 `NULL`，原代码未判空即返回并在 `SwitchToFiber(NULL)` 崩溃。
+  3. 同时 `qemu_coroutine_self()`（`util/coroutine-windows.c:99`）直接调用 `ConvertThreadToFiber(NULL)`，若线程已被外部库转为 Fiber 会返回 `NULL`（`ERROR_ALREADY_FIBER`）且同样未检查。
+- **最小修复**：
+  1. 改用 `CreateFiberEx(64 * 1024, COROUTINE_STACK_SIZE, 0, ...)`，保留完整 1 MiB 栈空间但将每个协程初始提交降为 64 KiB（提交开销降低 16 倍）；
+  2. 在 `qemu_coroutine_self()` 中通过 `IsThreadAFiber()` 复用现有 Fiber；
+  3. 对 `co->fiber == NULL` 与 `leader->fiber == NULL` 打印 `GetLastError()` 并显式 `abort()`，杜绝静默空指针解引用。
+- **实测状态**：补丁已通过 `git apply --check`（基于 `4571bc5`）；需编入下一版 `candidate` 运行时并在真机验证登录后高负载场景（**待验证**）。
 
 ---
 

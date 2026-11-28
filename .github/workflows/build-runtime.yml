@@ -75,7 +75,8 @@ jobs:
           for p in \
             "$WS_UNIX/patches/qemu-whpx-win10-compat.patch" \
             "$WS_UNIX/patches/qemu-whpx-win10-startup-ipis.patch" \
-            "$WS_UNIX/patches/qemu-whpx-nested-virt-nonfatal.patch"; do
+            "$WS_UNIX/patches/qemu-whpx-nested-virt-nonfatal.patch" \
+            "$WS_UNIX/patches/qemu-win32-coroutine-fiber-commit.patch"; do
             [ -f "$p" ] || continue
             git -C vendor/qemu apply --check "$p"
             git -C vendor/qemu apply "$p"
@@ -99,7 +100,8 @@ jobs:
             -OutDir $outDir `
             -TempRoot $env:RUNNER_TEMP `
             -Channel candidate `
-            -IncludeNestedVirtPatch
+            -IncludeNestedVirtPatch `
+            -IncludeWin32FiberPatch
 
       - name: Upload candidate artifacts
         uses: actions/upload-artifact@v4
