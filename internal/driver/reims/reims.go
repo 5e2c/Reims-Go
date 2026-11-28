@@ -53,6 +53,7 @@ type VMDetail struct {
 	GPU            string `json:"gpu"`
 	HasOpenCore    bool   `json:"has_opencore"`
 	HasInstaller   bool   `json:"has_installer"`
+	RecoveryMode   bool   `json:"recovery_mode"`
 	InstallerPath  string `json:"installer_path,omitempty"`
 	CPUModel       string `json:"cpu_model"`
 	Audio          bool   `json:"audio"`
@@ -604,6 +605,27 @@ func (c *Client) StopForce(ctx context.Context, name string, stdout, stderr io.W
 
 func (c *Client) Eject(ctx context.Context, name string, stdout, stderr io.Writer) error {
 	return c.run(ctx, stdout, stderr, "eject", name)
+}
+
+// Insert attaches an installer or recovery image for the VM's next start
+// (`reims-ctl insert NAME PATH`, upstream 3731afd cli.rs:95, 694-701).
+func (c *Client) Insert(ctx context.Context, name, path string, stdout, stderr io.Writer) error {
+	return c.run(ctx, stdout, stderr, "insert", name, path)
+}
+
+// BuildUpdateOpenCoreArgs builds `reims-ctl update-opencore` arguments
+// (upstream 3731afd cli.rs:101-108, 706-715). Uses `=` form so clap's
+// optional flag value never consumes the positional VM name.
+func BuildUpdateOpenCoreArgs(name string, bootSelection bool) []string {
+	flag := "--boot-selection=false"
+	if bootSelection {
+		flag = "--boot-selection=true"
+	}
+	return []string{"update-opencore", name, flag}
+}
+
+func (c *Client) UpdateOpenCore(ctx context.Context, name string, bootSelection bool, stdout, stderr io.Writer) error {
+	return c.run(ctx, stdout, stderr, BuildUpdateOpenCoreArgs(name, bootSelection)...)
 }
 
 // BuildDeleteArgs builds `reims-ctl delete` arguments. Always passes --yes

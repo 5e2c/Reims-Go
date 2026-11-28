@@ -2,6 +2,7 @@ import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { CreateWizard, WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
+import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
 import { HostView } from './components/HostView'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SettingsModal } from './components/SettingsModal'
@@ -27,6 +28,9 @@ const failKey: Record<VMAction, I18nKey> = {
   restart: 'failRestart',
   eject: 'failEject',
   finishInstall: 'failFinishInstall',
+  enterRecovery: 'failEnterRecovery',
+  attachInstaller: 'failAttachInstaller',
+  type: 'failType',
   delete: 'failDelete',
   openFolder: 'failOpenFolder',
 }
@@ -39,6 +43,7 @@ export const App: React.FC = () => {
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const [loadError, setLoadError] = useState('')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -118,14 +123,20 @@ export const App: React.FC = () => {
 
   onTaskRef.current = (task: Task) => {
     // Toast once per finished download; only live events reach here, not the seed list.
-    const notify = task.kind === 'installer-download' || task.kind === 'runtime-install'
+    const notify = task.kind === 'installer-download' || task.kind === 'recovery-download' || task.kind === 'runtime-install'
     if (task.status !== 'running' && notify && !notifiedTasks.current.has(task.id)) {
       notifiedTasks.current.add(task.id)
       const isRuntime = task.kind === 'runtime-install'
+      const isRecovery = task.kind === 'recovery-download'
       if (task.status === 'done') {
-        toasts.push({ kind: 'ok', title: isRuntime ? tr('toastRuntimeReady', { v: task.result || task.subject }) : tr('toastInstallerReady', { v: task.subject }) })
+        if (isRecovery) {
+          toasts.push({ kind: 'ok', title: tr('toastOnlineRecoveryAttached', { name: task.subject }) })
+          refresh()
+        } else {
+          toasts.push({ kind: 'ok', title: isRuntime ? tr('toastRuntimeReady', { v: task.result || task.subject }) : tr('toastInstallerReady', { v: task.subject }) })
+        }
       } else if (task.status === 'canceled') toasts.push({ kind: 'ok', title: tr('toastDownloadPaused') })
-      else fail(tr(isRuntime ? 'failRuntime' : 'failDownload'), task.error ?? '')
+      else fail(tr(isRuntime ? 'failRuntime' : isRecovery ? 'failAttachInstaller' : 'failDownload'), task.error ?? '')
     }
     setTaskMap((prev) => upsertTask(prev, task))
   }
@@ -203,16 +214,74 @@ export const App: React.FC = () => {
     }
   }
 
+  // Paste as keystrokes: the backend refuses text a US keyboard can't type
+  // (ErrNotTypeable in type_flow.go), which gets a message of its own.
+  const typeInto = async (name: string, fn: () => Promise<number>) => {
+    setBusy((b) => ({ ...b, [name]: 'type' }))
+    try {
+      const n = await fn()
+      toasts.push({ kind: 'ok', title: tr('toastTyped', { n }) })
+    } catch (e) {
+      if (errText(e).includes('not typeable')) {
+        toasts.push({ kind: 'error', title: tr('failType'), description: tr('typeUntypeable') })
+      } else {
+        fail(tr('failType'), e)
+      }
+    } finally {
+      setBusy((b) => {
+        const { [name]: _, ...rest } = b
+        return rest
+      })
+    }
+  }
+
+  const attachInstaller = async (name: string, running: boolean) => {
+    try {
+      const cached = (await backend.listInstallers()) ?? []
+      const hasCached = cached.some(
+        (x) => !x.partial && (x.kind === 'offline' || x.kind === 'online' || /\.(img|dmg)$/i.test(x.name)),
+      )
+      let picked = ''
+      if (!hasCached) {
+        picked = await backend.pickFile(tr('pickRecoveryTitle'), '*.img;*.dmg')
+        if (!picked) {
+          setOnlineRecoveryTarget(name)
+          return
+        }
+      }
+      setBusy((b) => ({ ...b, [name]: 'attachInstaller' }))
+      try {
+        const fileName = await backend.attachInstaller(name, picked)
+        toasts.push({
+          kind: 'ok',
+          title: tr(running ? 'toastInstallerAttachedNextStart' : 'toastInstallerAttached', { name: fileName }),
+        })
+        await refresh()
+      } finally {
+        setBusy((b) => {
+          const { [name]: _, ...rest } = b
+          return rest
+        })
+      }
+    } catch (e) {
+      fail(tr('failAttachInstaller'), e)
+    }
+  }
+
   const onVMAction = (action: VMAction) => {
     if (!selectedVM) return
     const name = selectedVM.name
+    const isRunning = selectedVM.state === 'running'
     switch (action) {
       case 'start': return runVMAction(name, action, () => backend.startVM(name))
       case 'stop': return runVMAction(name, action, () => backend.stopVM(name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => backend.stopVM(name, true), tr('toastStopped', { name }))
       case 'restart': return runVMAction(name, action, () => backend.restartVM(name))
       case 'eject': return runVMAction(name, action, () => backend.ejectInstaller(name), tr('toastEjected'))
-      case 'finishInstall': return runVMAction(name, action, () => backend.finishInstall(name), tr('toastInstallFinished'))
+      case 'finishInstall': return runVMAction(name, action, () => backend.finishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
+      case 'enterRecovery': return runVMAction(name, action, () => backend.enterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
+      case 'attachInstaller': return attachInstaller(name, isRunning)
+      case 'type': return typeInto(name, () => backend.typeClipboard(name))
       case 'openFolder':
         return backend.openVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'delete': return setDeleteTarget(name)
@@ -223,6 +292,15 @@ export const App: React.FC = () => {
     const name = deleteTarget
     setDeleteTarget(null)
     if (name) runVMAction(name, 'delete', () => backend.deleteVM(name, keepFiles), tr('toastDeleted', { name }))
+  }
+
+  const confirmOnlineRecovery = () => {
+    const name = onlineRecoveryTarget
+    setOnlineRecoveryTarget(null)
+    if (!name) return
+    backend.downloadAndAttachOnlineRecovery(name, 'latest')
+      .then(() => toasts.push({ kind: 'ok', title: tr('toastOnlineRecoveryStarted') }))
+      .catch((e) => fail(tr('failAttachInstaller'), e))
   }
 
   const openWizard = () => {
@@ -411,6 +489,7 @@ export const App: React.FC = () => {
                   onDelete={() => setDeleteTarget(selectedVM.name)}
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
                   onCopy={copy}
+                  onTypeText={(text) => typeInto(selectedVM.name, () => backend.typeText(selectedVM.name, text))}
                 />
               ) : (
                 <HostView
@@ -477,6 +556,15 @@ export const App: React.FC = () => {
 
         {deleteTarget && (
           <DeleteDialog locale={locale} name={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
+        )}
+
+        {onlineRecoveryTarget && (
+          <OnlineRecoveryDialog
+            locale={locale}
+            name={onlineRecoveryTarget}
+            onCancel={() => setOnlineRecoveryTarget(null)}
+            onConfirm={confirmOnlineRecovery}
+          />
         )}
 
         <Toaster items={toasts.items} onRemove={toasts.remove} closeLabel={tr('close')} />

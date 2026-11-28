@@ -235,7 +235,12 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	if err != nil {
 		return reims.VMDetail{}, err
 	}
-	return c.Show(context.Background(), name)
+	d, err := c.Show(context.Background(), name)
+	if err != nil {
+		return d, err
+	}
+	d.RecoveryMode = isRecoveryModeActive(d)
+	return d, nil
 }
 
 func (a *App) SetLocale(raw string) error {
@@ -507,6 +512,9 @@ func (a *App) StartVM(name string) error {
 	rep := host.Inspect(root)
 	curDetail, _ := c.Show(context.Background(), name)
 
+	a.syncOfflineHelper(c, name, &curDetail)
+	a.syncRecoveryBootPicker(c, name, &curDetail)
+	a.applyProbedWHPXCompat(c, name, rep, &curDetail)
 	var qmpAddr string
 	if rep.NeedsColdRebootWorkaround {
 		if port, perr := qmp.AllocateFreePort(); perr == nil {

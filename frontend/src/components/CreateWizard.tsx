@@ -75,7 +75,6 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     if (p.source_mode === 'offline') {
       p.installer = ''
       p.disk = ''
-      p.network = false
     } else if (p.source_mode === 'apple') {
       p.installer = ''
       p.disk = ''
@@ -212,8 +211,9 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                     checked={opts.source_mode === mode}
                     onChange={() => set({
                       source_mode: mode,
-                      ...(mode === 'apple' ? { macos: 'tahoe', network: true } : {}),
-                      ...(mode === 'offline' ? { macos: releases?.[0]?.version ?? '', network: false } : {}),
+                      network: mode !== 'offline',
+                      ...(mode === 'apple' ? { macos: 'tahoe' } : {}),
+                      ...(mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
                     })}
                   />
                   {tr(mode === 'offline' ? 'sourceOffline' : mode === 'apple' ? 'sourceApple' : mode === 'installer' ? 'sourceInstaller' : 'sourceDisk')}
@@ -400,7 +400,6 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                   <input
                     type="checkbox"
                     checked={!!opts[key]}
-                    disabled={key === 'network' && opts.source_mode === 'offline'}
                     onChange={(e) => set({ [key]: e.target.checked })}
                   />
                   {tr(label)}

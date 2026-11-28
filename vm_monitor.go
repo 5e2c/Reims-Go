@@ -298,9 +298,16 @@ func parseQemuMilestone(loc i18n.Locale, line string) (key, msg string) {
 		}
 		return "qemu:reset", "[gpu] vGPU device reset"
 	}
-	// Known benign WHPX advisory: emit once as info/warn instead of repeating.
-	if strings.Contains(line, "no pre-fault of the pool") {
-		return "qemu:prefault", ""
+	if strings.Contains(line, "the control completion ring is full") {
+		if loc == i18n.ZhCN {
+			return "qemu:ring-full", "[图形] 图形事件环短暂阻塞（常见于抹除硬盘或大块磁盘写入期间），请稍候 10–30 秒等待自动恢复，无需强制关闭"
+		}
+		return "qemu:ring-full", "[gpu] Graphics completion ring briefly stalled (typical during disk erase or heavy disk I/O); wait 10–30s for it to recover automatically"
+	}
+	// Known benign WHPX advisories: keep out of the activity log so they don't look like errors.
+	if strings.Contains(line, "no pre-fault of the pool") ||
+		strings.Contains(line, "refuses the TSC deadline timer") {
+		return "qemu:benign", ""
 	}
 	low := strings.ToLower(line)
 	if strings.Contains(line, "WHPX:") ||

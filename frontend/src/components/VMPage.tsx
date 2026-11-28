@@ -2,8 +2,11 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
   ChevronRight,
   Copy,
+  Disc,
   Ellipsis,
   FolderOpen,
+  Keyboard,
+  LifeBuoy,
   Play,
   Power,
   RotateCw,
@@ -18,10 +21,11 @@ import { controllerLabel, formatMemory, graphicsLabel, sshCommand } from '../lib
 import { HostReport, Locale, PendingChange, VMDetail } from '../types'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 
-export type VMAction = 'start' | 'stop' | 'forceStop' | 'restart' | 'eject' | 'finishInstall' | 'delete' | 'openFolder'
+export type VMAction = 'start' | 'stop' | 'forceStop' | 'restart' | 'eject' | 'finishInstall' | 'enterRecovery' | 'attachInstaller' | 'type' | 'delete' | 'openFolder'
 
-// What an offline installer's Recovery runs to install (`reims-util offline-installer --help`).
-const OFFLINE_INSTALL_CMD = 'sh /Volumes/Installer/install-macos.sh'
+// Runs from reims-go's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
+// macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.
+const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 
 interface Props {
   locale: Locale
@@ -36,10 +40,11 @@ interface Props {
   onDelete: () => void
   onViewLogs: () => void
   onCopy: (text: string) => void
+  onTypeText: (text: string) => void
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, state, detail, host, pending, busyAction, onAction, onSettings, onDelete, onViewLogs, onCopy,
+  locale, name, state, detail, host, pending, busyAction, onAction, onSettings, onDelete, onViewLogs, onCopy, onTypeText,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -88,9 +93,24 @@ export const VMPage: React.FC<Props> = ({
                     <RotateCw size={14} /> {tr('restart')}
                   </Menu.Item>
                 )}
+                {running && (
+                  <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('type')}>
+                    <Keyboard size={14} /> {tr('typeClipboard')}
+                  </Menu.Item>
+                )}
                 {(running || transitioning) && (
                   <Menu.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onAction('forceStop')}>
                     <Power size={14} /> {tr('forceStop')}
+                  </Menu.Item>
+                )}
+                {detail && !detail.has_installer && !detail.recovery_mode && (
+                  <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('enterRecovery')}>
+                    <LifeBuoy size={14} /> {tr('enterRecovery')}
+                  </Menu.Item>
+                )}
+                {detail && (detail.has_installer || detail.recovery_mode) && (
+                  <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('finishInstall')}>
+                    <LifeBuoy size={14} /> {tr('finishInstall')}
                   </Menu.Item>
                 )}
                 <Menu.Item className="menu-item" onSelect={() => onAction('openFolder')}>
@@ -134,17 +154,50 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
-      {detail?.has_installer && (() => {
-        const isOffline = /offline-installer/i.test(detail.installer_path ?? '')
+      {detail && (detail.has_installer || detail.recovery_mode) && (() => {
+        const hasInstaller = detail.has_installer
+        const isOffline = hasInstaller && /offline-installer/i.test(detail.installer_path ?? '')
+        const badgeKey: I18nKey = !hasInstaller
+          ? 'guideKindBuiltIn'
+          : isOffline
+            ? 'guideKindOffline'
+            : 'guideKindOnline'
         return (
         <section className="card" aria-labelledby="guide-title">
           <h2 className="card-title" id="guide-title">
             {tr('guideTitle')}{' '}
             <span className={`badge ${isOffline ? 'badge-ok' : ''}`}>
-              {tr(isOffline ? 'guideKindOffline' : 'guideKindOnline')}
+              {tr(badgeKey)}
             </span>
           </h2>
-          {isOffline ? (
+          {!hasInstaller ? (
+            <>
+              <ol className="steps">
+                <li>{tr('guideBuiltIn1')}</li>
+                <li>{tr('guideBuiltIn2')}</li>
+                <li>{tr('guideBuiltIn3')}</li>
+              </ol>
+              <div className="card-foot">
+                <Button
+                  variant="secondary"
+                  icon={<Disc size={14} />}
+                  busy={busyAction === 'attachInstaller'}
+                  disabled={busy}
+                  onClick={() => onAction('attachInstaller')}
+                >
+                  {tr('attachInstaller')}
+                </Button>
+                <Button
+                  variant={running ? 'primary' : 'secondary'}
+                  busy={busyAction === 'finishInstall'}
+                  disabled={busy}
+                  onClick={() => onAction('finishInstall')}
+                >
+                  {tr('finishInstall')}
+                </Button>
+              </div>
+            </>
+          ) : isOffline ? (
             <>
               <ol className="steps">
                 <li>{tr('guideOffline1')}</li>
@@ -153,6 +206,16 @@ export const VMPage: React.FC<Props> = ({
                   <div className="cmd-line guide-cmd">
                     <code>{OFFLINE_INSTALL_CMD}</code>
                     <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
+                    {running && (
+                      <IconButton
+                        small
+                        label={tr('typeIntoVM')}
+                        icon={<Keyboard size={14} />}
+                        busy={busyAction === 'type'}
+                        disabled={busy}
+                        onClick={() => onTypeText(OFFLINE_INSTALL_CMD)}
+                      />
+                    )}
                   </div>
                 </li>
                 <li>{tr('guideOffline3')}</li>

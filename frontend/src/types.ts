@@ -119,6 +119,7 @@ export interface VMDetail {
   gpu: string
   has_opencore: boolean
   has_installer: boolean
+  recovery_mode?: boolean
   installer_path?: string
   cpu_model: string
   audio: boolean

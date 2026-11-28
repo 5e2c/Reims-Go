@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -87,6 +89,7 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）")
 		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
 		fmt.Println("  vm start|stop|eject <name> 启动 / 停止 / 弹出安装盘")
+		fmt.Println("  vm type <name> [文本]      把文本按美式键盘敲进运行中的虚拟机（不给文本则读标准输入）")
 		fmt.Println("  installer list             列出 Apple 提供的离线安装包版本（需联网）")
 		fmt.Println("  installer download <版本>  下载离线安装包（如 26.7.1、tahoe、latest；Ctrl+C 暂停，再次运行续传）")
 		fmt.Println("  installer cached           查看已下载的安装包及占用空间")
@@ -107,6 +110,7 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)")
 	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
 	fmt.Println("  vm start|stop|eject <name> Start / stop / eject installer")
+	fmt.Println("  vm type <name> [text]      Type text into a running VM as US-keyboard keys (stdin if no text)")
 	fmt.Println("  installer list             List offline macOS installers Apple offers (needs network)")
 	fmt.Println("  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)")
 	fmt.Println("  installer cached           List downloaded installers and the space they take")
@@ -245,7 +249,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject>")
+		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
 	}
 	active, err := rt.ResolveActive(cfg)
 	if err != nil {
@@ -356,6 +360,29 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return fmt.Errorf("usage: reims-go vm eject <name>")
 		}
 		return client.Eject(ctx, args[1], os.Stdout, os.Stderr)
+	case "type":
+		// Paste as keystrokes: the text argument, else stdin.
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm type <name> [text]  (no text: read stdin)")
+		}
+		text := strings.Join(args[2:], " ")
+		if len(args) < 3 {
+			b, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return err
+			}
+			text = strings.TrimRight(string(b), "\r\n")
+		}
+		d, err := client.Show(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		n, err := qmp.TypeIntoVM(ctx, d.Directory, text, nil)
+		if err != nil {
+			return err
+		}
+		fmt.Println(i18n.T(loc, "vm.typed", n))
+		return nil
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
 	}

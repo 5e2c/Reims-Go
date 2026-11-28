@@ -7,6 +7,8 @@ import {installer} from '../models';
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
+export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
+
 export function CancelTask(arg1:string):Promise<void>;
 
 export function CheckDataRoot(arg1:string):Promise<main.DataRootCheck>;
@@ -21,11 +23,15 @@ export function DeleteVM(arg1:string,arg2:boolean):Promise<void>;
 
 export function DismissTask(arg1:string):Promise<void>;
 
+export function DownloadAndAttachOnlineRecovery(arg1:string,arg2:string):Promise<string>;
+
 export function DownloadInstaller(arg1:string):Promise<string>;
 
 export function EjectInstaller(arg1:string):Promise<void>;
 
 export function EnableWHPX():Promise<void>;
+
+export function EnterRecovery(arg1:string):Promise<void>;
 
 export function FinishInstall(arg1:string):Promise<void>;
 
@@ -70,6 +76,10 @@ export function StartVM(arg1:string):Promise<void>;
 export function StopVM(arg1:string,arg2:boolean):Promise<void>;
 
 export function SuggestDataRoots():Promise<Array<main.DataRootChoice>>;
+
+export function TypeClipboard(arg1:string):Promise<number>;
+
+export function TypeText(arg1:string,arg2:string):Promise<number>;
 
 export function UseRuntime(arg1:string):Promise<void>;
 

@@ -42,6 +42,11 @@ declare global {
           ReadVMLogs(name: string, serial: boolean): Promise<string>
           OpenVMFolder(name: string): Promise<void>
           FinishInstall(name: string): Promise<void>
+          EnterRecovery(name: string): Promise<void>
+          AttachInstaller(name: string, installerPath: string): Promise<string>
+          DownloadAndAttachOnlineRecovery(name: string, version: string): Promise<string>
+          TypeText(name: string, text: string): Promise<number>
+          TypeClipboard(name: string): Promise<number>
           GetTasks(): Promise<Task[]>
           CancelTask(id: string): Promise<void>
           DismissTask(id: string): Promise<void>
@@ -99,6 +104,11 @@ export const backend = {
   readVMLogs: (name: string, serial: boolean) => app().ReadVMLogs(name, serial),
   openVMFolder: (name: string) => app().OpenVMFolder(name),
   finishInstall: (name: string) => app().FinishInstall(name),
+  enterRecovery: (name: string) => app().EnterRecovery(name),
+  attachInstaller: (name: string, installerPath = '') => app().AttachInstaller(name, installerPath),
+  downloadAndAttachOnlineRecovery: (name: string, version = 'latest') => app().DownloadAndAttachOnlineRecovery(name, version),
+  typeText: (name: string, text: string) => app().TypeText(name, text),
+  typeClipboard: (name: string) => app().TypeClipboard(name),
   getTasks: () => app().GetTasks(),
   cancelTask: (id: string) => app().CancelTask(id),
   dismissTask: (id: string) => app().DismissTask(id),

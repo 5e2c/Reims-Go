@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -103,5 +104,32 @@ func TestWHPXNestedVirtCompat(t *testing.T) {
 	}
 	if !HasKernelIrqchipArg("-accel whpx,kernel-irqchip=on") {
 		t.Fatalf("expected HasKernelIrqchipArg to detect accel form")
+	}
+}
+
+func TestMergeAndStripOfflineHelperArgs(t *testing.T) {
+	base := `-no-reboot -qmp tcp:127.0.0.1:45555,server=on,wait=off -machine kernel-irqchip=off`
+	merged := MergeOfflineHelperArgs(base, `D:\Data\reims-go\cache\reims-helper.img`)
+	if !strings.Contains(merged, "id=reimshelp,if=none,format=raw,readonly=on,file=D:/Data/reims-go/cache/reims-helper.img") {
+		t.Fatalf("unexpected merged helper args: %q", merged)
+	}
+	merged2 := MergeOfflineHelperArgs(merged, `D:\My Data\helper,v2.img`)
+	if strings.Count(merged2, "id=reimshelp,") != 1 || !strings.Contains(merged2, "helper,,v2.img") {
+		t.Fatalf("expected idempotent replace with comma escape: %q", merged2)
+	}
+	stripped := StripOfflineHelperArgs(merged2)
+	if stripped != base {
+		t.Fatalf("StripOfflineHelperArgs = %q, want %q", stripped, base)
+	}
+}
+
+func TestBuildUpdateOpenCoreArgs(t *testing.T) {
+	gotOn := strings.Join(BuildUpdateOpenCoreArgs("macos-tahoe", true), " ")
+	if gotOn != "update-opencore macos-tahoe --boot-selection=true" {
+		t.Fatalf("BuildUpdateOpenCoreArgs(true) = %q", gotOn)
+	}
+	gotOff := strings.Join(BuildUpdateOpenCoreArgs("macos-tahoe", false), " ")
+	if gotOff != "update-opencore macos-tahoe --boot-selection=false" {
+		t.Fatalf("BuildUpdateOpenCoreArgs(false) = %q", gotOff)
 	}
 }

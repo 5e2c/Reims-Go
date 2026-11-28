@@ -92,6 +92,13 @@ type offlineResult struct {
 	} `json:"installer"`
 }
 
+// onlineResult is the done event's result for online-installer
+// (reims_util.rs:228-231, 273-277).
+type onlineResult struct {
+	Title string `json:"title"`
+	Image string `json:"image"`
+}
+
 // ErrUtilFailed wraps a reims-util run that ended without a done event.
 var ErrUtilFailed = errors.New("reims-util failed")
 
@@ -206,6 +213,45 @@ func (c *Client) DownloadOffline(ctx context.Context, version string, onUpdate f
 		return nil, fmt.Errorf("read reims-util's result: %w", err)
 	}
 	return &Result{Image: r.Image, Version: r.Installer.Version, Build: r.Installer.Build}, nil
+}
+
+// DownloadOnline downloads Apple's ~1 GB online recovery image (BaseSystem.dmg)
+// via `reims-util online-installer <version> -o <InstallersDir>` (upstream
+// 3731afd reims_util.rs:246-278), resuming or reusing an existing download.
+func (c *Client) DownloadOnline(ctx context.Context, version string, onUpdate func(Update)) (*Result, error) {
+	v := strings.TrimSpace(version)
+	if v == "" {
+		v = "latest"
+	}
+	if strings.EqualFold(v, "list") {
+		return nil, errors.New("give the macOS release to download, such as tahoe, 26 or latest")
+	}
+	if onUpdate == nil {
+		onUpdate = func(Update) {}
+	}
+	if err := os.MkdirAll(c.InstallersDir, 0o755); err != nil {
+		return nil, err
+	}
+	unlock, err := c.lock(ctx, onUpdate)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	raw, err := c.run(ctx, onUpdate, "online-installer", v, "-o", c.InstallersDir)
+	if err != nil {
+		return nil, err
+	}
+	var r onlineResult
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("read reims-util's result: %w", err)
+	}
+	parts := strings.Fields(r.Title)
+	ver := ""
+	if len(parts) > 0 {
+		ver = parts[len(parts)-1]
+	}
+	return &Result{Image: r.Image, Version: ver}, nil
 }
 
 // waitingNote is reported once while another download holds the installers

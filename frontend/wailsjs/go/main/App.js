@@ -6,6 +6,10 @@ export function ApplyVMSettings(arg1) {
   return window['go']['main']['App']['ApplyVMSettings'](arg1);
 }
 
+export function AttachInstaller(arg1, arg2) {
+  return window['go']['main']['App']['AttachInstaller'](arg1, arg2);
+}
+
 export function CancelTask(arg1) {
   return window['go']['main']['App']['CancelTask'](arg1);
 }
@@ -34,6 +38,10 @@ export function DismissTask(arg1) {
   return window['go']['main']['App']['DismissTask'](arg1);
 }
 
+export function DownloadAndAttachOnlineRecovery(arg1, arg2) {
+  return window['go']['main']['App']['DownloadAndAttachOnlineRecovery'](arg1, arg2);
+}
+
 export function DownloadInstaller(arg1) {
   return window['go']['main']['App']['DownloadInstaller'](arg1);
 }
@@ -44,6 +52,10 @@ export function EjectInstaller(arg1) {
 
 export function EnableWHPX() {
   return window['go']['main']['App']['EnableWHPX']();
+}
+
+export function EnterRecovery(arg1) {
+  return window['go']['main']['App']['EnterRecovery'](arg1);
 }
 
 export function FinishInstall(arg1) {
@@ -132,6 +144,14 @@ export function StopVM(arg1, arg2) {
 
 export function SuggestDataRoots() {
   return window['go']['main']['App']['SuggestDataRoots']();
+}
+
+export function TypeClipboard(arg1) {
+  return window['go']['main']['App']['TypeClipboard'](arg1);
+}
+
+export function TypeText(arg1, arg2) {
+  return window['go']['main']['App']['TypeText'](arg1, arg2);
 }
 
 export function UseRuntime(arg1) {

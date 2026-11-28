@@ -478,6 +478,7 @@ export namespace reims {
 	    gpu: string;
 	    has_opencore: boolean;
 	    has_installer: boolean;
+	    recovery_mode: boolean;
 	    installer_path?: string;
 	    cpu_model: string;
 	    audio: boolean;
@@ -513,6 +514,7 @@ export namespace reims {
 	        this.gpu = source["gpu"];
 	        this.has_opencore = source["has_opencore"];
 	        this.has_installer = source["has_installer"];
+	        this.recovery_mode = source["recovery_mode"];
 	        this.installer_path = source["installer_path"];
 	        this.cpu_model = source["cpu_model"];
 	        this.audio = source["audio"];
