@@ -123,3 +123,7 @@ reims-go 使用 [MIT](./LICENSE) 许可证。它调用的运行时组件有各�
 reims-go 不包含、也不分发任何 Apple 系统文件，macOS 安装包由你的电脑直接从 Apple 服务器下载。
 
 **macOS 的软件许可协议只允许在 Apple 硬件上运行虚拟机。** 在其他硬件上使用是否合规，需要你自己判断并承担责任。reims-go 与 Apple Inc. 没有关联，macOS 是 Apple Inc. 的商标。
+
+## 友情链接
+
+- [LINUX DO](https://linux.do/) — 新的理想型社区
