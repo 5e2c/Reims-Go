@@ -1,0 +1,177 @@
+import { FolderOpen, HardDrive } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import { I18nKey, t } from '../i18n'
+import { AppState, DataRootCheck, DataRootChoice, Locale, Task } from '../types'
+import { Button } from '../ui/controls'
+import { backend } from '../wails'
+import { RuntimeOnline } from './RuntimeOnline'
+
+interface Props {
+  locale: Locale
+  state: AppState
+  stage: 'folder' | 'runtime'
+  runtimeTask: Task | null
+  onLocale: (l: Locale) => void
+  onFolderDone: () => void
+  onFinish: () => void
+  onError: (title: string, e: unknown) => void
+  onChannel: (candidate: boolean) => void
+  onInstallRuntime: (commit: string) => void
+  onCancelTask: (id: string) => void
+  onImportRuntime: () => void
+}
+
+const LOW_SPACE_GB = 60
+
+/** First launch: choose the data folder, then (optionally) install the runtime. */
+export const Setup: React.FC<Props> = (p) => {
+  const tr = (k: I18nKey, v?: Record<string, string | number>) => t(p.locale, k, v)
+  return (
+    <div className="setup">
+      <div className="setup-card">
+        {p.stage === 'folder' ? <FolderStep {...p} tr={tr} /> : <RuntimeStep {...p} tr={tr} />}
+      </div>
+    </div>
+  )
+}
+
+type StepProps = Props & { tr: (k: I18nKey, v?: Record<string, string | number>) => string }
+
+const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, onError }) => {
+  const [choices, setChoices] = useState<DataRootChoice[]>([])
+  const [custom, setCustom] = useState('')
+  const [customMode, setCustomMode] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [check, setCheck] = useState<DataRootCheck | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    backend.suggestDataRoots().then((list) => {
+      const l = list ?? []
+      setChoices(l)
+      const rec = l.find((c) => c.recommended) ?? l[0]
+      if (rec) setSelected(rec.path)
+    }).catch((e) => onError(tr('failGeneric'), e))
+  }, [])
+
+  useEffect(() => {
+    if (!selected) { setCheck(null); return }
+    let live = true
+    backend.checkDataRoot(selected).then((c) => { if (live) setCheck(c) }).catch(() => {})
+    return () => { live = false }
+  }, [selected])
+
+  const browse = async () => {
+    const dir = await backend.pickDirectory(tr('setupTitle')).catch(() => '')
+    if (dir) { setCustom(dir); setCustomMode(true); setSelected(dir) }
+  }
+
+  const next = async () => {
+    setBusy(true)
+    try {
+      await backend.completeSetup(selected)
+      onFolderDone()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const option = (path: string, meta: React.ReactNode) => (
+    <label key={path} className="choice-card" data-selected={selected === path}>
+      <input type="radio" name="data-root" checked={selected === path} onChange={() => setSelected(path)} />
+      <HardDrive size={18} aria-hidden="true" />
+      <span className="choice-card-main">
+        <span className="mono choice-card-path">{path}</span>
+        <span className="choice-card-meta">{meta}</span>
+      </span>
+    </label>
+  )
+
+  const notices: string[] = []
+  if (check?.error) notices.push(check.error)
+  else if (check) {
+    if (check.system) notices.push(tr('setupWarnSystem'))
+    if (check.external) notices.push(tr('setupWarnExternal'))
+    if (check.free_gb > 0 && check.free_gb < LOW_SPACE_GB) notices.push(tr('setupWarnSpace'))
+  }
+
+  return (
+    <>
+      <div className="setup-head">
+        <h1>{tr('setupTitle')}</h1>
+        <p>{tr('setupDesc')}</p>
+      </div>
+      <div className="choices-list" role="radiogroup" aria-label={tr('setupTitle')}>
+        {choices.map((c) => option(c.path, (
+          <>
+            {tr('setupFree', { n: c.free_gb.toFixed(0) })}
+            {c.recommended && <span className="badge badge-accent">{tr('setupRecommended')}</span>}
+            {c.system && <span className="badge">{tr('setupSystem')}</span>}
+            {c.external && <span className="badge badge-warn">{tr('setupExternal')}</span>}
+          </>
+        )))}
+        {customMode ? (
+          <div className="input-group">
+            <input
+              className="input mono"
+              aria-label={tr('setupOther')}
+              value={custom}
+              placeholder="D:\VMs\reims-go"
+              autoFocus
+              onFocus={() => custom && setSelected(custom)}
+              onChange={(e) => { setCustom(e.target.value); setSelected(e.target.value.trim()) }}
+            />
+            <Button icon={<FolderOpen size={14} />} onClick={browse}>{tr('choose')}</Button>
+          </div>
+        ) : (
+          <Button variant="ghost" icon={<FolderOpen size={14} />} onClick={() => setCustomMode(true)} className="choice-other">{tr('setupOther')}</Button>
+        )}
+      </div>
+      {notices.length > 0 && (
+        <div className={check?.error ? 'notice notice-error' : 'hint warn'}>{notices.join('；')}</div>
+      )}
+      {!check?.error && check?.has_config && <div className="hint">{tr('setupReuse')}</div>}
+      {customMode && check && check.path === custom && !check.error && (
+        <div className="hint">{tr('setupFree', { n: check.free_gb.toFixed(0) })}</div>
+      )}
+      <div className="setup-foot">
+        <div className="segmented" role="group" aria-label={tr('language')}>
+          <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onLocale('zh-CN')}>中文</button>
+          <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onLocale('en-US')}>English</button>
+        </div>
+        <Button variant="primary" busy={busy} disabled={!selected || !!check?.error} onClick={next}>{tr('setupContinue')}</Button>
+      </div>
+    </>
+  )
+}
+
+const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onInstallRuntime, onCancelTask, onImportRuntime, onFinish }) => {
+  const ready = !!state.active_runtime
+  return (
+    <>
+      <div className="setup-head">
+        <h1>{tr('setupRuntimeTitle')}</h1>
+        <p>{tr('setupRuntimeDesc')}</p>
+      </div>
+      <div className="list">
+        <RuntimeOnline
+          locale={locale}
+          channel={state.config.runtime_channel === 'candidate' ? 'candidate' : 'stable'}
+          installed={state.runtimes ?? []}
+          task={runtimeTask}
+          onChannel={onChannel}
+          onInstall={onInstallRuntime}
+          onCancel={onCancelTask}
+        />
+      </div>
+      <div className="setup-foot">
+        <Button variant="ghost" onClick={onImportRuntime}>{tr('setupImport')}</Button>
+        <Button variant={ready ? 'primary' : 'secondary'} disabled={runtimeTask?.status === 'running'} onClick={onFinish}>
+          {tr(ready ? 'setupDone' : 'setupLater')}
+        </Button>
+      </div>
+    </>
+  )
+}

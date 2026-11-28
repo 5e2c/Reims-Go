@@ -6,6 +6,7 @@ export interface Config {
   active_runtime?: string
   auto_pin_pcores: boolean
   default_gpu?: string
+  runtime_channel?: 'stable' | 'candidate' | ''
 }
 
 export interface GPUInfo {
@@ -74,6 +75,8 @@ export interface AppState {
   vms: VMListItem[] | null
   transitions: Record<string, string>
   pending_changes: Record<string, PendingChange[]>
+  /** First launch: no data folder chosen yet (setup.go). */
+  needs_setup: boolean
 }
 
 export interface VMDetail {
@@ -206,4 +209,36 @@ export interface CachedInstaller {
   title?: string
   version?: string
   build?: string
+}
+
+/** A published runtime (GitHub Release, internal/runtime/remote.go). */
+export interface RemoteRuntime {
+  commit: string
+  tag: string
+  channel: 'stable' | 'candidate'
+  published_at: string
+  page_url: string
+  archive_name: string
+  archive_url: string
+  archive_size: number
+  sums_url: string
+  source_name?: string
+  source_url?: string
+}
+
+export interface DataRootChoice {
+  path: string
+  free_gb: number
+  system: boolean
+  external: boolean
+  recommended: boolean
+}
+
+export interface DataRootCheck {
+  path: string
+  free_gb: number
+  system: boolean
+  external: boolean
+  has_config: boolean
+  error?: string
 }

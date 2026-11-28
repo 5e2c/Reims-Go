@@ -77,7 +77,9 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <命令> [参数]")
 		fmt.Println("\n命令:")
 		fmt.Println("  doctor                     宿主机环境体检（WHPX / 显卡 ICD / P-E 核 / 磁盘 / 运行时）")
-		fmt.Println("  runtime install <archive>  导入并校验便携运行时包（.tar.zst 或 .zip）")
+		fmt.Println("  runtime available          列出 GitHub 上发布的运行时（--candidate 含候选版）")
+		fmt.Println("  runtime fetch [commit]     在线下载、校验并安装运行时（默认最新；Ctrl+C 暂停，再次运行续传）")
+		fmt.Println("  runtime install <archive>  导入并校验本地运行时包（.tar.zst 或 .zip）")
 		fmt.Println("  runtime list               查看已安装的便携运行时版本")
 		fmt.Println("  runtime use <commit>       切换当前激活运行时")
 		fmt.Println("  vm list                    列出已创建的虚拟机")
@@ -95,7 +97,9 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <command> [args]")
 	fmt.Println("\nCommands:")
 	fmt.Println("  doctor                     Inspect host (WHPX / Vulkan GPUs / P-E cores / disk / runtime)")
-	fmt.Println("  runtime install <archive>  Verify and install a portable runtime (.tar.zst or .zip)")
+	fmt.Println("  runtime available          List runtimes published on GitHub (--candidate includes candidates)")
+	fmt.Println("  runtime fetch [commit]     Download, verify and install a runtime (newest by default; Ctrl+C pauses)")
+	fmt.Println("  runtime install <archive>  Verify and install a local runtime package (.tar.zst or .zip)")
 	fmt.Println("  runtime list               List installed portable runtimes")
 	fmt.Println("  runtime use <commit>       Activate an installed runtime version")
 	fmt.Println("  vm list                    List virtual machines")
@@ -176,7 +180,7 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go runtime <install|list|use>")
+		return fmt.Errorf("usage: reims-go runtime <available|fetch|install|list|use>")
 	}
 	switch args[0] {
 	case "install":
@@ -229,6 +233,10 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 		}
 		return fmt.Errorf("runtime %q not found", args[1])
+	case "available":
+		return cmdRuntimeAvailable(cfg, loc, args[1:])
+	case "fetch":
+		return cmdRuntimeFetch(cfg, loc, args[1:])
 	default:
 		return fmt.Errorf("unknown runtime subcommand %q", args[0])
 	}

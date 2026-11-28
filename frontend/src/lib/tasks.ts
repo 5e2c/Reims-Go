@@ -20,6 +20,7 @@ export function taskTitle(locale: Locale, task: Task): string {
   switch (task.kind) {
     case 'installer-download': return t(locale, 'taskDownload', { v: task.subject })
     case 'vm-create': return t(locale, 'taskCreate', { name: task.subject })
+    case 'runtime-install': return t(locale, 'taskRuntime', { v: task.subject })
     default: return task.subject
   }
 }

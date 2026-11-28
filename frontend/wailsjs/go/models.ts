@@ -6,6 +6,7 @@ export namespace config {
 	    active_runtime?: string;
 	    auto_pin_pcores: boolean;
 	    default_gpu?: string;
+	    runtime_channel?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -18,6 +19,7 @@ export namespace config {
 	        this.active_runtime = source["active_runtime"];
 	        this.auto_pin_pcores = source["auto_pin_pcores"];
 	        this.default_gpu = source["default_gpu"];
+	        this.runtime_channel = source["runtime_channel"];
 	    }
 	}
 
@@ -173,6 +175,7 @@ export namespace main {
 	    vms: reims.VMListItem[];
 	    transitions: Record<string, string>;
 	    pending_changes: Record<string, Array<PendingChange>>;
+	    needs_setup: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -187,6 +190,7 @@ export namespace main {
 	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
 	        this.transitions = source["transitions"];
 	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
+	        this.needs_setup = source["needs_setup"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -206,6 +210,48 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class DataRootCheck {
+	    path: string;
+	    free_gb: number;
+	    system: boolean;
+	    external: boolean;
+	    has_config: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DataRootCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.free_gb = source["free_gb"];
+	        this.system = source["system"];
+	        this.external = source["external"];
+	        this.has_config = source["has_config"];
+	        this.error = source["error"];
+	    }
+	}
+	export class DataRootChoice {
+	    path: string;
+	    free_gb: number;
+	    system: boolean;
+	    external: boolean;
+	    recommended: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DataRootChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.free_gb = source["free_gb"];
+	        this.system = source["system"];
+	        this.external = source["external"];
+	        this.recommended = source["recommended"];
+	    }
 	}
 	export class PendingChange {
 	    field: string;
@@ -471,6 +517,22 @@ export namespace reims {
 
 export namespace runtime {
 	
+	export class Patch {
+	    name: string;
+	    target: string;
+	    sha256: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Patch(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.target = source["target"];
+	        this.sha256 = source["sha256"];
+	    }
+	}
 	export class Manifest {
 	    schema_version: number;
 	    name: string;
@@ -485,6 +547,12 @@ export namespace runtime {
 	    dll_count: number;
 	    raw_bytes: number;
 	    sha256: Record<string, string>;
+	    vendor_qemu_commit?: string;
+	    util_commit?: string;
+	    metal2vulkan_commit?: string;
+	    patches?: Patch[];
+	    channel?: string;
+	    source_package?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Manifest(source);
@@ -505,7 +573,31 @@ export namespace runtime {
 	        this.dll_count = source["dll_count"];
 	        this.raw_bytes = source["raw_bytes"];
 	        this.sha256 = source["sha256"];
+	        this.vendor_qemu_commit = source["vendor_qemu_commit"];
+	        this.util_commit = source["util_commit"];
+	        this.metal2vulkan_commit = source["metal2vulkan_commit"];
+	        this.patches = this.convertValues(source["patches"], Patch);
+	        this.channel = source["channel"];
+	        this.source_package = source["source_package"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class Installed {
 	    commit: string;
@@ -542,6 +634,40 @@ export namespace runtime {
 		    }
 		    return a;
 		}
+	}
+	
+	
+	export class Remote {
+	    commit: string;
+	    tag: string;
+	    channel: string;
+	    published_at: string;
+	    page_url: string;
+	    archive_name: string;
+	    archive_url: string;
+	    archive_size: number;
+	    sums_url: string;
+	    source_name?: string;
+	    source_url?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Remote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.commit = source["commit"];
+	        this.tag = source["tag"];
+	        this.channel = source["channel"];
+	        this.published_at = source["published_at"];
+	        this.page_url = source["page_url"];
+	        this.archive_name = source["archive_name"];
+	        this.archive_url = source["archive_url"];
+	        this.archive_size = source["archive_size"];
+	        this.sums_url = source["sums_url"];
+	        this.source_name = source["source_name"];
+	        this.source_url = source["source_url"];
+	    }
 	}
 
 }

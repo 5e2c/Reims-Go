@@ -10,6 +10,14 @@ export function CancelTask(arg1) {
   return window['go']['main']['App']['CancelTask'](arg1);
 }
 
+export function CheckDataRoot(arg1) {
+  return window['go']['main']['App']['CheckDataRoot'](arg1);
+}
+
+export function CompleteSetup(arg1) {
+  return window['go']['main']['App']['CompleteSetup'](arg1);
+}
+
 export function CreateVM(arg1) {
   return window['go']['main']['App']['CreateVM'](arg1);
 }
@@ -54,12 +62,20 @@ export function InstallRuntimeArchive(arg1) {
   return window['go']['main']['App']['InstallRuntimeArchive'](arg1);
 }
 
+export function InstallRuntimeOnline(arg1) {
+  return window['go']['main']['App']['InstallRuntimeOnline'](arg1);
+}
+
 export function ListInstallers() {
   return window['go']['main']['App']['ListInstallers']();
 }
 
 export function ListOfflineReleases() {
   return window['go']['main']['App']['ListOfflineReleases']();
+}
+
+export function ListRemoteRuntimes() {
+  return window['go']['main']['App']['ListRemoteRuntimes']();
 }
 
 export function OpenVMFolder(arg1) {
@@ -98,12 +114,20 @@ export function SetLocale(arg1) {
   return window['go']['main']['App']['SetLocale'](arg1);
 }
 
+export function SetRuntimeChannel(arg1) {
+  return window['go']['main']['App']['SetRuntimeChannel'](arg1);
+}
+
 export function StartVM(arg1) {
   return window['go']['main']['App']['StartVM'](arg1);
 }
 
 export function StopVM(arg1, arg2) {
   return window['go']['main']['App']['StopVM'](arg1, arg2);
+}
+
+export function SuggestDataRoots() {
+  return window['go']['main']['App']['SuggestDataRoots']();
 }
 
 export function UseRuntime(arg1) {

@@ -9,6 +9,10 @@ export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
 export function CancelTask(arg1:string):Promise<void>;
 
+export function CheckDataRoot(arg1:string):Promise<main.DataRootCheck>;
+
+export function CompleteSetup(arg1:string):Promise<void>;
+
 export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
 
 export function DeleteInstaller(arg1:string):Promise<void>;
@@ -31,9 +35,13 @@ export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
 
+export function InstallRuntimeOnline(arg1:string):Promise<string>;
+
 export function ListInstallers():Promise<Array<installer.Cached>>;
 
 export function ListOfflineReleases():Promise<Array<installer.Release>>;
+
+export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
 
 export function OpenVMFolder(arg1:string):Promise<void>;
 
@@ -53,9 +61,13 @@ export function SetDataRoot(arg1:string):Promise<void>;
 
 export function SetLocale(arg1:string):Promise<void>;
 
+export function SetRuntimeChannel(arg1:string):Promise<void>;
+
 export function StartVM(arg1:string):Promise<void>;
 
 export function StopVM(arg1:string,arg2:boolean):Promise<void>;
+
+export function SuggestDataRoots():Promise<Array<main.DataRootChoice>>;
 
 export function UseRuntime(arg1:string):Promise<void>;
 

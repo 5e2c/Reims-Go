@@ -16,6 +16,9 @@ type Config struct {
 	ActiveRuntime string      `json:"active_runtime,omitempty"`
 	AutoPinPCores bool        `json:"auto_pin_pcores"`
 	DefaultGPU    string      `json:"default_gpu,omitempty"`
+	// RuntimeChannel is "stable" (default, also when empty) or "candidate":
+	// whether online install offers candidate runtimes (portable-runtime-spec.md §6).
+	RuntimeChannel string `json:"runtime_channel,omitempty"`
 }
 
 func DefaultDataRoot() string {
@@ -34,13 +37,110 @@ func DefaultDataRoot() string {
 	return filepath.Join(home, "reims-go-data")
 }
 
+// CurrentDataRoot is the data folder in effect: REIMS_GO_DATA_ROOT, else the
+// folder chosen at first launch (LocationPath), else DefaultDataRoot.
+func CurrentDataRoot() string {
+	if v := os.Getenv("REIMS_GO_DATA_ROOT"); v != "" {
+		return v
+	}
+	if root, ok := ReadLocation(); ok {
+		return root
+	}
+	return DefaultDataRoot()
+}
+
 func DefaultConfigPath() string {
-	return filepath.Join(DefaultDataRoot(), "reims-go.json")
+	return filepath.Join(CurrentDataRoot(), "reims-go.json")
+}
+
+// LocationPath is the one small file kept outside the data folder: it records
+// which folder was chosen, so the next launch finds it. %APPDATA%\reims-go on
+// Windows. Everything else (runtimes, VMs, installers) lives in the data folder.
+// REIMS_GO_LOCATION_FILE overrides it (testing the first-launch screen without
+// touching the real pointer).
+func LocationPath() string {
+	if p := os.Getenv("REIMS_GO_LOCATION_FILE"); p != "" {
+		return p
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "reims-go", "location.json")
+}
+
+type location struct {
+	DataRoot string `json:"data_root"`
+}
+
+// ReadLocation returns the data folder chosen at first launch, if any.
+func ReadLocation() (string, bool) {
+	p := LocationPath()
+	if p == "" {
+		return "", false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return "", false
+	}
+	var loc location
+	if json.Unmarshal(raw, &loc) != nil || loc.DataRoot == "" {
+		return "", false
+	}
+	return loc.DataRoot, true
+}
+
+// SaveLocation records the chosen data folder for the next launch.
+func SaveLocation(dataRoot string) error {
+	p := LocationPath()
+	if p == "" {
+		return errors.New("no user config directory")
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(location{DataRoot: dataRoot}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, append(data, '\n'), 0o644)
+}
+
+// Resolve loads the config for the app and reports whether first-launch setup
+// is needed: no REIMS_GO_DATA_ROOT, no recorded folder, and no reims-go.json in
+// the default folder. An install from before the picker existed (a config in
+// the default folder) is adopted and recorded, so it is never asked again.
+// legacyDataRoot is where installs before the first-launch picker kept their
+// config; a variable so tests can point it elsewhere.
+var legacyDataRoot = DefaultDataRoot
+
+func Resolve() (cfg *Config, needsSetup bool, err error) {
+	if os.Getenv("REIMS_GO_FIRST_RUN") == "1" {
+		// Simulate a fresh machine (testing the first-launch screen).
+		return Default(), true, nil
+	}
+	if os.Getenv("REIMS_GO_DATA_ROOT") != "" {
+		cfg, err = Load("")
+		return cfg, false, err
+	}
+	if _, ok := ReadLocation(); ok {
+		cfg, err = Load("")
+		return cfg, false, err
+	}
+	legacy := filepath.Join(legacyDataRoot(), "reims-go.json")
+	if _, statErr := os.Stat(legacy); statErr == nil {
+		cfg, err = Load(legacy)
+		if err == nil {
+			_ = SaveLocation(cfg.DataRoot)
+		}
+		return cfg, false, err
+	}
+	return Default(), true, nil
 }
 
 func Default() *Config {
 	return &Config{
-		DataRoot:      DefaultDataRoot(),
+		DataRoot:      CurrentDataRoot(),
 		Locale:        i18n.Detect(),
 		AutoPinPCores: true,
 		DefaultGPU:    "auto",
@@ -63,7 +163,7 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	if cfg.DataRoot == "" {
-		cfg.DataRoot = DefaultDataRoot()
+		cfg.DataRoot = filepath.Dir(path)
 	}
 	cfg.Locale = i18n.Normalize(string(cfg.Locale))
 	return cfg, nil
@@ -83,7 +183,7 @@ func Save(path string, cfg *Config) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-func (c *Config) RuntimesDir() string { return filepath.Join(c.DataRoot, "runtimes") }
+func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runtimes") }
 func (c *Config) XDGConfigDir() string { return filepath.Join(c.DataRoot, "config") }
 func (c *Config) XDGDataDir() string   { return filepath.Join(c.DataRoot, "data") }
 func (c *Config) XDGCacheDir() string  { return filepath.Join(c.DataRoot, "cache") }

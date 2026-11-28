@@ -1,18 +1,18 @@
-/* Design tokens. Components reference these only — no raw colours, sizes or
-   spacing in component CSS or inline styles. See docs/ui-redesign.md §4.1. */
+/* Design tokens — macOS Tahoe System Settings aesthetic (Light default, Dark optional). */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
   /* Type */
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
-  --fs-12: 12px;  /* captions, badges, log text */
-  --fs-13: 13px;  /* secondary text, controls */
-  --fs-14: 14px;  /* body */
-  --fs-16: 16px;  /* subtitles */
-  --fs-20: 20px;  /* page titles */
-  --fs-24: 24px;  /* empty-state titles */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
   --fw-regular: 400;
+  --fw-medium: 500;
   --fw-strong: 600;
 
   /* Spacing (4px grid) */
@@ -24,57 +24,109 @@
   --sp-8: 32px;
 
   /* Radius */
-  --r-sm: 4px;
-  --r-md: 6px;
-  --r-lg: 8px;
-  --r-xl: 12px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
 
-  /* Surfaces */
-  --surface-0: #1c1c1f;        /* window */
-  --surface-sidebar: #171719;
-  --surface-chrome: #141416;   /* title bar, log bar */
-  --surface-1: rgba(255, 255, 255, 0.04);  /* cards */
-  --surface-2: #26262b;        /* menus, dialogs, tooltips */
-  --surface-input: rgba(0, 0, 0, 0.25);
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-active: rgba(255, 255, 255, 0.10);
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --scrim: rgba(0, 0, 0, 0.55);
+  /* Surfaces (macOS Tahoe Light) */
+  --surface-0: #ffffff;
+  --surface-canvas: #ffffff;
+  --surface-sidebar: linear-gradient(180deg, #eff5fc 0%, #eaf2fa 100%);
+  --surface-sidebar-border: rgba(15, 23, 42, 0.07);
+  --surface-sidebar-shadow: 0 2px 14px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --surface-chrome: rgba(255, 255, 255, 0.88);
+  --surface-1: #f5f6f8;
+  --surface-card-elevated: #ffffff;
+  --surface-2: rgba(255, 255, 255, 0.96);
+  --surface-input: #ffffff;
+  --surface-hover: rgba(15, 23, 42, 0.05);
+  --surface-active: rgba(15, 23, 42, 0.09);
+  --border: rgba(15, 23, 42, 0.075);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --scrim: rgba(15, 23, 42, 0.28);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-overlay: 0 20px 56px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.06);
 
   /* Text */
-  --text: #f2f2f4;
-  --text-2: #a8a8b0;
-  --text-3: #74747e;
-  --text-code: #c9ccd6;
+  --text: #1d1d1f;
+  --text-2: #515154;
+  --text-3: #86868b;
+  --text-code: #2c2c30;
 
-  /* Semantics */
-  --accent: #3b8cf6;
-  --accent-hover: #5299f7;
+  /* Semantics (Apple System Colours) */
+  --accent: #007aff;
+  --accent-hover: #006be6;
   --accent-text: #ffffff;
-  --accent-soft: rgba(59, 140, 246, 0.18);
-  --accent-soft-text: #8dbcfb;
-  --focus-ring: 0 0 0 2px rgba(59, 140, 246, 0.55);
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --accent-soft-text: #0066d6;
+  --focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.3);
 
-  --status-running: #3fb950;
-  --status-busy: #d4a72c;
-  --status-error: #f0625a;
-  --status-idle: #74747e;
+  --status-running: #28cd41;
+  --status-busy: #ff9f0a;
+  --status-error: #ff3b30;
+  --status-idle: #aeaeb2;
 
-  --danger: #f0625a;
-  --danger-soft: rgba(240, 98, 90, 0.14);
-  --notice-soft: rgba(212, 167, 44, 0.10);
-  --notice-border: rgba(212, 167, 44, 0.32);
+  --danger: #ff3b30;
+  --danger-soft: rgba(255, 59, 48, 0.10);
+  --danger-text: #d70015;
+  --notice-soft: rgba(255, 159, 10, 0.11);
+  --notice-border: rgba(255, 159, 10, 0.32);
 
   /* Motion */
   --dur-fast: 120ms;
   --dur: 200ms;
 
   /* Layout */
-  --titlebar-h: 40px;
+  --titlebar-h: 42px;
   --logbar-h: 32px;
-  --sidebar-w: 232px;
-  --page-max: 960px;
+  --sidebar-w: 244px;
+  --page-max: 700px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-0: #1e1e22;
+  --surface-canvas: #1e1e22;
+  --surface-sidebar: linear-gradient(180deg, #27282e 0%, #23242a 100%);
+  --surface-sidebar-border: rgba(255, 255, 255, 0.08);
+  --surface-sidebar-shadow: 0 4px 18px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --surface-chrome: rgba(28, 28, 32, 0.92);
+  --surface-1: rgba(255, 255, 255, 0.05);
+  --surface-card-elevated: rgba(255, 255, 255, 0.07);
+  --surface-2: #2b2c32;
+  --surface-input: rgba(0, 0, 0, 0.28);
+  --surface-hover: rgba(255, 255, 255, 0.07);
+  --surface-active: rgba(255, 255, 255, 0.12);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  --text: #f5f5f7;
+  --text-2: #b4b4bc;
+  --text-3: #86868e;
+  --text-code: #d4d6e0;
+
+  --accent: #0a84ff;
+  --accent-hover: #2492ff;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --accent-soft-text: #64b0ff;
+  --focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.45);
+
+  --status-running: #30d158;
+  --status-busy: #ffd60a;
+  --status-error: #ff453a;
+  --status-idle: #6e6e76;
+
+  --danger: #ff453a;
+  --danger-soft: rgba(255, 69, 58, 0.16);
+  --danger-text: #ff8b83;
+  --notice-soft: rgba(255, 214, 10, 0.11);
+  --notice-border: rgba(255, 214, 10, 0.30);
 }
 
 @media (prefers-reduced-motion: reduce) {

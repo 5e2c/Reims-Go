@@ -34,7 +34,14 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
     listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(ids[next])}"]`)?.focus()
   }
 
-  const item = (id: string, label: string, icon: React.ReactNode, stateLabel: string, kind: ReturnType<typeof statusKind>) => (
+  const item = (
+    id: string,
+    label: string,
+    icon: React.ReactNode,
+    badgeClass: string,
+    stateLabel: string,
+    kind: ReturnType<typeof statusKind>,
+  ) => (
     <button
       key={id}
       type="button"
@@ -46,7 +53,7 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
       tabIndex={selected === id ? 0 : -1}
       onClick={() => onSelect(id)}
     >
-      {icon}
+      <span className={`nav-icon-badge ${badgeClass}`} aria-hidden="true">{icon}</span>
       <span className="nav-label">{label}</span>
       <Tip label={stateLabel} side="right">
         <span className="hstack"><StatusShape kind={kind} /></span>
@@ -55,26 +62,29 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
   )
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-head">
-        <span>{t(locale, 'sidebarVMs')}</span>
-        <IconButton small label={t(locale, 'newVM')} shortcut="Ctrl+N" icon={<Plus size={16} />} onClick={onNew} tipSide="right" />
-      </div>
-      <div className="nav" role="listbox" aria-label={t(locale, 'sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
-        {vms.length === 0 && <div className="nav-empty">{t(locale, 'emptyVMs')}</div>}
-        {vms.map((vm) => {
-          const st = transitions[vm.name] ?? vm.state
-          return item(vm.name, vm.name, <Monitor size={16} />, t(locale, `state_${st}` as I18nKey), statusKind(st))
-        })}
-        <div className="sidebar-sep" role="presentation" />
-        {item(
-          HOST_ID,
-          t(locale, 'sidebarHost'),
-          <Cpu size={16} />,
-          t(locale, hostReady ? 'hostReady' : 'hostNeedsAction'),
-          hostReady ? 'running' : 'warn',
-        )}
-      </div>
-    </aside>
+    <div className="sidebar-wrap">
+      <aside className="sidebar">
+        <div className="sidebar-head">
+          <span>{t(locale, 'sidebarVMs')}</span>
+          <IconButton small label={t(locale, 'newVM')} shortcut="Ctrl+N" icon={<Plus size={15} />} onClick={onNew} tipSide="right" />
+        </div>
+        <div className="nav" role="listbox" aria-label={t(locale, 'sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
+          {vms.length === 0 && <div className="nav-empty">{t(locale, 'emptyVMs')}</div>}
+          {vms.map((vm) => {
+            const st = transitions[vm.name] ?? vm.state
+            return item(vm.name, vm.name, <Monitor size={13} />, 'nav-icon-vm', t(locale, `state_${st}` as I18nKey), statusKind(st))
+          })}
+          <div className="sidebar-sep" role="presentation" />
+          {item(
+            HOST_ID,
+            t(locale, 'sidebarHost'),
+            <Cpu size={13} />,
+            'nav-icon-host',
+            t(locale, hostReady ? 'hostReady' : 'hostNeedsAction'),
+            hostReady ? 'running' : 'warn',
+          )}
+        </div>
+      </aside>
+    </div>
   )
 }

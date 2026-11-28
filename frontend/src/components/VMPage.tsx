@@ -2,12 +2,8 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
   ChevronRight,
   Copy,
-  Cpu,
   Ellipsis,
   FolderOpen,
-  Gpu,
-  HardDrive,
-  MemoryStick,
   Play,
   Power,
   RotateCw,
@@ -66,23 +62,19 @@ export const VMPage: React.FC<Props> = ({
     <div className="page">
       <header className="page-head">
         <div className="page-title">
-          <h1>{name}</h1>
-          <span className="state-text">
-            <StatusShape kind={statusKind(state)} />
-            {tr(`state_${state}` as I18nKey)}
-          </span>
+          <h1>{locale === 'zh-CN' ? '关于此虚拟机' : 'About This VM'}</h1>
         </div>
         <div className="actions">
           {primary}
           {running && (
-            <IconButton label={tr('stop')} icon={<Square size={15} />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')} />
+            <IconButton label={tr('stop')} icon={<Square size={14} />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')} />
           )}
-          <IconButton label={tr('settings')} shortcut="Ctrl+," icon={<Settings size={16} />} disabled={!detail} onClick={onSettings} />
+          <IconButton label={tr('settings')} shortcut="Ctrl+," icon={<Settings size={15} />} disabled={!detail} onClick={onSettings} />
           <Menu.Root>
             <Tip label={tr('more')}>
               <Menu.Trigger asChild>
                 <button type="button" className="icon-btn" aria-label={tr('more')}>
-                  <Ellipsis size={16} />
+                  <Ellipsis size={15} />
                 </button>
               </Menu.Trigger>
             </Tip>
@@ -113,6 +105,15 @@ export const VMPage: React.FC<Props> = ({
           </Menu.Root>
         </div>
       </header>
+
+      <div className="vm-hero">
+        <IMacIcon running={running} />
+        <div className="vm-hero-name">{name}</div>
+        <span className="vm-hero-pill">
+          <StatusShape kind={statusKind(state)} />
+          {tr(`state_${state}` as I18nKey)}
+        </span>
+      </div>
 
       {state === 'broken' && <div className="notice notice-error">{tr('brokenHint')}</div>}
 
@@ -160,12 +161,64 @@ export const VMPage: React.FC<Props> = ({
       )}
 
       {detail && (
-        <div className="facts">
-          <Fact label={tr('factCPU')} icon={<Cpu size={16} />} value={tr('cores', { n: detail.cpus })} />
-          <Fact label={tr('factMemory')} icon={<MemoryStick size={16} />} value={formatMemory(detail.memory)} />
-          <Fact label={tr('factDisk')} icon={<HardDrive size={16} />} value={controllerLabel(detail.disk_controller)} />
-          <Fact label={tr('factGraphics')} icon={<Gpu size={16} />} value={graphicsLabel(locale, detail, host)} />
+        <div className="tahoe-group">
+          <div className="tahoe-row">
+            <span className="tahoe-label">{locale === 'zh-CN' ? '名称' : 'Name'}</span>
+            <span className="tahoe-value">{name}</span>
+          </div>
+          <div className="tahoe-row">
+            <span className="tahoe-label">{tr('factCPU')}</span>
+            <span className="tahoe-value">{tr('cores', { n: detail.cpus })}{detail.cpu_model ? ` · ${detail.cpu_model}` : ''}</span>
+          </div>
+          <div className="tahoe-row">
+            <span className="tahoe-label">{tr('factGraphics')}</span>
+            <span className="tahoe-value">{graphicsLabel(locale, detail, host)}</span>
+          </div>
+          <div className="tahoe-row">
+            <span className="tahoe-label">{tr('factMemory')}</span>
+            <span className="tahoe-value">{formatMemory(detail.memory)}</span>
+          </div>
+          <div className="tahoe-row">
+            <span className="tahoe-label">{tr('factDisk')}</span>
+            <span className="tahoe-value">{controllerLabel(detail.disk_controller)}</span>
+          </div>
+          <div className="tahoe-row">
+            <span className="tahoe-label">{tr('fieldNetwork')}</span>
+            <span className="tahoe-value">{detail.network_summary || tr('off')}</span>
+          </div>
         </div>
+      )}
+
+      {detail && (
+        <section className="section">
+          <div className="section-title">macOS</div>
+          <div className="tahoe-group">
+            <div className="tahoe-row">
+              <span className="tahoe-label">
+                <span className="tahoe-orb" aria-hidden="true" />
+                macOS Tahoe
+              </span>
+              <span className="tahoe-value">{detail.kind || 'x86-64 WHPX'}</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {detail && (
+        <section className="section">
+          <div className="section-title">{tr('fieldDisplays')}</div>
+          <div className="tahoe-group">
+            <div className="tahoe-row">
+              <span className="tahoe-label">
+                <span className="tahoe-display-icon" aria-hidden="true" />
+                {locale === 'zh-CN' ? '虚拟显示器' : 'Virtual Display'}
+              </span>
+              <span className="tahoe-value">
+                {detail.displays} × {detail.resolution} · {detail.capture ? (locale === 'zh-CN' ? '输入捕获' : 'Input capture') : (locale === 'zh-CN' ? '自由指针' : 'Free pointer')}
+              </span>
+            </div>
+          </div>
+        </section>
       )}
 
       {detail && (
@@ -178,8 +231,6 @@ export const VMPage: React.FC<Props> = ({
             <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
             <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
             {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
-            <dt>{tr('fieldDisplays')}</dt><dd>{detail.displays} × {detail.resolution}</dd>
-            <dt>{tr('fieldNetwork')}</dt><dd>{detail.network_summary || tr('off')}</dd>
             <dt>{tr('fieldAudio')}</dt><dd>{detail.audio_raw || tr('off')}</dd>
             <dt>{tr('fieldDir')}</dt><dd className="mono">{detail.directory}</dd>
           </dl>
@@ -189,11 +240,35 @@ export const VMPage: React.FC<Props> = ({
   )
 }
 
-const Fact: React.FC<{ label: string; icon: React.ReactNode; value: string }> = ({ label, icon, value }) => (
-  <Tip label={label}>
-    <span className="fact" tabIndex={0} aria-label={`${label}：${value}`}>
-      {icon}
-      {value}
-    </span>
-  </Tip>
+const IMacIcon: React.FC<{ running: boolean }> = ({ running }) => (
+  <svg className="vm-imac-svg" viewBox="0 0 120 96" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="tahoeScreenOn" x1="16" y1="8" x2="104" y2="62" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#4ec2ff" />
+        <stop offset="55%" stopColor="#1e88e5" />
+        <stop offset="100%" stopColor="#0f55b8" />
+      </linearGradient>
+      <linearGradient id="tahoeScreenOff" x1="16" y1="8" x2="104" y2="62" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#2c2e35" />
+        <stop offset="100%" stopColor="#18191e" />
+      </linearGradient>
+      <linearGradient id="imacChin" x1="12" y1="62" x2="108" y2="74" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#e8eaee" />
+        <stop offset="100%" stopColor="#d4d7dd" />
+      </linearGradient>
+      <linearGradient id="imacStand" x1="50" y1="73" x2="70" y2="90" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#c4c8cf" />
+        <stop offset="100%" stopColor="#e2e5ea" />
+      </linearGradient>
+    </defs>
+    <path d="M51 73H69L72 88H48L51 73Z" fill="url(#imacStand)" />
+    <rect x="42" y="87" width="36" height="3.5" rx="1.75" fill="#cfd3da" />
+    <rect x="10" y="6" width="100" height="68" rx="6" fill="#1d1e22" />
+    <path d="M10 61H110V68C110 71.3137 107.314 74 104 74H16C12.6863 74 10 71.3137 10 68V61Z" fill="url(#imacChin)" />
+    <rect x="13.5" y="9.5" width="93" height="49" rx="2.5" fill={running ? 'url(#tahoeScreenOn)' : 'url(#tahoeScreenOff)'} />
+    {running && (
+      <path d="M13.5 47C34 39 58 49 78 41C92 35.5 100 37 106.5 39V58.5H13.5V47Z" fill="rgba(255,255,255,0.18)" />
+    )}
+    <circle cx="60" cy="67.5" r="1.8" fill="#8e9299" />
+  </svg>
 )

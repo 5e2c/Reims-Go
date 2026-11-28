@@ -1,9 +1,10 @@
 import { Cpu, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
 import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { AppState, Locale } from '../types'
+import { AppState, Locale, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { backend } from '../wails'
+import { RuntimeOnline } from './RuntimeOnline'
 
 interface Props {
   state: AppState
@@ -11,9 +12,13 @@ interface Props {
   onRefresh: () => void
   onError: (title: string, e: unknown) => void
   onSetLocale: (l: Locale) => void
+  runtimeTask: Task | null
+  onChannel: (candidate: boolean) => void
+  onInstallRuntime: (commit: string) => void
+  onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const { host, config, runtimes } = state
@@ -97,9 +102,20 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
       <section className="section">
         <div className="section-title">
           {tr('hostRuntime')}
-          <Button variant={runtimes && runtimes.length > 0 ? 'secondary' : 'primary'} busy={importing} onClick={importRuntime}>
+          <Button variant="ghost" busy={importing} onClick={importRuntime}>
             {tr('importRuntime')}
           </Button>
+        </div>
+        <div className="list">
+          <RuntimeOnline
+            locale={locale}
+            channel={config.runtime_channel === 'candidate' ? 'candidate' : 'stable'}
+            installed={runtimes ?? []}
+            task={runtimeTask}
+            onChannel={onChannel}
+            onInstall={onInstallRuntime}
+            onCancel={onCancelTask}
+          />
         </div>
         <div className="list">
           {!runtimes || runtimes.length === 0 ? (

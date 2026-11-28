@@ -32,6 +32,8 @@ type AppState struct {
 	VMs            []reims.VMListItem         `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
+	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
+	NeedsSetup bool `json:"needs_setup"`
 }
 
 type rebootWatcherEntry struct {
@@ -48,15 +50,17 @@ type App struct {
 	rebootWatchers map[string]rebootWatcherEntry
 	nextWatcherID  uint64
 	stopPoll       context.CancelFunc
+	needsSetup     bool
 }
 
 func NewApp() *App {
-	cfg, err := config.Load("")
+	cfg, needsSetup, err := config.Resolve()
 	if err != nil {
 		cfg = config.Default()
 	}
 	return &App{
 		cfg:            cfg,
+		needsSetup:     needsSetup,
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
 		rebootWatchers: make(map[string]rebootWatcherEntry),
@@ -190,6 +194,7 @@ func (a *App) GetState() AppState {
 	for k, v := range a.pendingChanges {
 		pcCopy[k] = append([]PendingChange(nil), v...)
 	}
+	needsSetup := a.needsSetup
 	a.mu.Unlock()
 
 	rep := host.Inspect(cfgCopy.DataRoot)
@@ -205,6 +210,7 @@ func (a *App) GetState() AppState {
 		VMs:            vms,
 		Transitions:    trCopy,
 		PendingChanges: pcCopy,
+		NeedsSetup:     needsSetup,
 	}
 }
 
@@ -240,6 +246,9 @@ func (a *App) SetDataRoot(dir string) error {
 	err := a.cfg.EnsureDirs()
 	if err == nil {
 		err = config.Save("", a.cfg)
+	}
+	if err == nil {
+		err = config.SaveLocation(dir)
 	}
 	a.mu.Unlock()
 	return err

@@ -1,147 +1,290 @@
 <#
 .SYNOPSIS
-    Pack a standalone, MSYS2-free portable reims-vgpu runtime bundle for Windows x64.
+    Pack a portable reims-vgpu runtime for Windows x64, its matching source
+    package, and SHA256SUMS.txt, ready to publish as a GitHub Release.
 
 .DESCRIPTION
-    Collects reims-ctl.exe, reims-util.exe, and the self-contained QEMU directory
-    (with its bundled CLANG64/libva DLLs and share/ data), generates manifest.json
-    with SHA-256 hashes, copies NOTICE.md and upstream LICENSE files, and compresses
-    the bundle into a .tar.zst archive (falling back to .zip if zstd is unavailable).
+    Outputs, in -OutDir:
+      reims-runtime-win-x64-<commit>.tar.zst   runtime (bin/, qemu/, manifest.json,
+                                               NOTICE.md, licenses/, patches/,
+                                               MSYS2-PACKAGES.txt)
+      reims-runtime-src-<commit>.tar.zst       corresponding source: pristine upstream
+                                               trees at the built commits + patches/
+      SHA256SUMS.txt                           both archives
+
+    manifest.json (schema 2) states what the package was really built from:
+    upstream commit, vendor/qemu commit, reims-util and metal2vulkan commits,
+    every local patch with its SHA256, and the channel. A package built with
+    patches is never described as pure upstream (AGENTS.md rule 5).
+
+    Before packing, each patch in -Patches is checked against the build tree:
+    the tree's diff must equal the patch, so the source package matches the
+    binaries. A mismatch stops the script.
 
 .EXAMPLE
-    .\scripts\pack-runtime.ps1
-    .\scripts\pack-runtime.ps1 -OutDir D:\Data\reims-go\releases -ZstdLevel 15
+    pwsh -File scripts/pack-runtime.ps1 -Channel candidate
 #>
 [CmdletBinding()]
 param(
-    [string]$ReimsRepo = 'D:\DevTools\reims-vgpu',
-    [string]$CargoBin  = 'D:\DevTools\cargo\bin',
-    [string]$QemuDir   = 'D:\Data\macos-vm-lab\reims\data\reims-ctl\qemu\current',
-    [string]$OutDir    = 'D:\Data\reims-go\releases',
-    [string]$TempRoot  = 'D:\Build\Temp',
-    [int]$ZstdLevel    = 15
+    [string]$ReimsRepo  = 'D:\DevTools\reims-vgpu',
+    [string]$CargoHome  = 'D:\DevTools\cargo',
+    [string]$QemuDir    = 'D:\Data\macos-vm-lab\reims\data\reims-ctl\qemu\current',
+    [string]$Msys2      = 'D:\DevTools\msys64',
+    [string]$OutDir     = 'D:\Data\reims-go\releases',
+    [string]$TempRoot   = 'D:\Build\Temp',
+    [ValidateSet('candidate', 'stable')]
+    [string]$Channel    = 'candidate',
+    [int]$ZstdLevel     = 15
 )
 
 $ErrorActionPreference = 'Stop'
+$repoRoot   = Split-Path -Parent $PSScriptRoot
+$patchesDir = Join-Path $repoRoot 'patches'
+$CargoBin   = Join-Path $CargoHome 'bin'
 
-function Resolve-Zstd {
-    $candidates = @(
-        (Get-Command zstd.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
-        'D:\DevTools\msys64\usr\bin\zstd.exe',
-        'D:\DevTools\msys64\clang64\bin\zstd.exe'
-    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
-    return ($candidates | Select-Object -First 1)
+function Invoke-Native([string]$exe, [string[]]$argv) {
+    & $exe @argv
+    if ($LASTEXITCODE -ne 0) { throw "$exe $($argv -join ' ') failed ($LASTEXITCODE)" }
 }
 
-# 1. Verify inputs
+function Get-Sha256([string]$path) {
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+}
+
+function Write-Utf8([string]$path, [string]$text) {
+    [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+}
+
+function Resolve-Zstd {
+    @(
+        (Get-Command zstd.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+        (Join-Path $Msys2 'usr\bin\zstd.exe'),
+        (Join-Path $Msys2 'clang64\bin\zstd.exe')
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+}
+
+function New-TarZst([string]$parent, [string]$name, [string]$archive) {
+    $zstd = Resolve-Zstd
+    if (-not $zstd) { throw 'zstd not found (install MSYS2 zstd or put zstd.exe on PATH)' }
+    $tar = Join-Path $TempRoot "$name.tar"
+    Invoke-Native 'tar.exe' @('-cf', $tar, '-C', $parent, $name)
+    Invoke-Native $zstd @('-T0', "-$ZstdLevel", '-q', '-f', $tar, '-o', $archive)
+    Remove-Item -LiteralPath $tar -Force
+}
+
+# ── 1. Inputs and provenance ─────────────────────────────────
 $ctlExe  = Join-Path $CargoBin 'reims-ctl.exe'
 $utilExe = Join-Path $CargoBin 'reims-util.exe'
 $qemuExe = Join-Path $QemuDir 'bin\qemu-system-x86_64.exe'
 foreach ($p in @($ctlExe, $utilExe, $qemuExe)) {
-    if (-not (Test-Path -LiteralPath $p)) {
-        throw "Required runtime binary not found: $p"
-    }
+    if (-not (Test-Path -LiteralPath $p)) { throw "Required runtime binary not found: $p" }
 }
 
-$commit = (git -C $ReimsRepo rev-parse --short HEAD).Trim()
-$fullCommit = (git -C $ReimsRepo rev-parse HEAD).Trim()
+$commit      = (git -C $ReimsRepo rev-parse --short HEAD).Trim()
+$fullCommit  = (git -C $ReimsRepo rev-parse HEAD).Trim()
+$qemuRepo    = Join-Path $ReimsRepo 'vendor\qemu'
+$qemuCommit  = (git -C $qemuRepo rev-parse HEAD).Trim()
+
+# reims-util's pinned commit is a constant in reims-ctl (crates/reims-ctl/src/reims_util.rs, REV).
+$utilSrc = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'crates\reims-ctl\src\reims_util.rs')
+if ($utilSrc -notmatch 'pub const REV: &str = "([0-9a-f]{40})"') { throw 'reims-util REV not found in reims_util.rs' }
+$utilCommit = $Matches[1]
+
+# metal2vulkan's git rev as built (Cargo.lock in the build tree).
+$lock = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'Cargo.lock')
+if ($lock -notmatch 'metal2vulkan\?rev=([0-9a-f]{40})') { throw 'metal2vulkan rev not found in Cargo.lock' }
+$m2vCommit = $Matches[1]
+
 $qemuVersionLine = (& $qemuExe --version | Select-Object -First 1).Trim()
 $utilVersionLine = (& $utilExe --version | Select-Object -First 1).Trim()
 
+# ── 2. Patches must equal the build tree's diffs ─────────────
+$patchSpecs = @(
+    @{ Name = 'reims-vgpu-cargo-lock.patch';  Target = 'reims-vgpu';  Repo = $ReimsRepo; Paths = @('Cargo.lock') },
+    @{ Name = 'qemu-whpx-win10-compat.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo;  Paths = @() }
+)
+$patches = @()
+foreach ($ps in $patchSpecs) {
+    $file = Join-Path $patchesDir $ps.Name
+    if (-not (Test-Path -LiteralPath $file)) { throw "Patch missing: $file" }
+    $argv = @('-C', $ps.Repo, '-c', 'core.autocrlf=false', 'diff') + $ps.Paths
+    $treeDiff = (& git @argv | Out-String).Replace("`r`n", "`n")
+    $patchText = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
+    if ($treeDiff.TrimEnd() -ne $patchText.TrimEnd()) {
+        throw "$($ps.Name) does not match the build tree's diff in $($ps.Repo). Stop: don't edit patches automatically (AGENTS.md rule 4)."
+    }
+    $patches += [ordered]@{ name = $ps.Name; target = $ps.Target; sha256 = (Get-Sha256 $file) }
+}
+# Anything else changed in the build trees is undeclared: refuse.
+$otherCtl = @(git -C $ReimsRepo status --porcelain --ignore-submodules=all | Where-Object { $_ -notmatch 'Cargo\.lock$' })
+$otherQemu = @(git -C $qemuRepo status --porcelain --untracked-files=no | Where-Object { $_ -notmatch 'target/i386/whpx/whpx-all\.c$' })
+if ($otherCtl.Count -or $otherQemu.Count) {
+    throw "Undeclared changes in the build trees:`n$($otherCtl + $otherQemu -join "`n")"
+}
+
 $bundleName = "reims-runtime-win-x64-$commit"
-$stageRoot  = Join-Path $TempRoot "pack-$bundleName"
+$srcName    = "reims-runtime-src-$commit"
+$stageRoot  = Join-Path $TempRoot "pack-$commit"
 $bundleDir  = Join-Path $stageRoot $bundleName
-
+$srcDir     = Join-Path $stageRoot $srcName
 if (Test-Path -LiteralPath $stageRoot) { Remove-Item -Recurse -Force -LiteralPath $stageRoot }
-New-Item -ItemType Directory -Force -Path "$bundleDir\bin", "$bundleDir\qemu", "$bundleDir\licenses", $OutDir | Out-Null
+New-Item -ItemType Directory -Force -Path "$bundleDir\bin", "$bundleDir\qemu", "$bundleDir\licenses", "$bundleDir\patches", $srcDir, $OutDir | Out-Null
 
-Write-Host "==> Staging $bundleName ..."
+# ── 3. Runtime bundle ────────────────────────────────────────
+Write-Host "==> Staging $bundleName ($Channel)"
 Copy-Item -LiteralPath $ctlExe  -Destination "$bundleDir\bin\reims-ctl.exe"
 Copy-Item -LiteralPath $utilExe -Destination "$bundleDir\bin\reims-util.exe"
-
-# Resolve junction target so robocopy/copy gets real files cleanly
 $resolvedQemu = (Get-Item -LiteralPath $QemuDir).Target
 if (-not $resolvedQemu) { $resolvedQemu = $QemuDir }
 Copy-Item -Path "$resolvedQemu\*" -Destination "$bundleDir\qemu" -Recurse -Force
 
-# Copy NOTICE.md and upstream license(s)
-$repoRoot = Split-Path -Parent $PSScriptRoot
 Copy-Item -LiteralPath (Join-Path $repoRoot 'NOTICE.md') -Destination "$bundleDir\NOTICE.md"
-$upstreamLicense = Join-Path $ReimsRepo 'LICENSE'
-if (Test-Path -LiteralPath $upstreamLicense) {
-    Copy-Item -LiteralPath $upstreamLicense -Destination "$bundleDir\licenses\reims-vgpu-LICENSE.txt"
+foreach ($ps in $patchSpecs) { Copy-Item -LiteralPath (Join-Path $patchesDir $ps.Name) -Destination "$bundleDir\patches\" }
+Copy-Item -LiteralPath (Join-Path $patchesDir 'README.md') -Destination "$bundleDir\patches\README.md"
+$licenses = @{
+    'reims-vgpu-LICENSE.txt' = (Join-Path $ReimsRepo 'LICENSE')
+    'qemu-COPYING.txt'       = (Join-Path $qemuRepo 'COPYING')
+    'qemu-COPYING.LIB.txt'   = (Join-Path $qemuRepo 'COPYING.LIB')
 }
-$qemuLicense = Join-Path $ReimsRepo 'vendor\qemu\COPYING'
-if (Test-Path -LiteralPath $qemuLicense) {
-    Copy-Item -LiteralPath $qemuLicense -Destination "$bundleDir\licenses\qemu-COPYING.txt"
+foreach ($k in $licenses.Keys) {
+    if (Test-Path -LiteralPath $licenses[$k]) { Copy-Item -LiteralPath $licenses[$k] -Destination (Join-Path "$bundleDir\licenses" $k) }
+}
+if (Test-Path -LiteralPath (Join-Path $ReimsRepo 'LICENSES')) {
+    Copy-Item -Path (Join-Path $ReimsRepo 'LICENSES\*') -Destination "$bundleDir\licenses\" -Recurse -Force
 }
 
-# 2. Compute file inventory & key hashes
+# MSYS2 CLANG64 DLLs: owning package and version, and where its source is.
+Write-Host '==> Listing MSYS2 packages of bundled DLLs'
+$bash = Join-Path $Msys2 'usr\bin\bash.exe'
+$dlls = @(Get-ChildItem -LiteralPath "$bundleDir\qemu\bin" -Filter '*.dll' -File | Sort-Object Name)
+$pkgLines = [Collections.Generic.List[string]]::new()
+$pkgSet = [ordered]@{}
+foreach ($d in $dlls) {
+    $owner = (& $bash -lc "LC_ALL=C pacman -Qqo /clang64/bin/$($d.Name) 2>/dev/null" | Select-Object -First 1)
+    if ($owner) {
+        $ver = (& $bash -lc "LC_ALL=C pacman -Q $owner" | Select-Object -First 1).Split(' ')[1]
+        $pkgLines.Add("$($d.Name)`t$owner`t$ver")
+        $pkgSet["$owner $ver"] = $true
+    } else {
+        $pkgLines.Add("$($d.Name)`t(not from an MSYS2 package: built with qemu, source in the source package)`t-")
+    }
+}
+$msysText = @"
+# DLLs bundled in qemu/bin and the MSYS2 CLANG64 packages they come from
+# (pacman -Qo on the build machine, $(Get-Date -Format 'yyyy-MM-dd')).
+#
+# Sources for each package version:
+#   https://repo.msys2.org/mingw/sources/   (<package>-<version>.src.tar.zst, by pkgbase)
+#   https://github.com/msys2/MINGW-packages (build recipes)
+# Licenses: see each package's /clang64/share/licenses/<package>/ in MSYS2.
+
+DLL`tPACKAGE`tVERSION
+$($pkgLines -join "`n")
+
+# Packages ($($pkgSet.Count))
+$($pkgSet.Keys -join "`n")
+"@
+Write-Utf8 "$bundleDir\MSYS2-PACKAGES.txt" $msysText
+
+# ── 4. Source bundle ─────────────────────────────────────────
+Write-Host "==> Staging $srcName"
+function Export-GitTree([string]$repo, [string]$rev, [string]$dest) {
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    $tar = Join-Path $TempRoot ("git-export-" + [guid]::NewGuid() + '.tar')
+    Invoke-Native 'git' @('-C', $repo, 'archive', '--format=tar', '-o', $tar, $rev)
+    Invoke-Native 'tar.exe' @('-xf', $tar, '-C', $dest)
+    Remove-Item -LiteralPath $tar -Force
+}
+Export-GitTree $ReimsRepo $fullCommit (Join-Path $srcDir "reims-vgpu-$commit")
+Export-GitTree $qemuRepo $qemuCommit (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu")
+# QEMU's meson wraps downloaded for this build (dtc, keycodemapdb, ...): part of what was built.
+Get-ChildItem -LiteralPath (Join-Path $qemuRepo 'subprojects') -Directory |
+    Where-Object { $_.Name -ne 'packagecache' -and -not (Test-Path -LiteralPath (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu\subprojects\$($_.Name)")) } |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu\subprojects\") -Recurse -Force }
+
+$checkouts = Join-Path $CargoHome 'git\checkouts'
+$utilTree = Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'reims-util-*' | ForEach-Object { Join-Path $_.FullName $utilCommit.Substring(0, 7) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$m2vTree  = Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'metal2vulkan-*' | ForEach-Object { Join-Path $_.FullName $m2vCommit.Substring(0, 7) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $utilTree) { throw "reims-util source at $utilCommit not found under $checkouts" }
+if (-not $m2vTree)  { throw "metal2vulkan source at $m2vCommit not found under $checkouts" }
+Export-GitTree $utilTree $utilCommit (Join-Path $srcDir "reims-util-$($utilCommit.Substring(0, 7))")
+Export-GitTree $m2vTree  $m2vCommit  (Join-Path $srcDir "metal2vulkan-$($m2vCommit.Substring(0, 7))")
+
+New-Item -ItemType Directory -Force -Path "$srcDir\patches" | Out-Null
+Copy-Item -Path "$bundleDir\patches\*" -Destination "$srcDir\patches\"
+Copy-Item -LiteralPath "$bundleDir\MSYS2-PACKAGES.txt" -Destination "$srcDir\MSYS2-PACKAGES.txt"
+Copy-Item -LiteralPath "$bundleDir\NOTICE.md" -Destination "$srcDir\NOTICE.md"
+Write-Utf8 "$srcDir\README.md" @"
+# Source for $bundleName
+
+Corresponding source for the binaries in ``$bundleName.tar.zst``.
+
+| Directory | Upstream | Commit |
+| :-- | :-- | :-- |
+| ``reims-vgpu-$commit/`` | https://github.com/steelbrain/reims-vgpu | ``$fullCommit`` |
+| ``reims-vgpu-$commit/vendor/qemu/`` | https://github.com/steelbrain/qemu-reims-vgpu | ``$qemuCommit`` |
+| ``reims-util-$($utilCommit.Substring(0, 7))/`` | https://github.com/steelbrain/reims-util | ``$utilCommit`` |
+| ``metal2vulkan-$($m2vCommit.Substring(0, 7))/`` | https://github.com/steelbrain/metal2vulkan | ``$m2vCommit`` |
+
+The trees are pristine upstream. The binaries were built after applying the
+patches in ``patches/``:
+
+    cd reims-vgpu-$commit && git apply ../patches/reims-vgpu-cargo-lock.patch
+    cd vendor/qemu && git apply ../../../patches/qemu-whpx-win10-compat.patch
+
+(``patch -p1`` works too.) Then build as upstream documents (``scripts/install-ctl.sh``
+in an MSYS2 CLANG64 shell). The DLLs in ``qemu/bin`` come from the MSYS2
+packages listed in ``MSYS2-PACKAGES.txt``, with links to their sources.
+"@
+
+# ── 5. Manifest (schema 2) ───────────────────────────────────
 $allFiles = Get-ChildItem -LiteralPath $bundleDir -Recurse -File
-$rawBytes = ($allFiles | Measure-Object Length -Sum).Sum
-$dllCount = @(Get-ChildItem -Path "$bundleDir\qemu\bin\*.dll" -ErrorAction SilentlyContinue).Count
-
-$keyFiles = @(
-    'bin/reims-ctl.exe',
-    'bin/reims-util.exe',
-    'qemu/bin/qemu-system-x86_64.exe',
-    'qemu/bin/qemu-img.exe',
-    'qemu/bin/reims-vgpu-compile.exe'
-)
+$keyFiles = @('bin/reims-ctl.exe', 'bin/reims-util.exe', 'qemu/bin/qemu-system-x86_64.exe', 'qemu/bin/qemu-img.exe', 'qemu/bin/reims-vgpu-compile.exe')
 $hashes = [ordered]@{}
 foreach ($rel in $keyFiles) {
     $fp = Join-Path $bundleDir ($rel -replace '/', '\')
-    if (Test-Path -LiteralPath $fp) {
-        $hashes[$rel] = (Get-FileHash -Algorithm SHA256 -LiteralPath $fp).Hash.ToLowerInvariant()
-    }
+    if (Test-Path -LiteralPath $fp) { $hashes[$rel] = Get-Sha256 $fp }
 }
-
 $manifest = [ordered]@{
-    schema_version = 1
-    name           = $bundleName
-    platform       = 'windows-x86_64'
-    upstream_repo  = 'https://github.com/steelbrain/reims-vgpu'
-    commit         = $commit
-    full_commit    = $fullCommit
-    qemu_version   = $qemuVersionLine
-    util_version   = $utilVersionLine
-    built_at       = (Get-Date).ToString('o')
-    file_count     = $allFiles.Count
-    dll_count      = $dllCount
-    raw_bytes      = $rawBytes
-    sha256         = $hashes
+    schema_version     = 2
+    name               = $bundleName
+    platform           = 'windows-x86_64'
+    upstream_repo      = 'https://github.com/steelbrain/reims-vgpu'
+    commit             = $commit
+    full_commit        = $fullCommit
+    vendor_qemu_commit = $qemuCommit
+    util_commit        = $utilCommit
+    metal2vulkan_commit = $m2vCommit
+    patches            = $patches
+    channel            = $Channel
+    source_package     = "$srcName.tar.zst"
+    qemu_version       = $qemuVersionLine
+    util_version       = $utilVersionLine
+    built_at           = (Get-Date).ToString('o')
+    file_count         = $allFiles.Count + 1
+    dll_count          = $dlls.Count
+    raw_bytes          = ($allFiles | Measure-Object Length -Sum).Sum
+    sha256             = $hashes
 }
-$manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$bundleDir\manifest.json" -Encoding utf8
+Write-Utf8 "$bundleDir\manifest.json" ($manifest | ConvertTo-Json -Depth 5)
 
-# 3. Compress
-$zstd = Resolve-Zstd
-$archivePath = $null
-if ($zstd) {
-    $tarPath = Join-Path $stageRoot "$bundleName.tar"
-    $archivePath = Join-Path $OutDir "$bundleName.tar.zst"
-    Write-Host "==> Creating tar archive..."
-    & tar.exe -cf $tarPath -C $stageRoot $bundleName
-    if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
-    Write-Host "==> Compressing with zstd (level $ZstdLevel, multi-threaded)..."
-    & $zstd -T0 -$ZstdLevel -f $tarPath -o $archivePath
-    if ($LASTEXITCODE -ne 0) { throw "zstd failed with exit code $LASTEXITCODE" }
-} else {
-    $archivePath = Join-Path $OutDir "$bundleName.zip"
-    Write-Host "==> zstd not found; compressing with Compress-Archive (.zip)..."
-    Compress-Archive -Path $bundleDir -DestinationPath $archivePath -Force
-}
+# ── 6. Archives and sums ─────────────────────────────────────
+Write-Host '==> Compressing runtime'
+$runtimeArchive = Join-Path $OutDir "$bundleName.tar.zst"
+New-TarZst $stageRoot $bundleName $runtimeArchive
+Write-Host '==> Compressing sources'
+$srcArchive = Join-Path $OutDir "$srcName.tar.zst"
+New-TarZst $stageRoot $srcName $srcArchive
 
-$archiveSizeMB = [math]::Round((Get-Item -LiteralPath $archivePath).Length / 1MB, 1)
-$rawSizeMB     = [math]::Round($rawBytes / 1MB, 1)
-$archiveHash   = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash.ToLowerInvariant()
-"$archiveHash  $(Split-Path -Leaf $archivePath)" | Set-Content -LiteralPath "$archivePath.sha256" -Encoding ascii
+$rtHash  = Get-Sha256 $runtimeArchive
+$srcHash = Get-Sha256 $srcArchive
+Write-Utf8 "$runtimeArchive.sha256" "$rtHash  $bundleName.tar.zst`n"
+Write-Utf8 (Join-Path $OutDir 'SHA256SUMS.txt') "$rtHash  $bundleName.tar.zst`n$srcHash  $srcName.tar.zst`n"
 
-# 4. Clean staging dir
 Remove-Item -Recurse -Force -LiteralPath $stageRoot
 
-Write-Host ""
-Write-Host "==> Done!" -ForegroundColor Green
-Write-Host "  Archive : $archivePath"
-Write-Host "  Raw     : $rawSizeMB MB ($($allFiles.Count) files, $dllCount DLLs)"
-Write-Host "  Packed  : $archiveSizeMB MB (ratio $([math]::Round($archiveSizeMB / $rawSizeMB * 100, 1))%)"
-Write-Host "  SHA256  : $archiveHash"
+Write-Host ''
+Write-Host '==> Done' -ForegroundColor Green
+'{0,-10} {1}  {2:N1} MB' -f 'runtime', $runtimeArchive, ((Get-Item $runtimeArchive).Length / 1MB)
+'{0,-10} {1}  {2:N1} MB' -f 'source',  $srcArchive,     ((Get-Item $srcArchive).Length / 1MB)
+"channel    $Channel; patches: $(($patches | ForEach-Object { $_.name }) -join ', '); DLLs: $($dlls.Count)"

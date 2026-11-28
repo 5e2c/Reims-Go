@@ -1,10 +1,11 @@
-import { Minus, Square, X } from 'lucide-react'
+import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { CreateWizard } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
 import { HostView } from './components/HostView'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SettingsModal } from './components/SettingsModal'
+import { Setup } from './components/Setup'
 import { HOST_ID, Sidebar } from './components/Sidebar'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
@@ -36,6 +37,14 @@ export const App: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const [loadError, setLoadError] = useState('')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try { return localStorage.getItem('reims-go-theme') === 'dark' ? 'dark' : 'light' } catch { return 'light' }
+  })
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try { localStorage.setItem('reims-go-theme', theme) } catch {}
+  }, [theme])
 
   const [logsOpen, setLogsOpen] = useState(false)
   const [logTab, setLogTab] = useState<LogTab>('app')
@@ -47,6 +56,7 @@ export const App: React.FC = () => {
   const [taskMap, setTaskMap] = useState<Record<string, Task>>({})
   const onTaskRef = useRef<(task: Task) => void>(() => {})
   const notifiedTasks = useRef(new Set<string>())
+  const [setupStage, setSetupStage] = useState<'folder' | 'runtime' | null>(null)
 
   const toasts = useToasts()
 
@@ -103,15 +113,45 @@ export const App: React.FC = () => {
 
   onTaskRef.current = (task: Task) => {
     // Toast once per finished download; only live events reach here, not the seed list.
-    if (task.status !== 'running' && task.kind === 'installer-download' && !notifiedTasks.current.has(task.id)) {
+    const notify = task.kind === 'installer-download' || task.kind === 'runtime-install'
+    if (task.status !== 'running' && notify && !notifiedTasks.current.has(task.id)) {
       notifiedTasks.current.add(task.id)
-      if (task.status === 'done') toasts.push({ kind: 'ok', title: tr('toastInstallerReady', { v: task.subject }) })
-      else if (task.status === 'canceled') toasts.push({ kind: 'ok', title: tr('toastDownloadPaused') })
-      else fail(tr('failDownload'), task.error ?? '')
+      const isRuntime = task.kind === 'runtime-install'
+      if (task.status === 'done') {
+        toasts.push({ kind: 'ok', title: isRuntime ? tr('toastRuntimeReady', { v: task.result || task.subject }) : tr('toastInstallerReady', { v: task.subject }) })
+      } else if (task.status === 'canceled') toasts.push({ kind: 'ok', title: tr('toastDownloadPaused') })
+      else fail(tr(isRuntime ? 'failRuntime' : 'failDownload'), task.error ?? '')
     }
     setTaskMap((prev) => upsertTask(prev, task))
   }
   const { task: activeTask, running: runningTasks } = currentTask(taskMap)
+  const runtimeTask = Object.values(taskMap)
+    .filter((x) => x.kind === 'runtime-install')
+    .sort((a, b) => b.updated_at - a.updated_at)[0] ?? null
+
+  const installRuntime = (commit: string) => {
+    backend.installRuntimeOnline(commit).catch((e) => fail(tr('failRuntime'), e))
+  }
+  const setChannel = (candidate: boolean) => {
+    backend.setRuntimeChannel(candidate ? 'candidate' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
+  }
+  const cancelTask = (id: string) => { backend.cancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
+  const importRuntime = async () => {
+    try {
+      const file = await backend.pickFile(tr('importRuntime'), '*.tar.zst;*.zip')
+      if (!file) return
+      await backend.installRuntimeArchive(file)
+      await refresh()
+    } catch (e) {
+      fail(tr('failRuntime'), e)
+    }
+  }
+  const folderDone = async () => {
+    const s = await backend.getState().catch(() => null)
+    if (s) setState(s)
+    setSetupStage(s?.active_runtime ? null : 'runtime')
+  }
+  const showSetup = !!state && (state.needs_setup || setupStage === 'runtime')
 
   const openLogs = (tab: LogTab = 'app') => {
     setLogTab(tab)
@@ -220,13 +260,40 @@ export const App: React.FC = () => {
             <span className="brand-mark" aria-hidden="true">R</span>
             reims-go
           </div>
-          <div className="win-controls" onDoubleClick={(e) => e.stopPropagation()}>
-            <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => backend.winMinimise()}><Minus size={14} /></button>
-            <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => backend.winToggleMaximise()}><Square size={12} /></button>
-            <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => backend.winQuit()}><X size={15} /></button>
+          <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-label={theme === 'light' ? 'Dark mode' : 'Light mode'}
+              title={theme === 'light' ? '切换深色外观' : '切换浅色外观'}
+              onClick={() => setTheme((cur) => (cur === 'light' ? 'dark' : 'light'))}
+            >
+              {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            </button>
+            <div className="win-controls">
+              <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => backend.winMinimise()}><Minus size={14} /></button>
+              <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => backend.winToggleMaximise()}><Square size={12} /></button>
+              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => backend.winQuit()}><X size={15} /></button>
+            </div>
           </div>
         </header>
 
+        {showSetup && state ? (
+          <Setup
+            locale={locale}
+            state={state}
+            stage={state.needs_setup ? 'folder' : 'runtime'}
+            runtimeTask={runtimeTask}
+            onLocale={setLang}
+            onFolderDone={folderDone}
+            onFinish={() => setSetupStage(null)}
+            onError={fail}
+            onChannel={setChannel}
+            onInstallRuntime={installRuntime}
+            onCancelTask={cancelTask}
+            onImportRuntime={importRuntime}
+          />
+        ) : (
         <div className="workspace">
           <Sidebar
             locale={locale}
@@ -266,6 +333,10 @@ export const App: React.FC = () => {
                   onRefresh={refresh}
                   onError={fail}
                   onSetLocale={setLang}
+                  runtimeTask={runtimeTask}
+                  onChannel={setChannel}
+                  onInstallRuntime={installRuntime}
+                  onCancelTask={cancelTask}
                 />
               )}
             </div>
@@ -284,10 +355,11 @@ export const App: React.FC = () => {
               onRefreshSerial={() => loadSerial()}
               task={activeTask}
               runningTasks={runningTasks}
-              onCancelTask={(id) => { backend.cancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }}
+              onCancelTask={cancelTask}
             />
           </main>
         </div>
+        )}
 
         {showWizard && state && (
           <CreateWizard

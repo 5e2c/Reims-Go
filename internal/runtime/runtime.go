@@ -32,6 +32,22 @@ type Manifest struct {
 	DLLCount      int               `json:"dll_count"`
 	RawBytes      int64             `json:"raw_bytes"`
 	SHA256        map[string]string `json:"sha256"`
+
+	// Schema 2 (docs/portable-runtime-spec.md §3.1, §5, §7): what the package
+	// was really built from. A package with patches is not "pure upstream".
+	VendorQemuCommit string  `json:"vendor_qemu_commit,omitempty"`
+	UtilCommit       string  `json:"util_commit,omitempty"`
+	MetalCommit      string  `json:"metal2vulkan_commit,omitempty"`
+	Patches          []Patch `json:"patches,omitempty"`
+	Channel          string  `json:"channel,omitempty"`        // candidate | stable
+	SourcePackage    string  `json:"source_package,omitempty"` // file name of the matching source archive
+}
+
+// Patch is one local patch applied on top of upstream.
+type Patch struct {
+	Name   string `json:"name"`
+	Target string `json:"target"` // e.g. "vendor/qemu"
+	SHA256 string `json:"sha256"`
 }
 
 type Installed struct {

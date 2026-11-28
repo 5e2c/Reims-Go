@@ -1,6 +1,9 @@
 import {
   AppState,
   CachedInstaller,
+  DataRootCheck,
+  DataRootChoice,
+  RemoteRuntime,
   Release,
   Task,
   CreateOpts,
@@ -45,6 +48,12 @@ declare global {
           DownloadInstaller(version: string): Promise<string>
           ListInstallers(): Promise<CachedInstaller[] | null>
           DeleteInstaller(name: string): Promise<void>
+          SuggestDataRoots(): Promise<DataRootChoice[] | null>
+          CheckDataRoot(dir: string): Promise<DataRootCheck>
+          CompleteSetup(dir: string): Promise<void>
+          ListRemoteRuntimes(): Promise<RemoteRuntime[] | null>
+          SetRuntimeChannel(channel: string): Promise<void>
+          InstallRuntimeOnline(commit: string): Promise<string>
         }
       }
     }
@@ -95,6 +104,12 @@ export const backend = {
   downloadInstaller: (version: string) => app().DownloadInstaller(version),
   listInstallers: () => app().ListInstallers(),
   deleteInstaller: (name: string) => app().DeleteInstaller(name),
+  suggestDataRoots: () => app().SuggestDataRoots(),
+  checkDataRoot: (dir: string) => app().CheckDataRoot(dir),
+  completeSetup: (dir: string) => app().CompleteSetup(dir),
+  listRemoteRuntimes: () => app().ListRemoteRuntimes(),
+  setRuntimeChannel: (channel: string) => app().SetRuntimeChannel(channel),
+  installRuntimeOnline: (commit: string) => app().InstallRuntimeOnline(commit),
   onTask: (cb: (task: Task) => void) => window.runtime?.EventsOn('reims:task', cb) ?? (() => {}),
   onStateChanged: (cb: () => void) => window.runtime?.EventsOn('reims:state-changed', cb) ?? (() => {}),
   onLog: (cb: (entry: LogEntry) => void) => window.runtime?.EventsOn('reims:log', cb) ?? (() => {}),
