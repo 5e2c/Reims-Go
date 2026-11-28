@@ -258,6 +258,8 @@ macos-tahoe  ● 运行中 · 12 分钟                       [▣ 显示 VM 窗
 
 ### 7.2 目录结构
 
+> 现状：没有照这个结构拆分，zustand 也没有引入。实际目录是 `components/`（页面与对话框）、`ui/`（基件封装）、`lib/`（格式化、日志、任务）、`styles/`，状态仍集中在 `App.tsx`。下面是原计划，保留作参考。
+
 ```text
 src/
   app/            AppShell, TitleBar, Sidebar, StatusBar
@@ -318,7 +320,7 @@ src/
 
 ### 阶段 1：结构改版（约 1 周，需要 B1–B4、B7）
 
-- 引入 Radix、lucide、zustand，按 7.2 拆分目录。
+- 引入 Radix、lucide、zustand，按 7.2 拆分目录。（Radix 和 lucide 已在阶段 0 引入；zustand 和目录拆分没有做，见 7.2）
 - 实现新页头（按状态切换主操作）、「⋯」菜单、右键菜单。
 - 状态栏 + 任务进度 + 三页签日志面板。
 - 装机步骤条、概要卡片、技术信息折叠区。

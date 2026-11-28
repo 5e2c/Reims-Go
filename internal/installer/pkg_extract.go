@@ -285,7 +285,6 @@ type pbzxReader struct {
 	src     io.Reader
 	started bool
 	cur     io.Reader
-	curLeft int64
 }
 
 func newPBZXReader(src io.Reader) *pbzxReader {

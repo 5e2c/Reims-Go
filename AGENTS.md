@@ -43,5 +43,5 @@
 - [`docs/architecture.md`](docs/architecture.md) — Go + Wails 分层架构、环境隔离、WHPX/GPU/P-Core 自动调优与控制面设计
 - [`docs/shell-design.md`](docs/shell-design.md) — 外壳设计原语：配置模型与交互对齐 macOS（Virtualization.framework 与 macOS 人机界面规范）
 - [`docs/ui-redesign.md`](docs/ui-redesign.md) — 前端改版方案：VM 主面板信息架构、视觉令牌、进度与日志、分阶段计划
-- [`patches/`](patches/) — 对上游的补丁队列（当前只有 Win10 WHPX 兼容补丁）
+- [`patches/`](patches/) — 对上游的补丁队列，清单见 `patches/README.md`
 - [`docs/roadmap.md`](docs/roadmap.md) — M0–M4 里程碑与验收标准
