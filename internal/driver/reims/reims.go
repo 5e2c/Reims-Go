@@ -489,6 +489,18 @@ func HasCtlSetChanges(o SetOpts) bool {
 	return err == nil && len(args) > 2
 }
 
+// showState keeps the leading word of `reims-ctl show`'s state line. While a
+// VM runs it prints the PID too ("running (pid 22032)" from the runtime in use
+// on 2026-11-28; older output had "running, pid 1234"), but `reims-ctl list`
+// and every caller compare against the bare word, so a running VM would
+// otherwise never read as "running".
+func showState(v string) string {
+	if i := strings.IndexFunc(v, func(r rune) bool { return r == ' ' || r == ',' || r == '(' || r == ':' }); i > 0 {
+		return v[:i]
+	}
+	return v
+}
+
 // ParseShow parses the text output of `reims-ctl show <name>` while redacting MAC addresses.
 func ParseShow(name, text string) VMDetail {
 	d := VMDetail{
@@ -515,7 +527,7 @@ func ParseShow(name, text string) VMDetail {
 		v := strings.TrimSpace(parts[1])
 		switch k {
 		case "state":
-			d.State = v
+			d.State = showState(v)
 		case "kind":
 			d.Kind = v
 		case "directory":

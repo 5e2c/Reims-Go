@@ -100,3 +100,17 @@ func TestParseShowCaptureOffAndInlineSSHPort(t *testing.T) {
 		t.Fatalf("expected SSHPort=2222, got %d", d.SSHPort)
 	}
 }
+
+func TestParseShowStateDropsPID(t *testing.T) {
+	for raw, want := range map[string]string{
+		"running (pid 22032)": "running",
+		"running, pid 1234":   "running",
+		"stopped":             "stopped",
+		"broken: no disk":     "broken",
+	} {
+		d := ParseShow("m0", "m0\n  state         "+raw+"\n  cpus          4")
+		if d.State != want {
+			t.Errorf("state %q parsed as %q, want %q", raw, d.State, want)
+		}
+	}
+}
