@@ -16,8 +16,9 @@ type Config struct {
 	ActiveRuntime string      `json:"active_runtime,omitempty"`
 	AutoPinPCores bool        `json:"auto_pin_pcores"`
 	DefaultGPU    string      `json:"default_gpu,omitempty"`
-	// RuntimeChannel is "stable" (default, also when empty) or "candidate":
-	// whether online install offers candidate runtimes (portable-runtime-spec.md §6).
+	// RuntimeChannel is "stable" (default, also when empty) or "alpha":
+	// whether online install offers alpha runtimes (portable-runtime-spec.md §6).
+	// "candidate", the name used before 2026-11-28, is read as "alpha".
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
 	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
 	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
@@ -177,6 +178,9 @@ func Load(path string) (*Config, error) {
 		cfg.DataRoot = filepath.Dir(path)
 	}
 	cfg.Locale = i18n.Normalize(string(cfg.Locale))
+	if cfg.RuntimeChannel == "candidate" {
+		cfg.RuntimeChannel = "alpha"
+	}
 	return cfg, nil
 }
 

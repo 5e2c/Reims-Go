@@ -14,7 +14,7 @@ interface Props {
   onError: (title: string, e: unknown) => void
   onSetLocale: (l: Locale) => void
   runtimeTask: Task | null
-  onChannel: (candidate: boolean) => void
+  onChannel: (alpha: boolean) => void
   onInstallRuntime: (commit: string) => void
   onCancelTask: (id: string) => void
 }
@@ -134,7 +134,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
         <div className="list">
           <RuntimeOnline
             locale={locale}
-            channel={config.runtime_channel === 'candidate' ? 'candidate' : 'stable'}
+            channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
             installed={runtimes ?? []}
             task={runtimeTask}
             onChannel={onChannel}

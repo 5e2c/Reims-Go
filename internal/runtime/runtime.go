@@ -39,7 +39,7 @@ type Manifest struct {
 	UtilCommit       string  `json:"util_commit,omitempty"`
 	MetalCommit      string  `json:"metal2vulkan_commit,omitempty"`
 	Patches          []Patch `json:"patches,omitempty"`
-	Channel          string  `json:"channel,omitempty"`        // candidate | stable
+	Channel          string  `json:"channel,omitempty"`        // channel at build time: alpha (older packages: candidate)
 	SourcePackage    string  `json:"source_package,omitempty"` // file name of the matching source archive
 }
 

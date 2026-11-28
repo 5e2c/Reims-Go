@@ -169,8 +169,8 @@ export const App: React.FC = () => {
   const installRuntime = (commit: string) => {
     backend.installRuntimeOnline(commit).catch((e) => fail(tr('failRuntime'), e))
   }
-  const setChannel = (candidate: boolean) => {
-    backend.setRuntimeChannel(candidate ? 'candidate' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
+  const setChannel = (alpha: boolean) => {
+    backend.setRuntimeChannel(alpha ? 'alpha' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
   }
   const cancelTask = (id: string) => { backend.cancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
   const importRuntime = async () => {

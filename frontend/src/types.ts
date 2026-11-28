@@ -6,7 +6,7 @@ export interface Config {
   active_runtime?: string
   auto_pin_pcores: boolean
   default_gpu?: string
-  runtime_channel?: 'stable' | 'candidate' | ''
+  runtime_channel?: 'stable' | 'alpha' | ''
   minimize_to_tray?: boolean
 }
 
@@ -341,7 +341,7 @@ export interface CachedInstaller {
 export interface RemoteRuntime {
   commit: string
   tag: string
-  channel: 'stable' | 'candidate'
+  channel: 'stable' | 'alpha'
   published_at: string
   page_url: string
   archive_name: string

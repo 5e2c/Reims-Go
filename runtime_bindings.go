@@ -26,10 +26,10 @@ func (a *App) baseCtx() context.Context {
 	return context.Background()
 }
 
-func (a *App) includeCandidate() bool {
+func (a *App) includeAlpha() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.cfg.RuntimeChannel == rt.ChannelCandidate
+	return rt.NormalizeChannel(a.cfg.RuntimeChannel) == rt.ChannelAlpha
 }
 
 // remoteCache keeps the release list for a while: GitHub allows 60
@@ -37,26 +37,26 @@ func (a *App) includeCandidate() bool {
 // the CLI all ask for it.
 var remoteCache struct {
 	sync.Mutex
-	at        time.Time
-	candidate bool
-	list      []rt.Remote
+	at    time.Time
+	alpha bool
+	list  []rt.Remote
 }
 
 const remoteCacheTTL = 10 * time.Minute
 
 // ListRemoteRuntimes lists published runtimes for the configured channel.
 func (a *App) ListRemoteRuntimes() ([]rt.Remote, error) {
-	cand := a.includeCandidate()
+	alpha := a.includeAlpha()
 	remoteCache.Lock()
 	defer remoteCache.Unlock()
-	if remoteCache.list != nil && remoteCache.candidate == cand && time.Since(remoteCache.at) < remoteCacheTTL {
+	if remoteCache.list != nil && remoteCache.alpha == alpha && time.Since(remoteCache.at) < remoteCacheTTL {
 		return remoteCache.list, nil
 	}
-	list, err := rt.DefaultSource().ListRemote(a.baseCtx(), cand)
+	list, err := rt.DefaultSource().ListRemote(a.baseCtx(), alpha)
 	if err != nil {
 		return nil, err
 	}
-	remoteCache.at, remoteCache.candidate, remoteCache.list = time.Now(), cand, list
+	remoteCache.at, remoteCache.alpha, remoteCache.list = time.Now(), alpha, list
 	return list, nil
 }
 
@@ -67,9 +67,13 @@ func forgetRemoteRuntimes() {
 	remoteCache.Unlock()
 }
 
-// SetRuntimeChannel picks "stable" or "candidate" for online installs.
+// SetRuntimeChannel picks "stable" or "alpha" for online installs
+// ("candidate", the old name for alpha, is still accepted).
 func (a *App) SetRuntimeChannel(channel string) error {
-	if channel != rt.ChannelStable && channel != rt.ChannelCandidate {
+	switch channel {
+	case rt.ChannelStable, rt.ChannelAlpha, "candidate":
+		channel = rt.NormalizeChannel(channel)
+	default:
 		return fmt.Errorf("unknown channel %q", channel)
 	}
 	a.mu.Lock()
@@ -131,9 +135,9 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: msg, Percent: -1})
 	}
 	step("Looking up runtime releases on GitHub")
-	// An explicit commit may be a candidate even on the stable channel: the
+	// An explicit commit may be an alpha even on the stable channel: the
 	// user asked for it by name.
-	list, err := src.ListRemote(ctx, cfg.RuntimeChannel == rt.ChannelCandidate || (commit != "" && commit != "latest"))
+	list, err := src.ListRemote(ctx, rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha || (commit != "" && commit != "latest"))
 	if err != nil {
 		return "", err
 	}

@@ -89,13 +89,21 @@ reims-runtime-<commit>/
 ## 4. 打包与发布流水线（M0 / M4）
 
 - **本地打包验证（M0）**：编写 `scripts/pack-runtime.ps1`，直接从本机已编译的 `reims-vgpu` 产物生成 `reims-runtime-win-x64-3731afd.tar.zst` 与 `manifest.json`（含 SHA256），验证纯净解压启动。
-- **本地打包与发布（2026-11-28 起）**：`pwsh -File scripts/pack-runtime.ps1 -Channel candidate` 一次产出三个文件：运行时包、对应源码包 `reims-runtime-src-<commit>.tar.zst`、覆盖两者的 `SHA256SUMS.txt`。
-  - **打包前的检查**：脚本先核对每个补丁是否与构建目录里的 diff 完全一致；不一致、或者构建目录里有未登记的改动，就直接停止，不会自动修改补丁。
+- **本地打包与发布（2026-11-28 起）**：`pwsh -File scripts/pack-runtime.ps1 -Channel alpha` 一次产出三个文件：运行时包、对应源码包 `reims-runtime-src-<commit>.tar.zst`、覆盖两者的 `SHA256SUMS.txt`。补丁按 `patches/series.txt` 的顺序取，`-Patches` 可以只列实际打上的那几个。
+  - **打包前的检查**：脚本先核对每个补丁是否与构建目录里的 diff 完全一致；不一致、或者构建目录里有补丁没涉及的文件被改动，就直接停止，不会自动修改补丁。允许改动的文件从补丁本身读出（2026-11-28 前写死为 `whpx-all.c`，带上 fiber 补丁就会误报）。
   - **manifest 版本 2**：比版本 1 多记录 `vendor_qemu_commit`、`util_commit`、`metal2vulkan_commit`、`patches`（名称、作用对象、SHA256）、`channel`、`source_package`。`dll_count` 改为按实际文件统计；版本 1 的统计有误，记为 0。
-  - **发布位置**：运行时发布在 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go/releases) 的 GitHub Release。tag 为 `runtime-<commit>`，附件就是上面三个文件。GitHub 的预发布对应 `candidate`，正式发布对应 `stable`。三个附件缺任何一个，客户端就不会列出这个版本。
+  - **发布位置**：运行时发布在 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go/releases) 的 GitHub Release。tag 为 `runtime-<commit>`，附件就是上面三个文件。GitHub 的预发布对应 `alpha`（2026-11-28 前叫 `candidate`），正式发布对应 `stable`。三个附件缺任何一个，客户端就不会列出这个版本。
   - **客户端安装**（`internal/runtime/remote.go`）：从 GitHub API 列出版本 → 下载运行时包，支持续传 → 对照 `SHA256SUMS.txt` 校验，不一致就丢弃 → 用原有的导入流程解压并激活 → 删除下载的压缩包。
-  - **已发布**：`runtime-3731afd`，候选版。实测从 GitHub 下载 169 MB、校验、解压、激活，全程约 75 秒。
-- **自动化 CI（M4）**：在 GitHub Actions `windows-latest` runner 上使用 MSYS2 CLANG64，先打上第 5 节的补丁队列，再执行上游构建脚本，产出 `reims-runtime-win-x64-<commit>.tar.zst`、`SHA256SUMS.txt` 和对应源码包（第 7 节）。CI 产物只进 `candidate` 通道，不直接发给用户（第 6 节）。
+  - **已发布**：`runtime-3731afd`，先以候选版（即现在的 alpha）发布，同日升为稳定版。实测从 GitHub 下载 169 MB、校验、解压、激活，全程约 75 秒。
+- **自动化 CI（M4，2026-11-28 改为每日自动构建）**：[`build-runtime.yml`](../.github/workflows/build-runtime.yml) 每天 03:23 UTC 运行，也可手动触发并指定上游 commit。流程：
+  1. 取上游默认分支的 HEAD。已有 `runtime-<commit>` 的 Release（alpha 或 stable）就跳过，所以上游不动时不消耗构建时间。
+  2. 在 `windows-latest` 上用 MSYS2 CLANG64，由 `scripts/apply-patch-series.ps1` 按 `patches/series.txt` 逐个处理补丁：能打上就打；反向检查通过（上游已经包含）就跳过并提醒退役；两者都不行就停止，不改补丁（AGENTS.md 规则 4）。
+  3. 执行上游 `scripts/install-ctl.sh --yes`，再用 `pack-runtime.ps1 -Channel alpha -Patches <实际打上的补丁>` 打包，manifest 只写实际打上的补丁（规则 5）。
+  4. `scripts/check-runtime-alpha.ps1` 做 alpha 准入检查（第 6 节），通过后发布为 GitHub 预发布，附件四个缺一不可。
+  5. 只保留最近 7 个未升级的 alpha 预发布，更早的连同 tag 删除；正式发布不受影响。
+  6. 构建失败、或有补丁已被上游合并时，在本仓库开一个 issue（已有同名的未关闭 issue 就追加评论）。
+
+  CI 产物只进 `alpha` 通道，不直接发给用户（第 6 节）。注意 GitHub 会在仓库 60 天无活动后停用定时 workflow。
 - **CI 测不到 Win10**：`windows-latest` 是 Windows Server 2022/2025，复现不了第 5 节的 Win10 问题，而且 GitHub 托管 runner 一般不提供 WHPX。CI 只能保证「能构建、`-device help` 列出 `reims-graphics-pci`」，能不能启动 VM 要靠第 6 节的本机冒烟测试。
 
 ## 5. 补丁队列（把上游当内核来优化的方式）
@@ -106,8 +114,8 @@ reims-runtime-<commit>/
 | :--- | :--- | :--- | :--- |
 | `qemu-whpx-win10-compat.patch` | `vendor/qemu` 的 `target/i386/whpx/whpx-all.c` | ① `whpx_tsc_deadline_refused()`（`3210-3230`）原实现在真实分区上建、删 vCPU 0，Win10 19045 上随后 `whpx_init_vcpu()` 再次创建 vCPU 0 时必现 `WHvCreateVirtualProcessor` 返回 `E_INVALIDARG`（`hr=80070057`），改为独立临时探测分区；② `whpx_set_registers()`（`534`）直接调用 `WHvResetPartition` 未判空，Win10 19045 的 `WinHvPlatform.dll` 不导出该接口导致重置阶段必现 `0xc0000005 at 0x0` 崩溃（已核对导出表，10 个 supplemental API 中仅此一处漏判空） | 2026-11-28 实测复现并修复，待提交上游 PR（由人操作） |
 | `qemu-whpx-win10-startup-ipis.patch` | 同上（在前一项之后应用） | Win10 开启内核 irqchip 时转发多核 INIT/SIPI，避免 XNU 从核启动停住 | 已合入补丁队列，客体冷重启待验证，待提交上游 PR |
-| `qemu-whpx-nested-virt-nonfatal.patch` | 同上（在前两项之后应用） | 部分 Win11 宿主 `WHvSetPartitionProperty(NestedVirtualization)` 返回 `hr=0x80370302`（`WHV_E_UNKNOWN_PROPERTY`）导致 QEMU 在 `whpx-all.c:3479-3483` 直接致命退出，改为非致命警告并清零 `Bank1.NestedVirtSupport`，保留 `kernel-irqchip=on` 内核态 x2APIC 加速 | 2026-11-28 新增补丁，待编入下一版 candidate 运行时并在 Win11 真机冒烟验证后提 PR |
-| `qemu-win32-coroutine-fiber-commit.patch` | `vendor/qemu` 的 `util/coroutine-windows.c` | 登录 Apple ID 等高并发 VA-API + 磁盘 I/O 场景下，`CreateFiber(1 MiB)` 预先提交整块 1 MiB 协程栈易耗尽 Windows Commit Charge 返回 `NULL`，未判空即调用 `SwitchToFiber(NULL)` 触发 `0xc0000005`（读 `0x0000000000000010`）崩溃；改用 `CreateFiberEx(64 KiB, 1 MiB, 0, ...)` 并将 `NULL` 与 `IsThreadAFiber()` 纳入显式处理 | 2026-11-28 符号化定位并新增补丁，待编入下一版 candidate 运行时实测验证后提 PR |
+| `qemu-whpx-nested-virt-nonfatal.patch` | 同上（在前两项之后应用） | 部分 Win11 宿主 `WHvSetPartitionProperty(NestedVirtualization)` 返回 `hr=0x80370302`（`WHV_E_UNKNOWN_PROPERTY`）导致 QEMU 在 `whpx-all.c:3479-3483` 直接致命退出，改为非致命警告并清零 `Bank1.NestedVirtSupport`，保留 `kernel-irqchip=on` 内核态 x2APIC 加速 | 2026-11-28 新增补丁，待编入下一版 alpha 运行时并在 Win11 真机冒烟验证后提 PR |
+| `qemu-win32-coroutine-fiber-commit.patch` | `vendor/qemu` 的 `util/coroutine-windows.c` | 登录 Apple ID 等高并发 VA-API + 磁盘 I/O 场景下，`CreateFiber(1 MiB)` 预先提交整块 1 MiB 协程栈易耗尽 Windows Commit Charge 返回 `NULL`，未判空即调用 `SwitchToFiber(NULL)` 触发 `0xc0000005`（读 `0x0000000000000010`）崩溃；改用 `CreateFiberEx(64 KiB, 1 MiB, 0, ...)` 并将 `NULL` 与 `IsThreadAFiber()` 纳入显式处理 | 2026-11-28 符号化定位并新增补丁，待编入下一版 alpha 运行时实测验证后提 PR |
 
 ### 5.1 本机实测排障与待验证优化沉淀（2026-11-28，Win10 19045）
 1. **Win10 下默认关闭 `kernel-irqchip` 导致高 CPU 开销（待验证优化）**：
@@ -123,28 +131,29 @@ reims-runtime-<commit>/
 
 规则：
 1. 补丁原文的权威副本放在 `reims-go/patches/`。macos-vm-lab 的那份是研究时的原始记录。
-2. 每次跟进上游 commit 时，先 `git apply --check`。打不上就停在 `candidate`，不要自动改补丁。
+2. 每次跟进上游 commit 时，先 `git apply --check`（CI 中由 `scripts/apply-patch-series.ps1` 执行）。打不上就停下，不发布 alpha，不要自动改补丁。
 3. 补丁文件必须是**无 BOM、LF 行尾**，由 `.gitattributes` 的 `*.patch -text` 保证。用 PowerShell 5.1 的 `Out-File` 或 `>` 生成的补丁会带 BOM 和 CRLF，`git apply` 不认（2026-11-28 实测，原始副本就是这样）。
 4. 上游合并之后，在表里记下合并 commit，然后删掉补丁。
+5. `patches/series.txt` 是补丁队列的唯一清单，规定作用对象和应用顺序；CI 和 `pack-runtime.ps1` 都从它读取。加、删补丁只改这个文件和本节的表。
 
 ## 6. 发布通道（已验证通道）
 
-上游变动非常快（2026-11-21 到 11-28 有 100 多个提交，截至 2026-11-28 没有任何 GitHub Release），出现过某个提交弄坏 `reims-ctl` 安装的情况（[issue #138](https://github.com/steelbrain/reims-vgpu/issues/138)）。所以运行时**不跟上游最新 commit**，而是分两级：
+上游变动非常快（2026-11-21 到 11-28 有 100 多个提交，截至 2026-11-28 没有任何 GitHub Release），出现过某个提交弄坏 `reims-ctl` 安装的情况（[issue #138](https://github.com/steelbrain/reims-vgpu/issues/138)）。所以用户默认拿到的运行时**不跟上游最新 commit**，而是分两级：CI 每天把上游最新 commit 构建成 `alpha`，人从 alpha 中挑一个冒烟通过的升为 `stable`。
 
 | 通道 | 来源 | 进入条件 |
 | :--- | :--- | :--- |
-| `candidate` | CI 按指定上游 commit 构建并打补丁 | 能构建；`qemu-system-x86_64.exe -device help` 列出 `reims-graphics-pci`；SHA256 清单齐全 |
-| `stable` | 从 `candidate` 升级 | 在一台真实 Win10 或 Win11 宿主上跑通冒烟测试：`doctor` 的运行时检查全部通过，用 golden 镜像启动到 macOS 桌面，截一张屏，正常关机。由人确认后升级 |
+| `alpha` | CI 每天从上游最新 commit 自动构建并打补丁（2026-11-28 前叫 `candidate`，当时是人工指定 commit） | 由 `scripts/check-runtime-alpha.ps1` 自动检查：能构建；四个附件齐全；`SHA256SUMS.txt` 覆盖三个压缩包且校验一致；manifest 的 commit、通道、补丁与实际一致；在不含 MSYS2 的 PATH 下 `qemu-system-x86_64.exe -device help` 列出 `reims-graphics-pci` |
+| `stable` | 从 `alpha` 升级 | 在一台真实 Win10 或 Win11 宿主上跑通冒烟测试：`doctor` 的运行时检查全部通过，用 golden 镜像启动到 macOS 桌面，截一张屏，正常关机。由人确认后升级 |
 
-`reims-go` 客户端默认只拉 `stable`，`candidate` 要用户主动打开。这层筛选是 `reims-go` 相对于「自己跑上游安装脚本」的主要价值之一。
+`reims-go` 客户端默认只拉 `stable`，`alpha` 要用户主动打开（界面开关「接收 Alpha 版」，CLI `--alpha`）。旧配置里的 `runtime_channel: "candidate"` 读作 `alpha`，CLI 的 `--candidate` 保留为 `--alpha` 的别名。这层筛选是 `reims-go` 相对于「自己跑上游安装脚本」的主要价值之一。
 
 升级记录：
 
-| 运行时 | 候选版发布 | 冒烟测试 | 升为稳定版 |
+| 运行时 | alpha 发布 | 冒烟测试 | 升为稳定版 |
 | :-- | :-- | :-- | :-- |
 | `runtime-3731afd` | 2026-11-28 | 真实宿主 Windows 10 19045，启动到 macOS 桌面并正常关机，由人确认通过 | 2026-11-28 |
 
-升级不重新打包，只把 GitHub Release 从预发布改为正式发布，所以用户拿到的文件与冒烟测试用的完全相同。包内 `manifest.json` 的 `channel` 字段记录的是构建时的通道，会一直是 `candidate`；客户端只看 Release 的发布状态。
+升级不重新打包，只把 GitHub Release 从预发布改为正式发布，所以用户拿到的文件与冒烟测试用的完全相同。包内 `manifest.json` 的 `channel` 字段记录的是构建时的通道，会一直是 `alpha`（2026-11-28 前的包是 `candidate`）；客户端只看 Release 的发布状态。alpha 预发布只保留最近 7 个，正在冒烟的那个如果被挤出，可以用手动触发重新构建同一 commit。
 
 ## 7. 许可证与源码义务
 

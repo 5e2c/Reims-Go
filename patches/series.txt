@@ -1,0 +1,11 @@
+# Patch queue, in the order the patches are applied (AGENTS.md rule 4,
+# portable-runtime-spec.md section 5). One patch per line: <target> <file>.
+# target is "reims-vgpu" (the upstream repository root) or "vendor/qemu".
+# CI (build-runtime.yml via scripts/apply-patch-series.ps1) and
+# scripts/pack-runtime.ps1 both read this file; add or retire patches here.
+reims-vgpu  reims-vgpu-cargo-lock.patch
+reims-vgpu  reims-vgpu-win32-unicode-input.patch
+vendor/qemu qemu-whpx-win10-compat.patch
+vendor/qemu qemu-whpx-win10-startup-ipis.patch
+vendor/qemu qemu-whpx-nested-virt-nonfatal.patch
+vendor/qemu qemu-win32-coroutine-fiber-commit.patch

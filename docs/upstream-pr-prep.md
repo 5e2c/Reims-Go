@@ -10,7 +10,7 @@
 
 | 上游 PR | 方向 | 价值与影响 | 建议动作 |
 | :--- | :--- | :--- | :--- |
-| `#153` | 图形呈现 | Windows NVIDIA MAILBOX 经 FIFO 首帧优化，改善高帧率与首帧延迟 | 合入后触发 `build-runtime.yml` 产出 `candidate` 并跑冒烟 |
+| `#153` | 图形呈现 | Windows NVIDIA MAILBOX 经 FIFO 首帧优化，改善高帧率与首帧延迟 | 合入后 `build-runtime.yml` 每日构建自动产出 `alpha`，再跑冒烟 |
 | `#152` | 平台层 | 原生 Windows Vulkan 后端，减少 Windows 图形适配开销 | 合入后升级运行时并对比帧率/稳定性 |
 | `#107` | 图形内存 | 采样纹理回读就地消费，降低显存/内存拷贝开销 | 合入后随运行时一并纳入 |
 | `#123` | 窗口体验 | `Ctrl+Alt+Enter` 热切全屏 | 合入后在前端文档/帮助提示同步快捷键 |
@@ -55,7 +55,7 @@
   - 上游原代码（`target/i386/whpx/whpx-all.c:3533-3545`）将该错误当作致命错误直接 `goto error` 中止 VM 启动，迫使用户退回 `kernel-irqchip=off`（损失 Hyper-V 内核态 x2APIC / SynIC 加速）。
 - **最小修复**：
   - 将 `error_report` + `goto error` 改为 `warn_report` 并将 `processor_features.Bank1.NestedVirtSupport` 清零，继续保留完整 `kernel-irqchip=on` 启动。
-- **实测状态**：已在 `Reims-Go` 宿主探测逻辑（`internal/host/whpx_probe_windows.go`）复现 `hr=0x80370302`；带该补丁的 `candidate` 运行时需经真机编译冒烟验证后再提上游 PR（**待验证**）。
+- **实测状态**：已在 `Reims-Go` 宿主探测逻辑（`internal/host/whpx_probe_windows.go`）复现 `hr=0x80370302`；带该补丁的 `alpha` 运行时需经真机编译冒烟验证后再提上游 PR（**待验证**）。
 
 ### PR 4：`util/coroutine-windows: reserve 1 MiB stack with 64 KiB initial commit and check fiber creation`
 
@@ -69,13 +69,13 @@
   1. 改用 `CreateFiberEx(64 * 1024, COROUTINE_STACK_SIZE, 0, ...)`，保留完整 1 MiB 栈空间但将每个协程初始提交降为 64 KiB（提交开销降低 16 倍）；
   2. 在 `qemu_coroutine_self()` 中通过 `IsThreadAFiber()` 复用现有 Fiber；
   3. 对 `co->fiber == NULL` 与 `leader->fiber == NULL` 打印 `GetLastError()` 并显式 `abort()`，杜绝静默空指针解引用。
-- **实测状态**：补丁已通过 `git apply --check`（基于 `4571bc5`）；需编入下一版 `candidate` 运行时并在真机验证登录后高负载场景（**待验证**）。
+- **实测状态**：补丁已通过 `git apply --check`（基于 `4571bc5`）；需编入下一版 `alpha` 运行时并在真机验证登录后高负载场景（**待验证**）。
 
 ---
 
 ## 三、补丁退役检查表
 
-每当上游合入对应 PR 并产出新 `candidate` 运行时后：
-1. 移除 `patches/` 下对应 `.patch` 文件，并同步更新 `patches/README.md` 与 `scripts/pack-runtime.ps1`；
-2. 触发 `.github/workflows/build-runtime.yml` 构建新 `candidate`；
+每当上游合入对应 PR（每日构建会跳过该补丁，并开 issue「Patch queue: patches already upstream」提醒）后：
+1. 移除 `patches/` 下对应 `.patch` 文件，并同步更新 `patches/series.txt` 与 `patches/README.md`；
+2. 等下一次每日构建，或手动触发 `.github/workflows/build-runtime.yml`，产出新 `alpha`；
 3. 在真机运行 `scripts/smoke-runtime.ps1` 并人工确认通过后升级为 `stable`。

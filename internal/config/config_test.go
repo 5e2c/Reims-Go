@@ -78,3 +78,17 @@ func TestEnvOverridesEverything(t *testing.T) {
 		t.Fatal("env override must not write the location file")
 	}
 }
+
+func TestLegacyCandidateChannelReadsAsAlpha(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "reims-go.json")
+	if err := os.WriteFile(p, []byte(`{"data_root":"x","runtime_channel":"candidate"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RuntimeChannel != "alpha" {
+		t.Fatalf("runtime_channel = %q, want alpha", cfg.RuntimeChannel)
+	}
+}

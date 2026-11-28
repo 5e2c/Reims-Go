@@ -21,11 +21,11 @@
 ## 事实核验与安全规则
 
 1. **上游行为以一手源码为准**：引用 `reims-ctl` / `reims-vgpu` 行为时附上游 commit 与 `文件:行号`；未实测项显式标「待验证」。
-2. **不绕过系统安全与人工确认**：UAC 提权启用 WHPX、重启 Windows、macOS GUI 安装向导、发布 Release 等操作由人确认触发。
+2. **不绕过系统安全与人工确认**：UAC 提权启用 WHPX、重启 Windows、macOS GUI 安装向导、发布正式 Release 等操作由人确认触发。唯一例外（2026-11-28 决定）：`build-runtime.yml` 每天从上游自动构建，通过 alpha 准入检查后可以自动发布为 GitHub **预发布**（`alpha` 通道），也会自动删除较旧的、未升级的 alpha 预发布。升为 `stable`（正式发布）始终由人触发。
 3. **敏感与专有内容零入库**：严禁提交 SMC OSK、SMBIOS 真实序列号、MAC 地址、任何 Apple IPSW / BaseSystem / 解密固件或闭源二进制。
 4. **对上游的修改只走补丁队列**：不长期维护 fork。改动以补丁形式放在 `patches/`，在 `docs/portable-runtime-spec.md` 第 5 节登记，目标是清零。补丁打不上就停下报告，不要自动改补丁。向上游提 PR 由人来做。
 5. **运行时包必须如实声明来源**：`manifest.json` 写清上游 commit、`vendor/qemu` commit 和全部补丁。带补丁的包不能写成「纯上游」。
-6. **用户只拿 `stable` 通道**：CI 产物只进 `candidate`，经真实宿主冒烟测试并由人确认后才升级（`portable-runtime-spec.md` 第 6 节）。
+6. **用户只拿 `stable` 通道**：CI 产物只进 `alpha`（2026-11-28 前叫 `candidate`），经真实宿主冒烟测试并由人确认后才升级（`portable-runtime-spec.md` 第 6 节）。
 7. **配置只通过 `reims-ctl set` 写入**：不直接改 `vm.toml`，让上游的校验和 OpenCore 重建逻辑生效（`docs/shell-design.md`）。
 
 ## 开源合规边界
@@ -34,7 +34,7 @@
 - 运行时组件（`qemu-system-x86_64.exe` 为 GPLv2，`reims-ctl` / `reims-vgpu` / `metal2vulkan` 为 `GPL-2.0-or-later OR LGPL-3.0-or-later`，以及 CLANG64/libva 动态库）以**独立子进程与独立运行时压缩包**形态集成。发布二进制时必须同时提供**对应源码包**（含本地补丁，只给上游链接不够）和完整许可证文本（`NOTICE.md` / `licenses/`），见 `docs/portable-runtime-spec.md` 第 7 节。
 - 不打包、不托管任何 Apple 系统文件；macOS 恢复镜像一律由用户端运行 `reims-util` 直连 Apple 服务器拉取或本地导入。
 - macOS 的软件许可只允许在 Apple 硬件上虚拟化。上游也处在同样的位置，但一键工具公开发布会放大风险。**是否公开发布由人决定**，在此之前 Release 保持私有。
-  - 2026-11-28 已决定：仓库 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go) 公开，便携运行时通过它的 GitHub Release 分发。因此每个运行时 Release **必须**附带对应源码包和许可证文本，缺一不可。新包先进 `candidate`（GitHub 预发布），经真实宿主冒烟并由人确认后才升为 `stable`。
+  - 2026-11-28 已决定：仓库 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go) 公开，便携运行时通过它的 GitHub Release 分发。因此每个运行时 Release **必须**附带对应源码包和许可证文本，缺一不可。新包先进 `alpha`（GitHub 预发布，由 CI 每天从上游自动构建），经真实宿主冒烟并由人确认后才升为 `stable`。
 
 ## 文档导航
 

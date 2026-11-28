@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Real-host smoke test for a candidate portable reims-vgpu runtime archive.
+    Real-host smoke test for an alpha portable reims-vgpu runtime archive.
 
 .DESCRIPTION
-    Implements docs/portable-runtime-spec.md section 6 (candidate -> stable gate):
+    Implements docs/portable-runtime-spec.md section 6 (alpha -> stable gate):
     1. Verifies SHA256 against SHA256SUMS.txt (when provided).
     2. Extracts the runtime into an isolated directory under -TempRoot (never C:).
     3. Verifies manifest.json provenance, NOTICE.md, licenses/, and core binaries.
@@ -183,7 +183,7 @@ try {
     } else {
         Write-Host "`n$report"
     }
-    Write-Host "`nSmoke test finished. Human review required before promoting candidate -> stable."
+    Write-Host "`nSmoke test finished. Human review required before promoting alpha -> stable."
 } finally {
     if (Test-Path -LiteralPath $smokeDir) {
         Remove-Item -LiteralPath $smokeDir -Recurse -Force -ErrorAction SilentlyContinue

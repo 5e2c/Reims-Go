@@ -14,14 +14,14 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
-// runtime available [--candidate]: published runtimes on GitHub Releases.
+// runtime available [--alpha]: published runtimes on GitHub Releases.
 func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime available", flag.ContinueOnError)
-	candidate := fs.Bool("candidate", cfg.RuntimeChannel == rt.ChannelCandidate, "Include candidate runtimes")
+	alpha := alphaFlag(fs, cfg, "Include alpha runtimes")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
-	list, err := rt.DefaultSource().ListRemote(context.Background(), *candidate)
+	list, err := rt.DefaultSource().ListRemote(context.Background(), *alpha)
 	if err != nil {
 		return err
 	}
@@ -44,10 +44,10 @@ func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) err
 	return nil
 }
 
-// runtime fetch [commit|latest] [--candidate]: download, verify, install, activate.
+// runtime fetch [commit|latest] [--alpha]: download, verify, install, activate.
 func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime fetch", flag.ContinueOnError)
-	candidate := fs.Bool("candidate", cfg.RuntimeChannel == rt.ChannelCandidate, "Allow candidate runtimes for \"latest\"")
+	alpha := alphaFlag(fs, cfg, "Allow alpha runtimes for \"latest\"")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	src := rt.DefaultSource()
-	list, err := src.ListRemote(ctx, *candidate || explicit)
+	list, err := src.ListRemote(ctx, *alpha || explicit)
 	if err != nil {
 		return err
 	}
@@ -98,8 +98,16 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	return nil
 }
 
+// alphaFlag registers --alpha, defaulting to the configured channel, and
+// --candidate as an alias for scripts written before the rename.
+func alphaFlag(fs *flag.FlagSet, cfg *config.Config, usage string) *bool {
+	v := fs.Bool("alpha", rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha, usage)
+	fs.BoolVar(v, "candidate", *v, "Deprecated alias of --alpha")
+	return v
+}
+
 // flagsFirst moves "-x" arguments before positional ones, so
-// "fetch latest --candidate" works like "fetch --candidate latest" (the flag
+// "fetch latest --alpha" works like "fetch --alpha latest" (the flag
 // package stops at the first positional argument).
 func flagsFirst(args []string) []string {
 	var flags, rest []string

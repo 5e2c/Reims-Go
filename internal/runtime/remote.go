@@ -8,8 +8,9 @@ package runtime
 //	reims-runtime-src-<commit>.tar.zst   (matching sources, spec §7)
 //	SHA256SUMS.txt
 //
-// A GitHub prerelease is the candidate channel; a full release is stable
-// (spec §6). The client lists stable only unless candidate is asked for.
+// A GitHub prerelease is the alpha channel (built automatically from upstream
+// by CI); a full release is stable (promoted by a person after a real-host
+// smoke test, spec §6). The client lists stable only unless alpha is asked for.
 
 import (
 	"bufio"
@@ -37,9 +38,28 @@ const (
 )
 
 const (
-	ChannelStable    = "stable"
-	ChannelCandidate = "candidate"
+	ChannelStable = "stable"
+	ChannelAlpha  = "alpha"
+	// channelLegacyCandidate is what the alpha channel was called before
+	// 2026-11-28; configs and manifests written then still say it.
+	channelLegacyCandidate = "candidate"
 )
+
+// NormalizeChannel maps a stored or user-given channel name to ChannelStable
+// or ChannelAlpha. The pre-2026-11-28 name "candidate" means alpha; anything
+// else (including "") means stable.
+func NormalizeChannel(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case ChannelAlpha, channelLegacyCandidate:
+		return ChannelAlpha
+	}
+	return ChannelStable
+}
+
+// maxReleasePages bounds how far ListRemote follows GitHub's pagination: the
+// releases API returns at most 100 per page, and the repository also holds
+// app releases and (until pruned) daily alpha runtimes.
+const maxReleasePages = 10
 
 // Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO
 // overrides the repository (for forks and testing).
@@ -104,29 +124,23 @@ func newRequest(ctx context.Context, url string) (*http.Request, error) {
 	return req, nil
 }
 
-// ListRemote lists published runtime packages, newest first. Candidates are
-// included only when includeCandidate is set.
-func (s Source) ListRemote(ctx context.Context, includeCandidate bool) ([]Remote, error) {
-	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", strings.TrimRight(s.APIBase, "/"), s.Repo)
-	req, err := newRequest(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := s.client().Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("list runtime releases: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		return nil, fmt.Errorf("GitHub API rate limit reached; try again later (HTTP %d)", resp.StatusCode)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list runtime releases: HTTP %d", resp.StatusCode)
-	}
+// ListRemote lists published runtime packages, newest first. Alpha runtimes
+// are included only when includeAlpha is set.
+func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+	base := strings.TrimRight(s.APIBase, "/")
+	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", base, s.Repo)
 	var rels []ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rels); err != nil {
-		return nil, fmt.Errorf("read runtime releases: %w", err)
+	for page := 0; url != "" && page < maxReleasePages; page++ {
+		batch, next, err := s.releasesPage(ctx, url)
+		if err != nil {
+			return nil, err
+		}
+		rels = append(rels, batch...)
+		// Follow only links back to the same API (never another host).
+		if !strings.HasPrefix(next, base+"/") {
+			next = ""
+		}
+		url = next
 	}
 	var out []Remote
 	for _, r := range rels {
@@ -136,7 +150,7 @@ func (s Source) ListRemote(ctx context.Context, includeCandidate bool) ([]Remote
 		commit := strings.TrimPrefix(r.TagName, runtimeTagPrefix)
 		rem := Remote{Commit: commit, Tag: r.TagName, PublishedAt: r.PublishedAt, PageURL: r.HTMLURL, Channel: ChannelStable}
 		if r.Prerelease {
-			rem.Channel = ChannelCandidate
+			rem.Channel = ChannelAlpha
 		}
 		for _, a := range r.Assets {
 			switch {
@@ -152,13 +166,59 @@ func (s Source) ListRemote(ctx context.Context, includeCandidate bool) ([]Remote
 		if rem.ArchiveURL == "" || rem.SumsURL == "" || rem.SourceURL == "" {
 			continue
 		}
-		if rem.Channel == ChannelCandidate && !includeCandidate {
+		if rem.Channel == ChannelAlpha && !includeAlpha {
 			continue
 		}
 		out = append(out, rem)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PublishedAt > out[j].PublishedAt })
 	return out, nil
+}
+
+// releasesPage fetches one page of the releases API and returns the URL of
+// the next page from the Link header ("" on the last page).
+func (s Source) releasesPage(ctx context.Context, url string) ([]ghRelease, string, error) {
+	req, err := newRequest(ctx, url)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := s.client().Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("list runtime releases: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return nil, "", fmt.Errorf("GitHub API rate limit reached; try again later (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("list runtime releases: HTTP %d", resp.StatusCode)
+	}
+	var rels []ghRelease
+	if err := json.NewDecoder(resp.Body).Decode(&rels); err != nil {
+		return nil, "", fmt.Errorf("read runtime releases: %w", err)
+	}
+	return rels, nextLink(resp.Header.Get("Link")), nil
+}
+
+// nextLink returns the rel="next" target of an RFC 8288 Link header.
+func nextLink(h string) string {
+	for _, part := range strings.Split(h, ",") {
+		seg := strings.Split(part, ";")
+		if len(seg) < 2 {
+			continue
+		}
+		isNext := false
+		for _, p := range seg[1:] {
+			if strings.TrimSpace(p) == `rel="next"` {
+				isNext = true
+			}
+		}
+		if isNext {
+			return strings.Trim(strings.TrimSpace(seg[0]), "<>")
+		}
+	}
+	return ""
 }
 
 // Pick finds a release by commit prefix, or the newest for "" / "latest".

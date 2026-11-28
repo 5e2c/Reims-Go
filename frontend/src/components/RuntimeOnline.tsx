@@ -8,10 +8,10 @@ import { backend } from '../wails'
 
 interface Props {
   locale: Locale
-  channel: 'stable' | 'candidate'
+  channel: 'stable' | 'alpha'
   installed: InstalledRuntime[]
   task: Task | null
-  onChannel: (candidate: boolean) => void
+  onChannel: (alpha: boolean) => void
   onInstall: (commit: string) => void
   onCancel: (taskId: string) => void
 }
@@ -23,7 +23,7 @@ const shortQemu = (v: string) => v.replace(/^QEMU emulator version\s*/i, 'QEMU '
 
 /**
  * The runtime rows: the active runtime and whether it is current (or, with
- * none installed, the newest release to install), then the candidate switch.
+ * none installed, the newest release to install), then the alpha switch.
  */
 export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, task, onChannel, onInstall, onCancel }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -95,15 +95,15 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
       </div>
       <div className="row">
         <div className="row-main">
-          <div className="row-title">{tr('runtimeCandidate')}</div>
-          <div className="row-sub">{tr('runtimeCandidateHint')}</div>
+          <div className="row-title">{tr('runtimeAlpha')}</div>
+          <div className="row-sub">{tr('runtimeAlphaHint')}</div>
         </div>
         <div className="row-right">
           <label className="switch">
             <input
               type="checkbox"
-              aria-label={tr('runtimeCandidate')}
-              checked={channel === 'candidate'}
+              aria-label={tr('runtimeAlpha')}
+              checked={channel === 'alpha'}
               onChange={(e) => onChannel(e.target.checked)}
             />
             <span className="slider" />

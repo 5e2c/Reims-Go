@@ -19,12 +19,16 @@
     every local patch with its SHA256, and the channel. A package built with
     patches is never described as pure upstream (AGENTS.md rule 5).
 
-    Before packing, each patch in -Patches is checked against the build tree:
-    the tree's diff must equal the patch, so the source package matches the
-    binaries. A mismatch stops the script.
+    The patches come from patches/series.txt (in that order). -Patches narrows
+    them to the ones really applied to the build tree (CI passes the list from
+    apply-patch-series.ps1, which skips patches already merged upstream).
+    Before packing, the build tree's diff must equal the declared patches, so
+    the source package matches the binaries, and any other change in the
+    build trees is refused. A mismatch stops the script.
 
 .EXAMPLE
-    pwsh -File scripts/pack-runtime.ps1 -Channel candidate
+    pwsh -File scripts/pack-runtime.ps1 -Channel alpha
+    pwsh -File scripts/pack-runtime.ps1 -Patches reims-vgpu-cargo-lock.patch,qemu-whpx-win10-compat.patch
 #>
 [CmdletBinding()]
 param(
@@ -34,11 +38,14 @@ param(
     [string]$Msys2      = 'D:\DevTools\msys64',
     [string]$OutDir     = 'D:\Data\reims-go\releases',
     [string]$TempRoot   = 'D:\Build\Temp',
-    [ValidateSet('candidate', 'stable')]
-    [string]$Channel    = 'candidate',
+    # Channel at build time. A runtime is promoted to stable by turning its
+    # GitHub prerelease into a release, never by repacking (spec section 6).
+    [ValidateSet('alpha', 'stable')]
+    [string]$Channel    = 'alpha',
     [int]$ZstdLevel     = 15,
-    [switch]$IncludeNestedVirtPatch,
-    [switch]$IncludeWin32FiberPatch
+    # Names from patches/series.txt actually applied. Not given: all of them.
+    # Given but empty: none (every patch already upstream).
+    [string[]]$Patches  = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,16 +110,34 @@ $qemuVersionLine = (& $qemuExe --version | Select-Object -First 1).Trim()
 $utilVersionLine = (& $utilExe --version | Select-Object -First 1).Trim()
 
 # ── 2. Patches must equal the build tree's diffs ─────────────
-$patchSpecs = @(
-    @{ Name = 'reims-vgpu-cargo-lock.patch';        Target = 'reims-vgpu';  Repo = $ReimsRepo; Paths = @('Cargo.lock') },
-    @{ Name = 'qemu-whpx-win10-compat.patch';       Target = 'vendor/qemu'; Repo = $qemuRepo;  Paths = @() },
-    @{ Name = 'qemu-whpx-win10-startup-ipis.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo;  Paths = @() }
-)
-if ($IncludeNestedVirtPatch) {
-    $patchSpecs += @{ Name = 'qemu-whpx-nested-virt-nonfatal.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo; Paths = @() }
+$series = @(foreach ($line in Get-Content -LiteralPath (Join-Path $patchesDir 'series.txt')) {
+    $t = $line.Trim()
+    if (-not $t -or $t.StartsWith('#')) { continue }
+    $parts = $t -split '\s+'
+    if ($parts.Count -ne 2 -or $parts[0] -notin @('reims-vgpu', 'vendor/qemu')) { throw "Bad line in patches/series.txt: '$line'" }
+    [pscustomobject]@{ Target = $parts[0]; Name = $parts[1] }
+})
+# PowerShell -File passes "a,b" as one string: accept both forms.
+$Patches = @($Patches | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($n in $Patches) {
+    if ($n -notin $series.Name) { throw "-Patches names $n, which is not in patches/series.txt" }
 }
-if ($IncludeWin32FiberPatch) {
-    $patchSpecs += @{ Name = 'qemu-win32-coroutine-fiber-commit.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo; Paths = @() }
+$patchSpecs = @()
+$usePatchList = $PSBoundParameters.ContainsKey('Patches')
+foreach ($e in $series) {
+    if ($usePatchList -and $e.Name -notin $Patches) { continue }
+    $file = Join-Path $patchesDir $e.Name
+    if (-not (Test-Path -LiteralPath $file)) { throw "Patch missing: $file" }
+    # Files the patch touches ("--- a/x" / "+++ b/x"), to scope the diff checks.
+    $paths = @(Get-Content -LiteralPath $file | ForEach-Object {
+        if ($_ -match '^(?:---|\+\+\+) [ab]/(.+?)\s*$') { $Matches[1] }
+    } | Select-Object -Unique)
+    $patchSpecs += @{
+        Name   = $e.Name
+        Target = $e.Target
+        Repo   = $(if ($e.Target -eq 'vendor/qemu') { $qemuRepo } else { $ReimsRepo })
+        Paths  = $paths
+    }
 }
 $patches = @()
 # Group patches by repo so multi-patch stacks (e.g. 2-3 QEMU WHPX patches) are
@@ -168,8 +193,15 @@ foreach ($targetName in $byTarget.Keys) {
     }
 }
 # Anything else changed in the build trees is undeclared: refuse.
-$otherCtl = @(git -C $ReimsRepo status --porcelain --ignore-submodules=all | Where-Object { $_ -notmatch 'Cargo\.lock$' })
-$otherQemu = @(git -C $qemuRepo status --porcelain --untracked-files=no | Where-Object { $_ -notmatch 'target/i386/whpx/whpx-all\.c$' })
+function Get-Undeclared([string]$repo, [string]$target, [string[]]$statusArgs) {
+    $declared = @($patchSpecs | Where-Object { $_.Target -eq $target } | ForEach-Object { $_.Paths })
+    @(& git -C $repo status --porcelain @statusArgs | Where-Object {
+        $path = $_.Substring(3).Trim('"')
+        $path -notin $declared
+    })
+}
+$otherCtl  = Get-Undeclared $ReimsRepo 'reims-vgpu'  @('--ignore-submodules=all')
+$otherQemu = Get-Undeclared $qemuRepo  'vendor/qemu' @('--untracked-files=no')
 if ($otherCtl.Count -or $otherQemu.Count) {
     throw "Undeclared changes in the build trees:`n$($otherCtl + $otherQemu -join "`n")"
 }
@@ -193,6 +225,8 @@ Copy-Item -Path "$resolvedQemu\*" -Destination "$bundleDir\qemu" -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot 'NOTICE.md') -Destination "$bundleDir\NOTICE.md"
 foreach ($ps in $patchSpecs) { Copy-Item -LiteralPath (Join-Path $patchesDir $ps.Name) -Destination "$bundleDir\patches\" }
 Copy-Item -LiteralPath (Join-Path $patchesDir 'README.md') -Destination "$bundleDir\patches\README.md"
+# The order the patches above were applied in (only those really applied).
+Write-Utf8 "$bundleDir\patches\series.txt" ((($patchSpecs | ForEach-Object { '{0,-11} {1}' -f $_.Target, $_.Name }) -join "`n") + "`n")
 $licenses = @{
     'reims-vgpu-LICENSE.txt' = (Join-Path $ReimsRepo 'LICENSE')
     'qemu-COPYING.txt'       = (Join-Path $qemuRepo 'COPYING')
@@ -283,7 +317,8 @@ Corresponding source for the binaries in ``$bundleName.tar.zst``.
 The trees are pristine upstream. The binaries were built after applying the
 patches in ``patches/``:
 
-    cd reims-vgpu-$commit && git apply ../patches/reims-vgpu-cargo-lock.patch
+    cd reims-vgpu-$commit
+$((($patchSpecs | Where-Object { $_.Target -eq 'reims-vgpu' } | ForEach-Object { "    git apply ../patches/$($_.Name)" }) -join "`n"))
     cd vendor/qemu
 $((($patchSpecs | Where-Object { $_.Target -eq 'vendor/qemu' } | ForEach-Object { "    git apply ../../../patches/$($_.Name)" }) -join "`n"))
 

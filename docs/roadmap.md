@@ -34,7 +34,7 @@ flowchart LR
 
 - [x] **M1.1**：`internal/config` + `internal/i18n` — 实现配置持久化（`locale: zh-CN | en-US`、`data_root`）与双语消息字典；`internal/host` 实现 Windows 原生体检（`*_windows.go`：含 WHPX、**物理内存与可用提交内存 `FreeVirtualMemory` 安全档位推荐**、Vulkan ICD、三层 P/E/LP-E 核拓扑、磁盘总线类型探测）与非 Windows 桩（`*_other.go`）。
 - [x] **M1.2**：`internal/runtime` — 实现便携运行时导入（本地 `.tar.zst` 与 HTTP 下载）、SHA256 校验、原子解压、版本切换与子进程环境变量构造（`XDG_*` + `REIMS_CTL_QEMU`）。
-  - 2026-11-28：补上在线安装，运行时从本仓库的 GitHub Release 下载（`runtime-<commit>` tag，候选版和稳定版两个通道），支持续传，并对照 `SHA256SUMS.txt` 校验。CLI 用 `reims-go runtime available` 和 `reims-go runtime fetch [commit]`；界面在宿主页和首次启动页。细节见 `portable-runtime-spec.md` 第 4 节。
+  - 2026-11-28：补上在线安装，运行时从本仓库的 GitHub Release 下载（`runtime-<commit>` tag，alpha 和稳定版两个通道；alpha 在 2026-11-28 前叫候选版），支持续传，并对照 `SHA256SUMS.txt` 校验。CLI 用 `reims-go runtime available` 和 `reims-go runtime fetch [commit]`；界面在宿主页和首次启动页。细节见 `portable-runtime-spec.md` 第 4 节。
 - [x] **M1.3**：`internal/installer` — 封装 `reims-util offline-installer list --json`、`reims-util offline-installer <ver> -o <DataRoot>\data\reims-ctl\installers --json` 与 `reims-ctl downloads`：实现结构化 JSON 进度流解析、取消/断点续传与缓存清理。
   - 2026-11-28 完成。
     - CLI：`reims-go installer list | download <版本> | cached | delete <文件名>`。
@@ -100,16 +100,16 @@ flowchart LR
 
 ## M4（v0.4）：上游性能/窗口跟进与 CI 自动发布
 
-**目标**：自动化跟进上游 Windows 性能与窗口体验改进，建立 `candidate` → `stable` 冒烟发布闭环。
+**目标**：自动化跟进上游 Windows 性能与窗口体验改进，建立 `alpha` → `stable` 冒烟发布闭环。
 
-- [ ] **M4.1**：**上游窗口与性能 PR 跟进（运行时升级，持续跟踪）** — 已建立跟踪清单 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md)，跟踪上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 关键 Windows PR（`#153`、`#152`、`#107`、`#123`、`#172` 与 Win→Command）合入后触发 `build-runtime.yml` 升级 `candidate` 运行时。
-- [x] **M4.2**：编写 GitHub Actions workflow（[ci.yml](../.github/workflows/ci.yml) + [build-runtime.yml](../.github/workflows/build-runtime.yml)）：CI 自动先构建前端再跑 `go test` / `go vet` 并编译 CLI 与 GUI；手动运行时构建 workflow 在 `windows-latest` 上通过 MSYS2 CLANG64 拉取 `vendor/qemu`、硬校验并应用 `patches/`、调用上游 `scripts/install-ctl.sh --yes` 并执行 `scripts/pack-runtime.ps1` 产出 `candidate` 预发布包与对应源码包。**（GitHub Actions 运行时编译待首次手动触发实跑验证）**
-- [x] **M4.3**：**`candidate` → `stable` 冒烟脚本** — 已编写 [scripts/smoke-runtime.ps1](../scripts/smoke-runtime.ps1)，支持校验 SHA-256、在干净隔离目录（无 MSYS2 PATH）解压并跑 `reims-ctl doctor` / `list --json` 与合规文件核查，产出供人工评审的 Markdown 冒烟报告。
+- [ ] **M4.1**：**上游窗口与性能 PR 跟进（运行时升级，持续跟踪）** — 已建立跟踪清单 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md)，跟踪上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 关键 Windows PR（`#153`、`#152`、`#107`、`#123`、`#172` 与 Win→Command）合入后由 `build-runtime.yml` 的每日构建自动产出 `alpha` 运行时。
+- [x] **M4.2**：编写 GitHub Actions workflow（[ci.yml](../.github/workflows/ci.yml) + [build-runtime.yml](../.github/workflows/build-runtime.yml)）：CI 自动先构建前端再跑 `go test` / `go vet` 并编译 CLI 与 GUI；运行时构建 workflow 每天从上游最新 commit 自动构建（2026-11-28 起；已发布过的 commit 跳过），在 `windows-latest` 上通过 MSYS2 CLANG64 拉取 `vendor/qemu`、按 `patches/series.txt` 应用补丁（已被上游合并的跳过并开 issue 提醒，冲突就停止）、调用上游 `scripts/install-ctl.sh --yes`、执行 `scripts/pack-runtime.ps1`，经 `scripts/check-runtime-alpha.ps1` 准入检查后发布 `alpha` 预发布包与对应源码包，并只保留最近 7 个 alpha。**（GitHub Actions 运行时编译待首次手动触发实跑验证）**
+- [x] **M4.3**：**`alpha` → `stable` 冒烟脚本** — 已编写 [scripts/smoke-runtime.ps1](../scripts/smoke-runtime.ps1)，支持校验 SHA-256、在干净隔离目录（无 MSYS2 PATH）解压并跑 `reims-ctl doctor` / `list --json` 与合规文件核查，产出供人工评审的 Markdown 冒烟报告。
 - [x] **M4.4**：**客户端自动发布与在线更新检查** — 已新增 [.github/workflows/release.yml](../.github/workflows/release.yml)（打 `v*` tag 自动跑测、构建 `reims-go-<tag>-windows-amd64.exe` / `reims-go-cli-<tag>-windows-amd64.exe` + `SHA256SUMS.txt` 并发布 GitHub Release）；客户端与 CLI 接入 `internal/version` 版本号与稳定版在线更新检查（`HostView` 一键检查/跳转下载，运行时支持多版本回滚切换）；合规文件（`NOTICE.md`、`LICENSE`、运行时源码包与 `MSYS2-PACKAGES.txt`）已随构建脚本落盘。
 - [ ] **M4.5**：**补丁上游化（人工提交 PR）** — 已在 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md) 整理好 3 个 QEMU WHPX 补丁的根因、复现步骤与实测证据，待人工向上游提 PR 并合入后从 `patches/` 队列清零。
 
 **DoD**：
-- 触发一次 tag/手动 workflow 即可产出完整的 `candidate`（App + Runtime + SHA256 + 源码包）；冒烟通过并经人确认后升为 `stable`；在干净目录下载 `stable` 后，按 M2 的时间目标跑通。
+- 触发一次 tag/手动 workflow 即可产出完整的 `alpha`（App + Runtime + SHA256 + 源码包）；冒烟通过并经人确认后升为 `stable`；在干净目录下载 `stable` 后，按 M2 的时间目标跑通。
 
 ---
 
@@ -121,7 +121,7 @@ flowchart LR
 
 - [ ] **M5.1（P0 / 上游运行时联动）**：**沉浸全屏、无黑边缩放与 GPU 性能升级**
   - 本仓已完成：VM 详情页与设置页/新建向导补齐「无边框全屏启动」一键开关（走 `reims-ctl set --borderless`，支持运行中变更进入待生效列表）与 `Ctrl+Alt+Enter` / `Ctrl+Alt+G` 热切快捷键提示条；
-  - 待上游跟进：待 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md) 中上游 `reims-vgpu` PR 合入后触发 `build-runtime.yml` 发布新 `candidate` → `stable` 运行时：`#123`（`Ctrl+Alt+Enter` 运行中热切全屏）、`#172`（Windows 拖动窗口动态贴合、消除黑边）、`#152`（原生 Windows Vulkan 后端）、`#153`（NVIDIA MAILBOX/FIFO 首帧优化）、`#107`（采样纹理回读就地消费）。
+  - 待上游跟进：待 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md) 中上游 `reims-vgpu` PR 合入后由 `build-runtime.yml` 产出新 `alpha`，冒烟后升为 `stable`：`#123`（`Ctrl+Alt+Enter` 运行中热切全屏）、`#172`（Windows 拖动窗口动态贴合、消除黑边）、`#152`（原生 Windows Vulkan 后端）、`#153`（NVIDIA MAILBOX/FIFO 首帧优化）、`#107`（采样纹理回读就地消费）。
 - [ ] **M5.2（P0 / 本仓 + 上游）**：**HiDPI 智能推荐与 Mac 键位习惯适配**
   - 本仓已完成：`internal/host` 新增原生 Windows 物理显示器与 DPI 缩放探测（`EnumDisplayMonitors` + `EnumDisplaySettingsW` + `GetDpiForMonitor`），按主屏分辨率与 DPI 缩放自动推荐 1× / 2× HiDPI 预设（2K/2.5K/4K/16:10），并在宿主页、新建向导第 4 步与设置页展示智能推荐与多屏引导；设置页键盘分类补齐 Mac 键位提示；
   - 待验证：自由指针模式下 `Win` 键映射 macOS `Command`（优先随上游 PR 落地，避免维护私有分叉）。

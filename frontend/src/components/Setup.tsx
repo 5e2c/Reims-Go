@@ -16,7 +16,7 @@ interface Props {
   onFolderDone: () => void
   onFinish: () => void
   onError: (title: string, e: unknown) => void
-  onChannel: (candidate: boolean) => void
+  onChannel: (alpha: boolean) => void
   onInstallRuntime: (commit: string) => void
   onCancelTask: (id: string) => void
   onImportRuntime: () => void
@@ -214,7 +214,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
       <div className="list">
         <RuntimeOnline
           locale={locale}
-          channel={state.config.runtime_channel === 'candidate' ? 'candidate' : 'stable'}
+          channel={state.config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
           installed={state.runtimes ?? []}
           task={runtimeTask}
           onChannel={onChannel}

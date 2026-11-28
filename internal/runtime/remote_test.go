@@ -79,8 +79,8 @@ func TestListRemoteFiltersChannelsAndIncompleteReleases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 2 || all[0].Commit != "abc1234" || all[0].Channel != ChannelCandidate || all[0].SourceName == "" {
-		t.Fatalf("with candidate = %+v", all)
+	if len(all) != 2 || all[0].Commit != "abc1234" || all[0].Channel != ChannelAlpha || all[0].SourceName == "" {
+		t.Fatalf("with alpha = %+v", all)
 	}
 	if r, err := Pick(all, "abc"); err != nil || r.Commit != "abc1234" {
 		t.Fatalf("pick prefix: %v %v", r, err)
@@ -150,5 +150,55 @@ func TestDownloadRejectsAWrongChecksum(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {
 		t.Fatalf("bad download kept: %v", entries)
+	}
+}
+
+func TestListRemoteFollowsPagination(t *testing.T) {
+	mux := http.NewServeMux()
+	var srv *httptest.Server
+	release := func(commit string, pre bool) string {
+		return fmt.Sprintf(`{"tag_name":"runtime-%[1]s","prerelease":%[2]t,"published_at":"2026-11-%[3]sT00:00:00Z","assets":[
+   {"name":"reims-runtime-win-x64-%[1]s.tar.zst","size":1,"browser_download_url":"x"},
+   {"name":"reims-runtime-src-%[1]s.tar.zst","size":1,"browser_download_url":"x"},
+   {"name":"SHA256SUMS.txt","size":1,"browser_download_url":"x"}]}`, commit, pre, commit[:2])
+	}
+	mux.HandleFunc("/repos/o/r/releases", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "":
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/releases?per_page=100&page=2>; rel="next", <%s/repos/o/r/releases?per_page=100&page=2>; rel="last"`, srv.URL, srv.URL))
+			fmt.Fprint(w, "["+release("20alpha", true)+"]")
+		case "2":
+			// The stable runtime sits on the second page, behind newer alphas.
+			fmt.Fprint(w, "["+release("10stabl", false)+"]")
+		default:
+			t.Errorf("unexpected page %q", r.URL.RawQuery)
+		}
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+	src := Source{APIBase: srv.URL, Repo: "o/r", Client: srv.Client()}
+	list, err := src.ListRemote(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Commit != "10stabl" {
+		t.Fatalf("stable across pages = %+v", list)
+	}
+}
+
+func TestNextLinkStaysOnAPIHost(t *testing.T) {
+	if got := nextLink(`<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=9>; rel="last"`); got != "https://api.github.com/x?page=2" {
+		t.Fatalf("nextLink = %q", got)
+	}
+	if got := nextLink(`<https://api.github.com/x?page=9>; rel="last"`); got != "" {
+		t.Fatalf("no next: %q", got)
+	}
+}
+
+func TestNormalizeChannel(t *testing.T) {
+	for in, want := range map[string]string{"": ChannelStable, "stable": ChannelStable, "alpha": ChannelAlpha, "candidate": ChannelAlpha, " Alpha ": ChannelAlpha, "beta": ChannelStable} {
+		if got := NormalizeChannel(in); got != want {
+			t.Errorf("NormalizeChannel(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
