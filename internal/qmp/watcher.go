@@ -3,12 +3,17 @@ package qmp
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
+	"path/filepath"
 	"strings"
 	"time"
 )
+
+const rebootSocketName = "reims-go-reboot.sock"
 
 type qmpEvent struct {
 	Event string `json:"event"`
@@ -18,25 +23,30 @@ type qmpEvent struct {
 	} `json:"data"`
 }
 
-// AllocateFreePort picks an available localhost TCP port for an independent QMP channel.
-func AllocateFreePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("allocate localhost QMP port: %w", err)
+// RebootSocketPath picks an AF_UNIX socket path for the Win10 cold-reboot QMP
+// channel. Using AF_UNIX instead of tcp:127.0.0.1 prevents guest code from
+// reaching unauthenticated QMP through SLIRP's 10.0.2.2 host-loopback forward.
+// Falls back to tmpDir when vmDir would exceed Windows' 108-byte sun_path limit.
+func RebootSocketPath(vmDir, tmpDir, vmName string) string {
+	if vmDir != "" {
+		cand := filepath.Join(vmDir, rebootSocketName)
+		if len(cand) <= 100 {
+			return cand
+		}
 	}
-	defer ln.Close()
-	addr, ok := ln.Addr().(*net.TCPAddr)
-	if !ok || addr.Port == 0 {
-		return 0, fmt.Errorf("unexpected listener address %v", ln.Addr())
+	sum := sha256.Sum256([]byte(vmName))
+	short := hex.EncodeToString(sum[:6])
+	if tmpDir != "" {
+		return filepath.Join(tmpDir, "qmp-"+short+".sock")
 	}
-	return addr.Port, nil
+	return filepath.Join(vmDir, "q-"+short+".sock")
 }
 
-// MergeWin10RebootArgs idempotently merges `-no-reboot` and an independent
-// `-qmp tcp:127.0.0.1:<port>,server=on,wait=off` into existing extra_args while
-// preserving any user-specified QEMU arguments.
-func MergeWin10RebootArgs(existing string, qmpPort int) string {
-	tokens := strings.Fields(existing)
+// MergeWin10RebootUnixArgs idempotently merges `-no-reboot` and a local AF_UNIX
+// `-qmp unix:<path>,server=on,wait=off` into existing extra_args while stripping
+// any legacy managed TCP or Unix QMP arguments.
+func MergeWin10RebootUnixArgs(existing, sockPath string) string {
+	tokens := splitShellTokens(existing)
 	cleaned := make([]string, 0, len(tokens)+3)
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
@@ -49,18 +59,67 @@ func MergeWin10RebootArgs(existing string, qmpPort int) string {
 		}
 		cleaned = append(cleaned, tok)
 	}
-	cleaned = append(cleaned, "-no-reboot", "-qmp", fmt.Sprintf("tcp:127.0.0.1:%d,server=on,wait=off", qmpPort))
+	escaped := strings.ReplaceAll(sockPath, ",", ",,")
+	escaped = strings.ReplaceAll(escaped, `\`, `/`)
+	qmpVal := fmt.Sprintf("unix:%s,server=on,wait=off", escaped)
+	if strings.ContainsAny(qmpVal, " \t") {
+		qmpVal = `"` + strings.ReplaceAll(qmpVal, `"`, `\"`) + `"`
+	}
+	cleaned = append(cleaned, "-no-reboot", "-qmp", qmpVal)
 	return strings.Join(cleaned, " ")
 }
 
 func isManagedQMPTarget(arg string) bool {
 	arg = strings.Trim(arg, "'\"")
-	return strings.HasPrefix(arg, "tcp:127.0.0.1:") && strings.HasSuffix(arg, ",server=on,wait=off")
+	if !strings.HasSuffix(arg, ",server=on,wait=off") {
+		return false
+	}
+	if strings.HasPrefix(arg, "tcp:127.0.0.1:") {
+		return true
+	}
+	if strings.HasPrefix(arg, "unix:") {
+		return strings.Contains(arg, rebootSocketName) || strings.Contains(arg, "/qmp-") || strings.Contains(arg, `\qmp-`)
+	}
+	return false
 }
 
-// WatchForGuestReset connects to QEMU's secondary QMP TCP endpoint, negotiates
-// capabilities, and waits for a SHUTDOWN event. It returns true iff the VM exited
-// because the guest requested a reset (`reason == "guest-reset"` under `-no-reboot`).
+func splitShellTokens(s string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			cur.WriteByte(c)
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote = c
+			cur.WriteByte(c)
+			continue
+		}
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// WatchForGuestReset connects to QEMU's secondary QMP endpoint (AF_UNIX path or
+// "unix:<path>"), negotiates capabilities, and waits for a SHUTDOWN event. It
+// returns true iff the VM exited because the guest requested a reset
+// (`reason == "guest-reset"` under `-no-reboot`).
 func WatchForGuestReset(ctx context.Context, addr string) (bool, error) {
 	reason, err := WatchShutdownReason(ctx, addr)
 	if err != nil {
@@ -118,7 +177,18 @@ func WatchShutdownReason(ctx context.Context, addr string) (string, error) {
 	return "", reader.Err()
 }
 
+func resolveQMPEndpoint(addr string) (network, target string) {
+	if strings.HasPrefix(addr, "unix:") {
+		return "unix", strings.TrimPrefix(addr, "unix:")
+	}
+	if strings.HasSuffix(strings.ToLower(addr), ".sock") || filepath.IsAbs(addr) {
+		return "unix", addr
+	}
+	return "tcp", addr
+}
+
 func dialWithRetry(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error) {
+	network, target := resolveQMPEndpoint(addr)
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
@@ -126,13 +196,13 @@ func dialWithRetry(ctx context.Context, addr string, timeout time.Duration) (net
 			return nil, ctx.Err()
 		}
 		d := net.Dialer{Timeout: 500 * time.Millisecond}
-		conn, err := d.DialContext(ctx, "tcp", addr)
+		conn, err := d.DialContext(ctx, network, target)
 		if err == nil {
 			return conn, nil
 		}
 		lastErr = err
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("connect QMP %s: %w", addr, lastErr)
+			return nil, fmt.Errorf("connect QMP %s (%s): %w", target, network, lastErr)
 		}
 		select {
 		case <-ctx.Done():

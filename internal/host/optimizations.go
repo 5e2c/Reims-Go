@@ -2,6 +2,7 @@ package host
 
 import (
 	"fmt"
+	"math/bits"
 	"strings"
 )
 
@@ -32,6 +33,60 @@ func CanSafelyPinPCores(rep Report, vmCPUs int) (bool, int) {
 	return pThreads >= vmCPUs+1, pThreads
 }
 
+// AffinityPlan describes the safest CPU affinity mask to apply to a running
+// QEMU process on a hybrid host without oversubscribing logical CPUs.
+type AffinityPlan struct {
+	Mode        string // "pcores" | "non_lpe" | "all"
+	Mask        uint64
+	MaskHex     string
+	CoreCount   int
+	ThreadCount int
+	PThreads    int
+}
+
+// SelectSafeAffinity chooses P-core-only pinning when P-core logical CPUs have
+// headroom (>= vmCPUs+1). On 3-tier hybrid CPUs (such as Intel Core Ultra 200
+// Arrow Lake: 6P/6T + 8E + 2LP-E) where vmCPUs exceeds P-core threads, it falls
+// back to pinning P+E cores (excluding only the slow SoC LP-E cores) instead of
+// oversubscribing 6 cores or exposing guest vCPUs to LP-E cores.
+func SelectSafeAffinity(rep Report, vmCPUs int) AffinityPlan {
+	ok, pThreads := CanSafelyPinPCores(rep, vmCPUs)
+	if ok {
+		return AffinityPlan{
+			Mode:        "pcores",
+			Mask:        rep.PCoreMask,
+			MaskHex:     rep.PCoreMaskHex,
+			CoreCount:   rep.PCoreCount,
+			ThreadCount: pThreads,
+			PThreads:    pThreads,
+		}
+	}
+	if rep.LPECoreCount > 0 && rep.NonLPEMask > 0 && vmCPUs > 0 {
+		nonLPEThreads := len(rep.NonLPELogicalCPUs)
+		if nonLPEThreads == 0 {
+			nonLPEThreads = bits.OnesCount64(rep.NonLPEMask)
+		}
+		if nonLPEThreads >= vmCPUs+1 {
+			hex := rep.NonLPEMaskHex
+			if hex == "" {
+				hex = fmt.Sprintf("0x%X", rep.NonLPEMask)
+			}
+			return AffinityPlan{
+				Mode:        "non_lpe",
+				Mask:        rep.NonLPEMask,
+				MaskHex:     hex,
+				CoreCount:   rep.PCoreCount + rep.ECoreCount,
+				ThreadCount: nonLPEThreads,
+				PThreads:    pThreads,
+			}
+		}
+	}
+	return AffinityPlan{
+		Mode:     "all",
+		PThreads: pThreads,
+	}
+}
+
 // EvaluateOptimizations combines host capability probes with the active
 // runtime's patch list so the UI can show accurate, self-explanatory guidance
 // for every optimization toggle without guessing.
@@ -52,6 +107,9 @@ func EvaluateOptimizations(rep Report, runtimePatches []string) []Optimization {
 		detail := fmt.Sprintf("%dP+%dE", rep.PCoreCount, rep.ECoreCount)
 		if len(rep.PCoreLogicalCPUs) > 0 {
 			detail = fmt.Sprintf("%dP(%dT)+%dE", rep.PCoreCount, len(rep.PCoreLogicalCPUs), rep.ECoreCount)
+		}
+		if rep.LPECoreCount > 0 {
+			detail += fmt.Sprintf("+%dLPE", rep.LPECoreCount)
 		}
 		out = append(out, Optimization{
 			ID:          "pcore_pin",

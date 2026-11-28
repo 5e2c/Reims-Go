@@ -90,7 +90,7 @@ flowchart LR
 **目标**：补齐现有社区 GUI 的空白，对接 `macos-vm-lab` 的工程化需求。
 
 - [ ] **M3.1**：**P-Core 自动绑核与 Win10 `kernel-irqchip=on` 验证** — 启动 VM 后自动定位对应 `qemu-system-x86_64.exe` PID 并应用 P-Core 亲和性掩码，界面显示当前绑核状态；实测 Win10 下强制开启 `kernel-irqchip=on` 的稳定性与 I/O CPU 收益（稳定则优先向上游提 PR）。
-- [ ] **M3.2**：**独立 QMP 与优雅关机** — 通过 `--extra-args` 接入独立 TCP QMP 通道（不抢占 `reims-ctl` 自带的 `qmp.sock`），实现运行态监控、优雅关机与截屏（实测验证不与上游内置参数冲突）。
+- [ ] **M3.2**：**独立 AF_UNIX QMP 与优雅关机** — 通过 `--extra-args` 接入独立 Windows `AF_UNIX` 套接字（严禁使用 `tcp:127.0.0.1:<port>`，避免 SLIRP 下客机经 `10.0.2.2:<port>` 访问无鉴权 QMP 逃逸；也不抢占 `reims-ctl` 自带的 `qmp.sock`），实现运行态监控、优雅关机与截屏。
 - [ ] **M3.3**：**Golden Image 与 CoW 秒级派生** — 支持将已装好系统的 VM 标记为模板，用 `qemu-img` 秒级派生临时测试实例，销毁后模板哈希不变。
 - [ ] **M3.4**：**一键打包排障日志** — 收集体检报告、QEMU/串口日志（自动脱敏序列号/MAC/OSK），一键导出 `.zip`。
 

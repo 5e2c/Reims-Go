@@ -68,15 +68,21 @@ func Inspect(dataRoot string) Report {
 	}
 	rep.RecommendedGPU = PickRecommendedGPU(rep.GPUs)
 
-	if cores, pCount, eCount, pMask, pLPs, eLPs, ok := probeHybridTopology(); ok {
-		rep.PhysicalCores = cores
-		rep.PCoreCount = pCount
-		rep.ECoreCount = eCount
-		rep.HasHybridCores = eCount > 0
-		rep.PCoreMask = pMask
-		rep.PCoreMaskHex = fmt.Sprintf("0x%X", pMask)
-		rep.PCoreLogicalCPUs = pLPs
-		rep.ECoreLogicalCPUs = eLPs
+	if topo, ok := probeHybridTopology(); ok {
+		rep.PhysicalCores = topo.phys
+		rep.PCoreCount = topo.pCount
+		rep.ECoreCount = topo.eCount
+		rep.LPECoreCount = topo.lpeCount
+		rep.HasHybridCores = topo.eCount > 0 || topo.lpeCount > 0
+		rep.PCoreMask = topo.pMask
+		rep.PCoreMaskHex = fmt.Sprintf("0x%X", topo.pMask)
+		rep.PCoreLogicalCPUs = topo.pLPs
+		rep.ECoreLogicalCPUs = topo.eLPs
+		if topo.lpeCount > 0 && topo.nonLPEMask > 0 {
+			rep.NonLPEMask = topo.nonLPEMask
+			rep.NonLPEMaskHex = fmt.Sprintf("0x%X", topo.nonLPEMask)
+			rep.NonLPELogicalCPUs = topo.nonLPELPs
+		}
 	}
 	if totalGB, availGB, ok := probeMemoryGB(); ok {
 		rep.TotalRAMGB = totalGB
@@ -166,7 +172,19 @@ func probeNeedsColdRebootWorkaround() bool {
 	return mod.NewProc("WHvResetPartition").Find() != nil
 }
 
-func probeHybridTopology() (phys, pCount, eCount int, pMask uint64, pLPs, eLPs []int, ok bool) {
+type hybridTopology struct {
+	phys       int
+	pCount     int
+	eCount     int
+	lpeCount   int
+	pMask      uint64
+	nonLPEMask uint64
+	pLPs       []int
+	eLPs       []int
+	nonLPELPs  []int
+}
+
+func probeHybridTopology() (topo hybridTopology, ok bool) {
 	var bufLen uint32
 	procGetLogicalProcessorInformationEx.Call(0, 0, uintptr(unsafe.Pointer(&bufLen)))
 	if bufLen == 0 {
@@ -186,7 +204,9 @@ func probeHybridTopology() (phys, pCount, eCount int, pMask uint64, pLPs, eLPs [
 		mask uint64
 	}
 	var cores []coreRec
+	effSet := make(map[byte]bool)
 	var maxEff byte
+	var minEff byte = 0xFF
 	for off := uint32(0); off+48 <= bufLen; {
 		size := binary.LittleEndian.Uint32(buf[off+4 : off+8])
 		if size < 48 || off+size > bufLen {
@@ -197,29 +217,46 @@ func probeHybridTopology() (phys, pCount, eCount int, pMask uint64, pLPs, eLPs [
 		if eff > maxEff {
 			maxEff = eff
 		}
+		if eff < minEff {
+			minEff = eff
+		}
+		effSet[eff] = true
 		cores = append(cores, coreRec{eff: eff, mask: mask})
 		off += size
 	}
 	if len(cores) == 0 {
 		return
 	}
-	phys = len(cores)
+	hasThreeTiers := len(effSet) >= 3
+	topo.phys = len(cores)
 	var eMask uint64
 	for _, c := range cores {
-		if c.eff == maxEff {
-			pCount++
-			pMask |= c.mask
-		} else {
-			eCount++
+		switch {
+		case c.eff == maxEff:
+			topo.pCount++
+			topo.pMask |= c.mask
+			topo.nonLPEMask |= c.mask
+		case hasThreeTiers && c.eff == minEff:
+			topo.lpeCount++
+		default:
+			topo.eCount++
 			eMask |= c.mask
+			topo.nonLPEMask |= c.mask
 		}
 	}
+	if !hasThreeTiers {
+		topo.nonLPEMask = 0
+	}
 	for i := 0; i < 64; i++ {
-		if (pMask>>uint(i))&1 != 0 {
-			pLPs = append(pLPs, i)
+		bit := uint64(1) << uint(i)
+		if topo.pMask&bit != 0 {
+			topo.pLPs = append(topo.pLPs, i)
 		}
-		if (eMask>>uint(i))&1 != 0 {
-			eLPs = append(eLPs, i)
+		if eMask&bit != 0 {
+			topo.eLPs = append(topo.eLPs, i)
+		}
+		if topo.nonLPEMask&bit != 0 {
+			topo.nonLPELPs = append(topo.nonLPELPs, i)
 		}
 	}
 	ok = true

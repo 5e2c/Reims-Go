@@ -40,13 +40,17 @@ type Report struct {
 	LogicalCPUs      int     `json:"logical_cpus"`
 	PhysicalCores    int     `json:"physical_cores"`
 	HasHybridCores   bool    `json:"has_hybrid_cores"`
-	PCoreCount       int     `json:"p_core_count"`
-	ECoreCount       int     `json:"e_core_count"`
-	PCoreMask        uint64  `json:"p_core_mask"`
-	PCoreMaskHex     string  `json:"p_core_mask_hex"`
-	PCoreLogicalCPUs []int   `json:"p_core_logical_cpus,omitempty"`
-	ECoreLogicalCPUs []int   `json:"e_core_logical_cpus,omitempty"`
-	TotalRAMGB       float64 `json:"total_ram_gb"`
+	PCoreCount        int     `json:"p_core_count"`
+	ECoreCount        int     `json:"e_core_count"`
+	LPECoreCount      int     `json:"lpe_core_count,omitempty"`
+	PCoreMask         uint64  `json:"p_core_mask"`
+	PCoreMaskHex      string  `json:"p_core_mask_hex"`
+	PCoreLogicalCPUs  []int   `json:"p_core_logical_cpus,omitempty"`
+	ECoreLogicalCPUs  []int   `json:"e_core_logical_cpus,omitempty"`
+	NonLPEMask        uint64  `json:"non_lpe_mask,omitempty"`
+	NonLPEMaskHex     string  `json:"non_lpe_mask_hex,omitempty"`
+	NonLPELogicalCPUs []int   `json:"non_lpe_logical_cpus,omitempty"`
+	TotalRAMGB        float64 `json:"total_ram_gb"`
 	AvailRAMGB       float64 `json:"avail_ram_gb"`
 	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
 	// a VM needs its memory free in the commit charge, not just in physical RAM.
