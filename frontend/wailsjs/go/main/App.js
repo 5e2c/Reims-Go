@@ -18,6 +18,10 @@ export function CancelTask(arg1) {
   return window['go']['main']['App']['CancelTask'](arg1);
 }
 
+export function CheckAppUpdate(arg1) {
+  return window['go']['main']['App']['CheckAppUpdate'](arg1);
+}
+
 export function CheckDataRoot(arg1) {
   return window['go']['main']['App']['CheckDataRoot'](arg1);
 }
@@ -112,6 +116,10 @@ export function ListRemoteRuntimes() {
 
 export function OpenSharedFolder(arg1) {
   return window['go']['main']['App']['OpenSharedFolder'](arg1);
+}
+
+export function OpenURL(arg1) {
+  return window['go']['main']['App']['OpenURL'](arg1);
 }
 
 export function OpenVMFolder(arg1) {

@@ -26,18 +26,21 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Go test & vet
-        shell: pwsh
-        run: |
-          go test ./...
-          go vet ./...
-
       - name: Frontend build
         shell: pwsh
         run: |
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build
 
-      - name: Build CLI binary
+      - name: Go test & vet
         shell: pwsh
-        run: go build -trimpath -o build/bin/reims-go-cli.exe ./cmd/reims-go
+        run: |
+          go test ./...
+          go vet ./...
+
+      - name: Build CLI & GUI binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build/bin | Out-Null
+          go build -trimpath -o build/bin/reims-go-cli.exe ./cmd/reims-go
+          go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o build/bin/reims-go.exe .

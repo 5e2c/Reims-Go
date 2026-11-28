@@ -17,6 +17,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/installer"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/version"
 )
 
 func main() {
@@ -65,6 +66,9 @@ func run(args []string) error {
 		return cmdVM(cfg, loc, rest[1:])
 	case "installer":
 		return cmdInstaller(cfg, loc, rest[1:])
+	case "version", "-v", "--version":
+		fmt.Printf("reims-go %s\n", version.Version)
+		return nil
 	case "help", "-h", "--help":
 		printUsage(loc)
 		return nil
@@ -94,6 +98,7 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  installer download <版本>  下载离线安装包（如 26.7.1、tahoe、latest；Ctrl+C 暂停，再次运行续传）")
 		fmt.Println("  installer cached           查看已下载的安装包及占用空间")
 		fmt.Println("  installer delete <文件名>  删除已下载的安装包（正在使用或下载中的会被拒绝）")
+		fmt.Println("  version                    查看当前版本")
 		return
 	}
 	fmt.Println("reims-go - Portable one-stop reims-vgpu launcher & CLI for Windows")
@@ -115,6 +120,7 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)")
 	fmt.Println("  installer cached           List downloaded installers and the space they take")
 	fmt.Println("  installer delete <name>    Delete a downloaded installer (refused if in use or downloading)")
+	fmt.Println("  version                    Show current version")
 }
 
 func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {

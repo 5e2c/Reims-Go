@@ -235,6 +235,7 @@ export namespace main {
 	    transitions: Record<string, string>;
 	    pending_changes: Record<string, Array<PendingChange>>;
 	    needs_setup: boolean;
+	    app_version: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -251,6 +252,7 @@ export namespace main {
 	        this.transitions = source["transitions"];
 	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
 	        this.needs_setup = source["needs_setup"];
+	        this.app_version = source["app_version"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -743,6 +745,37 @@ export namespace runtime {
 	        this.sums_url = source["sums_url"];
 	        this.source_name = source["source_name"];
 	        this.source_url = source["source_url"];
+	    }
+	}
+
+}
+
+export namespace version {
+	
+	export class UpdateInfo {
+	    current: string;
+	    latest: string;
+	    has_update: boolean;
+	    page_url?: string;
+	    download_url?: string;
+	    asset_name?: string;
+	    asset_size?: number;
+	    published_at?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.latest = source["latest"];
+	        this.has_update = source["has_update"];
+	        this.page_url = source["page_url"];
+	        this.download_url = source["download_url"];
+	        this.asset_name = source["asset_name"];
+	        this.asset_size = source["asset_size"];
+	        this.published_at = source["published_at"];
 	    }
 	}
 

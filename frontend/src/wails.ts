@@ -1,5 +1,6 @@
 import {
   AppState,
+  AppUpdateInfo,
   CachedInstaller,
   DataRootCheck,
   DataRootChoice,
@@ -66,6 +67,8 @@ declare global {
           ListRemoteRuntimes(): Promise<RemoteRuntime[] | null>
           SetRuntimeChannel(channel: string): Promise<void>
           InstallRuntimeOnline(commit: string): Promise<string>
+          CheckAppUpdate(force: boolean): Promise<AppUpdateInfo>
+          OpenURL(url: string): Promise<void>
         }
       }
     }
@@ -134,6 +137,8 @@ export const backend = {
   listRemoteRuntimes: () => app().ListRemoteRuntimes(),
   setRuntimeChannel: (channel: string) => app().SetRuntimeChannel(channel),
   installRuntimeOnline: (commit: string) => app().InstallRuntimeOnline(commit),
+  checkAppUpdate: (force = false) => app().CheckAppUpdate(force),
+  openURL: (url: string) => app().OpenURL(url),
   onTask: (cb: (task: Task) => void) => window.runtime?.EventsOn('reims:task', cb) ?? (() => {}),
   onStateChanged: (cb: () => void) => window.runtime?.EventsOn('reims:state-changed', cb) ?? (() => {}),
   onLog: (cb: (entry: LogEntry) => void) => window.runtime?.EventsOn('reims:log', cb) ?? (() => {}),

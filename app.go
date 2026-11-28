@@ -18,6 +18,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -37,7 +38,8 @@ type AppState struct {
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
-	NeedsSetup bool `json:"needs_setup"`
+	NeedsSetup bool   `json:"needs_setup"`
+	AppVersion string `json:"app_version"`
 }
 
 type rebootWatcherEntry struct {
@@ -292,6 +294,7 @@ func (a *App) GetState() AppState {
 		Transitions:    trCopy,
 		PendingChanges: pcCopy,
 		NeedsSetup:     needsSetup,
+		AppVersion:     version.Version,
 	}
 }
 

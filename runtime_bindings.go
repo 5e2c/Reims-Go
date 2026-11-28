@@ -15,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/installer"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -177,4 +178,41 @@ func percent(done, total int64) float64 {
 		return -1
 	}
 	return float64(done) * 100 / float64(total)
+}
+
+var appUpdateCache struct {
+	sync.Mutex
+	at   time.Time
+	info *version.UpdateInfo
+}
+
+// CheckAppUpdate checks GitHub Releases for a newer stable Reims-Go version.
+// Results are cached for 10 minutes unless force is true.
+func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
+	appUpdateCache.Lock()
+	defer appUpdateCache.Unlock()
+	if !force && appUpdateCache.info != nil && time.Since(appUpdateCache.at) < remoteCacheTTL {
+		return *appUpdateCache.info, nil
+	}
+	info, err := version.DefaultSource().CheckUpdate(a.baseCtx(), version.Version)
+	if err != nil {
+		return info, err
+	}
+	copyInfo := info
+	appUpdateCache.at = time.Now()
+	appUpdateCache.info = &copyInfo
+	return info, nil
+}
+
+// OpenURL opens an HTTPS link in the host's default browser.
+func (a *App) OpenURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if !strings.HasPrefix(trimmed, "https://") {
+		return fmt.Errorf("refusing to open non-HTTPS URL")
+	}
+	if a.ctx == nil {
+		return errors.New("window context not ready")
+	}
+	wailsRuntime.BrowserOpenURL(a.ctx, trimmed)
+	return nil
 }

@@ -107,6 +107,18 @@ export interface AppState {
   pending_changes: Record<string, PendingChange[]>
   /** First launch: no data folder chosen yet (setup.go). */
   needs_setup: boolean
+  app_version?: string
+}
+
+export interface AppUpdateInfo {
+  current: string
+  latest: string
+  has_update: boolean
+  page_url?: string
+  download_url?: string
+  asset_name?: string
+  asset_size?: number
+  published_at?: string
 }
 
 export interface VMDetail {

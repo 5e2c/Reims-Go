@@ -1,8 +1,8 @@
-import { Cpu, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
-import React, { useState } from 'react'
+import { Cpu, Download, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
-import { AppState, Locale, Task } from '../types'
+import { AppState, AppUpdateInfo, Locale, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { backend } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
@@ -22,8 +22,28 @@ interface Props {
 export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [updateErr, setUpdateErr] = useState('')
   const { host, config, runtimes, optimizations } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+
+  const runUpdateCheck = async (force: boolean) => {
+    setCheckingUpdate(true)
+    setUpdateErr('')
+    try {
+      const info = await backend.checkAppUpdate(force)
+      setAppUpdate(info)
+    } catch (e) {
+      setUpdateErr(String(e).replace(/^Error:\s*/, ''))
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
+  useEffect(() => {
+    void runUpdateCheck(false)
+  }, [])
   const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const rebootOpt = findOptimization(optimizations, 'cold_reboot')
@@ -179,6 +199,36 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
                 <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onSetLocale('zh-CN')}>中文</button>
                 <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onSetLocale('en-US')}>English</button>
               </div>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('appVersionTitle')} <span className="mono">{state.app_version ?? appUpdate?.current ?? 'v0.2.1'}</span>
+                {appUpdate && !appUpdate.has_update && (
+                  <span className="badge badge-ok">{tr('appUpToDate')}</span>
+                )}
+              </div>
+              {appUpdate?.has_update ? (
+                <div className="row-sub">{tr('appUpdateAvailable', { v: appUpdate.latest })}</div>
+              ) : updateErr ? (
+                <div className="row-sub" title={updateErr}>{tr('appUpdateLookupFailed')}</div>
+              ) : null}
+            </div>
+            <div className="row-right">
+              {appUpdate?.has_update && (appUpdate.page_url || appUpdate.download_url) ? (
+                <Button
+                  variant="primary"
+                  icon={<Download size={14} />}
+                  onClick={() => guard(() => backend.openURL(appUpdate.page_url || appUpdate.download_url || ''))()}
+                >
+                  {tr('appDownloadUpdate')}
+                </Button>
+              ) : (
+                <Button busy={checkingUpdate} onClick={() => void runUpdateCheck(true)}>
+                  {tr('appCheckUpdate')}
+                </Button>
+              )}
             </div>
           </div>
         </div>
