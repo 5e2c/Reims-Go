@@ -15,7 +15,7 @@ var assets embed.FS
 func main() {
 	app := NewApp()
 	err := wails.Run(&options.App{
-		Title:     "reims-go",
+		Title:     "Reims-Go",
 		Width:     1120,
 		Height:    740,
 		MinWidth:  920,

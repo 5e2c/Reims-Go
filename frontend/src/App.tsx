@@ -413,7 +413,7 @@ export const App: React.FC = () => {
         <header className="titlebar" onDoubleClick={() => backend.winToggleMaximise()}>
           <div className="brand">
             <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
-            reims-go
+            Reims-Go
           </div>
           <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
             <button

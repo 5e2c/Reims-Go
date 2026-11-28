@@ -1,10 +1,10 @@
 <p align="center">
   <a href="https://github.com/Nwflower/reims-go">
-    <img src="./assets/logo.png" width="76" height="76" alt="reims-go" />
+    <img src="./assets/logo.png" width="76" height="76" alt="Reims-Go" />
   </a>
 </p>
 
-<h1 align="center">reims-go</h1>
+<h1 align="center">Reims-Go</h1>
 
 <p align="center">
   在 Windows 上开一台带 GPU 加速的 macOS 虚拟机——免编译，开箱即用。
@@ -20,12 +20,12 @@
 <br />
 
 <p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="reims-go 主窗口：浅色外观下的虚拟机详情页与深色外观下的宿主与运行时页" />
+  <img src="./.github/readme/hero.webp" width="100%" alt="Reims-Go 主窗口：浅色外观下的虚拟机详情页与深色外观下的宿主与运行时页" />
 </p>
 
 <br />
 
-reims-go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。环境体检、运行时安装、下载 macOS 到创建并管理虚拟机，都在一个窗口里完成。
+Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。环境体检、运行时安装、下载 macOS 到创建并管理虚拟机，都在一个窗口里完成。
 
 > 早期迭代中，功能与界面仍在持续打磨。
 
@@ -130,8 +130,8 @@ reims-go vm start macos-tahoe      # 启动虚拟机
 
 ## 许可与声明
 
-- **开源协议**：reims-go 本体采用 [MIT](./LICENSE) 协议；独立调用的便携运行时组件及其许可证见 [`NOTICE.md`](./NOTICE.md)，每个运行时 Release 均附带对应源码包。
-- **关于 macOS**：reims-go 不包含、不分发任何 Apple 系统文件，安装包由本机直连 Apple 服务器获取。**macOS 软件许可协议仅允许在 Apple 硬件上虚拟化**，在非 Apple 硬件上使用请自行评估合规责任。本项目与 Apple Inc. 无关，macOS 为 Apple Inc. 注册商标。
+- **开源协议**：Reims-Go 本体采用 [MIT](./LICENSE) 协议；独立调用的便携运行时组件及其许可证见 [`NOTICE.md`](./NOTICE.md)，每个运行时 Release 均附带对应源码包。
+- **关于 macOS**：Reims-Go 不包含、不分发任何 Apple 系统文件，安装包由本机直连 Apple 服务器获取。**macOS 软件许可协议仅允许在 Apple 硬件上虚拟化**，在非 Apple 硬件上使用请自行评估合规责任。本项目与 Apple Inc. 无关，macOS 为 Apple Inc. 注册商标。
 
 ## 友情链接
 

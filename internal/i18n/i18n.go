@@ -39,7 +39,7 @@ func Detect() Locale {
 
 var catalog = map[Locale]map[string]string{
 	ZhCN: {
-		"doctor.title":               "reims-go 宿主机环境体检",
+		"doctor.title":               "Reims-Go 宿主机环境体检",
 		"doctor.os":                  "操作系统",
 		"doctor.cpu":                 "处理器与核心拓扑",
 		"doctor.pcores":              "P-Core 性能核",
@@ -78,7 +78,7 @@ var catalog = map[Locale]map[string]string{
 		"runtime.remote.paused":      "已暂停。再次运行同一命令会从中断处继续。",
 	},
 	EnUS: {
-		"doctor.title":               "reims-go Host Environment Check",
+		"doctor.title":               "Reims-Go Host Environment Check",
 		"doctor.os":                  "Operating System",
 		"doctor.cpu":                 "CPU & Core Topology",
 		"doctor.pcores":              "P-Cores (Performance)",
