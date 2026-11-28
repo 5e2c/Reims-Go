@@ -58,9 +58,10 @@ func Inspect(dataRoot string) Report {
 		OS:          "windows",
 		Arch:        runtime.GOARCH,
 		LogicalCPUs: runtime.NumCPU(),
-		DataRoot:    dataRoot,
-		WHPX:        probeWHPX(),
-		GPUs:        probeVulkanGPUs(),
+		DataRoot:                  dataRoot,
+		WHPX:                      probeWHPX(),
+		NeedsColdRebootWorkaround: probeNeedsColdRebootWorkaround(),
+		GPUs:                      probeVulkanGPUs(),
 	}
 	rep.RecommendedGPU = PickRecommendedGPU(rep.GPUs)
 
@@ -144,6 +145,18 @@ func probeWHPX() WHPXState {
 		return WHPXReady
 	}
 	return WHPXNoHypervisor
+}
+
+// probeNeedsColdRebootWorkaround reports true on Windows hosts whose WinHvPlatform.dll
+// does not export WHvResetPartition (e.g. Windows 10 19045), where in-guest warm reboots
+// stall with WHPX Unexpected VP exit code 4 unless QEMU exits via -no-reboot and is
+// cold-restarted in a fresh Hyper-V partition.
+func probeNeedsColdRebootWorkaround() bool {
+	mod := syscall.NewLazyDLL("WinHvPlatform.dll")
+	if err := mod.Load(); err != nil {
+		return false
+	}
+	return mod.NewProc("WHvResetPartition").Find() != nil
 }
 
 func probeHybridTopology() (phys, pCount, eCount int, pMask uint64, pLPs, eLPs []int, ok bool) {

@@ -58,6 +58,7 @@ export namespace host {
 	    data_root: string;
 	    free_disk_gb: number;
 	    whpx: string;
+	    needs_cold_reboot_workaround: boolean;
 	    gpus: GPUInfo[];
 	    recommended_gpu?: GPUInfo;
 	
@@ -83,6 +84,7 @@ export namespace host {
 	        this.data_root = source["data_root"];
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
+	        this.needs_cold_reboot_workaround = source["needs_cold_reboot_workaround"];
 	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
 	        this.recommended_gpu = this.convertValues(source["recommended_gpu"], GPUInfo);
 	    }
@@ -104,6 +106,59 @@ export namespace host {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace installer {
+	
+	export class Cached {
+	    name: string;
+	    path: string;
+	    bytes: number;
+	    kind: string;
+	    partial: boolean;
+	    title?: string;
+	    version?: string;
+	    build?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Cached(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.bytes = source["bytes"];
+	        this.kind = source["kind"];
+	        this.partial = source["partial"];
+	        this.title = source["title"];
+	        this.version = source["version"];
+	        this.build = source["build"];
+	    }
+	}
+	export class Release {
+	    product: string;
+	    title: string;
+	    version: string;
+	    build: string;
+	    posted: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Release(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.product = source["product"];
+	        this.title = source["title"];
+	        this.version = source["version"];
+	        this.build = source["build"];
+	        this.posted = source["posted"];
+	        this.size = source["size"];
+	    }
 	}
 
 }
@@ -166,6 +221,46 @@ export namespace main {
 	        this.field = source["field"];
 	        this.from = source["from"];
 	        this.to = source["to"];
+	    }
+	}
+	export class Task {
+	    id: string;
+	    kind: string;
+	    subject: string;
+	    vm?: string;
+	    step: string;
+	    done: number;
+	    total: number;
+	    percent: number;
+	    rate: number;
+	    status: string;
+	    error?: string;
+	    result?: string;
+	    cancelable: boolean;
+	    started_at: number;
+	    updated_at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Task(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.subject = source["subject"];
+	        this.vm = source["vm"];
+	        this.step = source["step"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.percent = source["percent"];
+	        this.rate = source["rate"];
+	        this.status = source["status"];
+	        this.error = source["error"];
+	        this.result = source["result"];
+	        this.cancelable = source["cancelable"];
+	        this.started_at = source["started_at"];
+	        this.updated_at = source["updated_at"];
 	    }
 	}
 

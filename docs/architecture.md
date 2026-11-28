@@ -60,7 +60,7 @@ flowchart TB
 
 ### 3.2 `internal/runtime` — 便携运行时管理
 - 维护 `<DataRoot>\runtimes\` 下的多版本便携运行时包：
-  - 支持从 GitHub Releases（含可选国内加速镜像）拉取，也支持「导入本地 `.tar.zst` 包」离线安装；
+  - **可选 CDN / 镜像端点 + 环境自动探测**：支持配置多下载端点（`GitHub 官方`、可选国内加速镜像或用户自定义镜像前缀）及「导入本地 `.tar.zst` 包」离线安装；拉取前对已启用端点并行发轻量 `HEAD` 探测（2 秒超时），按延迟自动择优，也允许用户在设置中手动锁定端点；
   - 校验 `manifest.json` 与 SHA256 后解压至 `<commit>.tmp` 再原子重命名，失败不破坏现有版本；
   - 统一构造子进程环境（`XDG_*`、`REIMS_CTL_QEMU`、`PATH`），彻底消除对用户全局环境变量与 C 盘的依赖；
   - **可承接上游未来官方发布**：运行时源采用清单化拉取协议，若上游 `steelbrain/reims-vgpu` 日后提供官方 Windows 预编译包，可直接切换源承接。
@@ -68,15 +68,17 @@ flowchart TB
 ### 3.3 `internal/installer` — GUI 离线安装包下载管理器（2026-11-28 实测沉淀）
 - **背景与痛点**：实测通过在线恢复镜像（`--macos tahoe`）在 Guest Recovery 内经 QEMU 用户态 NAT（`slirp`）拉取 ~17 GB 系统包时，受限于 Apple CDN 频繁 `Peer disconnected` 与 `OSISDownloadOperation` 抗断流能力弱，极易在耗时数十分钟后接近完成时失败重来。
 - **方案设计（基于 `reims-util 0.1.0` 一手 CLI 能力）**：
-  1. **动态版本列表**：调用 `reims-util.exe offline-installer list --json` 获取 Apple 目录可用的 macOS Tahoe 精确版本（如 `26.7.1`），供 GUI 下拉选择（同时保留在线恢复模式作为备选）。
-  2. **宿主机直连下载 + 结构化进度条**：调用 `reims-util.exe offline-installer <version> -o <DataRoot>\data\reims-ctl\installers --json`（或在建机时走 `reims-ctl create --macos <version> --offline --network false` 共享同一缓存目录）。`reims-util --json` 原生按行输出 JSON 进度事件，Go 后端实时解析并通过 Wails `EventsEmit` 推送进度百分比、已下载字节、速率与断流重试状态，无需脆弱正则匹配。
-  3. **暂停 / 断点续传与空间预警**：`reims-util` 原生支持中断后重跑同命令自动断点续传；GUI 提供「暂停/取消」与「继续下载」按钮，并在目标盘剩余空间不足 40 GB 时前置预警。
-  4. **缓存复用与可视化清理**：已下载的离线镜像常驻 `<DataRoot>\data\reims-ctl\installers\`，GUI 包装 `reims-ctl downloads` 与 `reims-ctl downloads delete <NAME>` 展示体积并支持一键清理；后续新建 VM 直接通过 `--installer <path>` 复用本地镜像，零重复下载。
-  5. **离线装机 3 步引导卡**：使用离线包创建 VM 时默认开启 `--network false`（遵从 `reims-ctl create --help` 建议，阻止安装器联网拉更新），并在 GUI 突出提示：① 磁盘工具抹掉最大 `QEMU HARDDISK Media` 为 APFS → ② 打开终端执行 `sh /Volumes/Installer/install-macos.sh` → ③ 装完点击「弹出安装盘并恢复网络」。
+  1. **动态版本列表**：调用 `reims-util.exe offline-installer list --json` 获取 Apple 目录可用的 macOS Tahoe 精确版本（如 `26.7.3`），供 GUI 下拉选择（同时保留在线恢复模式作为备选）。
+  2. **下载路由可选 + 环境自动探测（合规直连 Apple 官方源）**：macOS 系统包一律从 Apple 官方软件更新目录拉取并校验 chunklist 哈希（不接入第三方非官方镜像）。支持在设置与下载页配置路由模式：`自动探测（推荐）` / `直连 Apple CDN（绕过系统代理，清空代理环境变量并注入 NO_PROXY=*）` / `跟随系统代理` / `自定义 HTTP/SOCKS5 代理`。自动模式下在下载前花 1–2 秒并行探测直连与系统代理访问 Apple 目录的连通性与首字节延迟，国内环境自动命中 Apple 国内边缘节点（2026-11-28 实测直连 `220.194.76.155` 稳定 11.2 MiB/s、零断流），直连受限时自动回退系统代理。
+  3. **宿主机直连下载 + 结构化进度条**：调用 `reims-util.exe offline-installer <version> -o <DataRoot>\data\reims-ctl\installers --json`（或在建机时走 `reims-ctl create --macos <version> --offline --network false` 共享同一缓存目录）。`reims-util --json` 原生按行输出 JSON 进度事件，Go 后端实时解析并通过 Wails `EventsEmit` 推送进度百分比、已下载字节、速率与断流重试状态，无需脆弱正则匹配。
+  4. **暂停 / 断点续传与空间预警**：`reims-util` 原生支持中断后重跑同命令自动断点续传；GUI 提供「暂停/取消」与「继续下载」按钮，并在目标盘剩余空间不足 40 GB 时前置预警。
+  5. **缓存复用与可视化清理**：已下载的离线镜像常驻 `<DataRoot>\data\reims-ctl\installers\`，GUI 包装 `reims-ctl downloads` 与 `reims-ctl downloads delete <NAME>` 展示体积并支持一键清理；后续新建 VM 直接通过 `--installer <path>` 复用本地镜像，零重复下载。
+  6. **离线装机 3 步引导卡**：使用离线包创建 VM 时默认开启 `--network false`（遵从 `reims-ctl create --help` 建议，阻止安装器联网拉更新），并在 GUI 突出提示：① 磁盘工具抹掉最大 `QEMU HARDDISK Media` 为 APFS → ② 打开终端执行 `sh /Volumes/Installer/install-macos.sh` → ③ 装完点击「弹出安装盘并恢复网络」。
 
 ### 3.4 `internal/driver/reims` — `reims-ctl` 受控包装器
 - 包装 `list --json`、`show`、`create`、`start`、`stop`、`set`、`eject`、`delete`、`logs`、`command`、`doctor`、`downloads`。
 - 流式捕获 stdout/stderr 与串口日志，实时推送到 Wails 前端事件总线（`runtime.EventsEmit`），让用户在安装 macOS Tahoe 期间直观看到进度与内核启动日志。
+- **Win10 自动冷重启补偿（2026-11-28 实测沉淀）**：Win10 19045 缺少 `WHvResetPartition`，Guest 内部热重启时 QEMU 会停在 `WHPX: Unexpected VP exit code 4`。在 Win10 宿主上可通过 `--extra-args "-no-reboot"` 让 QEMU 收到 Guest 重启请求时干净退出，再由 `reims-go` 自动重新 `start` 建立新分区，实现无感重启体验（待实测验证）。
 - **QMP 不抢上游的 socket**：上游 `reims-ctl` 自己就有 QMP 客户端，走每台 VM 的 `qmp.sock`（Windows 上是 Winsock AF_UNIX，`crates/reims-ctl/src/qmp.rs:1-8`、`vm.rs:1000-1027`）。QEMU 的一个 `-qmp` 同一时间只接受一个客户端，第二个连接会一直等到超时（同上 `qmp.rs` 注释，引自 QEMU `chardev/char-socket.c`）。所以 `reims-go` **不连这个 socket**，否则会卡住 `reims-ctl stop` 等命令；它通过 `reims-ctl set --extra-args` 另开一个自己的 monitor（`-qmp tcp:127.0.0.1:<port>,server=on,wait=off`）。QEMU 允许多个 `-qmp`，但与上游参数是否冲突仍**待 M3.2 实测**。
 - **配置写入只用 `set`**：`reims-ctl set` 的修改在**下次启动**时生效（`cli.rs:73`）；改图形会在 VM 停止时重建 OpenCore 镜像（`cli.rs:242`）。可改字段见 `cli.rs:551-616`，外壳如何呈现见 [`shell-design.md`](shell-design.md)。
 

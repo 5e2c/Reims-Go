@@ -9,7 +9,8 @@ import { HOST_ID, Sidebar } from './components/Sidebar'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { LogLine, appendLog } from './lib/logs'
-import { AppState, Locale, VMDetail } from './types'
+import { currentTask, upsertTask } from './lib/tasks'
+import { AppState, Locale, Task, VMDetail } from './types'
 import { TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { backend } from './wails'
@@ -43,6 +44,9 @@ export const App: React.FC = () => {
   const [unseenErrors, setUnseenErrors] = useState(0)
   const logsOpenRef = useRef(logsOpen)
   logsOpenRef.current = logsOpen
+  const [taskMap, setTaskMap] = useState<Record<string, Task>>({})
+  const onTaskRef = useRef<(task: Task) => void>(() => {})
+  const notifiedTasks = useRef(new Set<string>())
 
   const toasts = useToasts()
 
@@ -75,7 +79,12 @@ export const App: React.FC = () => {
         return next
       })
     })
-    return () => { offState(); offLog() }
+    // Tasks (docs/ui-redesign.md §6 B1): seed from the backend, then follow events.
+    backend.getTasks().then((list) => {
+      setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
+    }).catch(() => {})
+    const offTask = backend.onTask((task) => onTaskRef.current(task))
+    return () => { offState(); offLog(); offTask() }
   }, [refresh])
 
   const vms = state?.vms ?? []
@@ -91,6 +100,18 @@ export const App: React.FC = () => {
   const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
+
+  onTaskRef.current = (task: Task) => {
+    // Toast once per finished download; only live events reach here, not the seed list.
+    if (task.status !== 'running' && task.kind === 'installer-download' && !notifiedTasks.current.has(task.id)) {
+      notifiedTasks.current.add(task.id)
+      if (task.status === 'done') toasts.push({ kind: 'ok', title: tr('toastInstallerReady', { v: task.subject }) })
+      else if (task.status === 'canceled') toasts.push({ kind: 'ok', title: tr('toastDownloadPaused') })
+      else fail(tr('failDownload'), task.error ?? '')
+    }
+    setTaskMap((prev) => upsertTask(prev, task))
+  }
+  const { task: activeTask, running: runningTasks } = currentTask(taskMap)
 
   const openLogs = (tab: LogTab = 'app') => {
     setLogTab(tab)
@@ -261,6 +282,9 @@ export const App: React.FC = () => {
               serialText={serialLog}
               showSerial={!!selectedVM}
               onRefreshSerial={() => loadSerial()}
+              task={activeTask}
+              runningTasks={runningTasks}
+              onCancelTask={(id) => { backend.cancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }}
             />
           </main>
         </div>

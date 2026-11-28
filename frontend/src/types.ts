@@ -162,3 +162,48 @@ export interface LogEntry {
   source: string
   line: string
 }
+
+export type TaskStatus = 'running' | 'done' | 'failed' | 'canceled'
+
+/** A tracked long-running job pushed as "reims:task" (tasks.go). */
+export interface Task {
+  id: string
+  kind: 'installer-download' | 'vm-create' | string
+  subject: string
+  vm?: string
+  step: string
+  done: number
+  total: number
+  /** -1 when unknown */
+  percent: number
+  /** bytes per second, 0 when unknown */
+  rate: number
+  status: TaskStatus
+  error?: string
+  result?: string
+  cancelable: boolean
+  started_at: number
+  updated_at: number
+}
+
+/** An offline installer Apple offers (`reims-util offline-installer list`). */
+export interface Release {
+  product: string
+  title: string
+  version: string
+  build: string
+  posted: string
+  size: number
+}
+
+/** A file kept in the installers directory. */
+export interface CachedInstaller {
+  name: string
+  path: string
+  bytes: number
+  kind: 'offline' | 'online' | 'ipsw' | 'other'
+  partial: boolean
+  title?: string
+  version?: string
+  build?: string
+}

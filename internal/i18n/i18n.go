@@ -66,6 +66,11 @@ var catalog = map[Locale]map[string]string{
 		"vm.install_guide.step2":    "2. 退出磁盘工具，选择「重新安装 macOS Tahoe」并等待完成。",
 		"vm.install_guide.step3":    "3. 进入桌面后，运行 `reims-go vm eject %s`（或在界面点击「弹出安装盘」）。",
 		"err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
+		"installer.paused":          "已暂停。再次运行 `reims-go installer download %s` 会从中断处继续。",
+		"installer.done":            "离线安装包已就绪：macOS %s -> %s",
+		"installer.cached.empty":    "还没有下载任何安装包。",
+		"installer.cached.total":    "共 %s，位于 %s",
+		"installer.partial":         "（未下载完）",
 	},
 	EnUS: {
 		"doctor.title":              "reims-go Host Environment Check",
@@ -95,6 +100,11 @@ var catalog = map[Locale]map[string]string{
 		"vm.install_guide.step2":    "2. Quit Disk Utility, choose 'Reinstall macOS Tahoe', and wait for completion.",
 		"vm.install_guide.step3":    "3. Once on the desktop, run `reims-go vm eject %s` (or click 'Eject Installer').",
 		"err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
+		"installer.paused":          "Paused. Run `reims-go installer download %s` again to continue where it stopped.",
+		"installer.done":            "Offline installer ready: macOS %s -> %s",
+		"installer.cached.empty":    "No installers downloaded yet.",
+		"installer.cached.total":    "%s in %s",
+		"installer.partial":         "(partly downloaded)",
 	},
 }
 

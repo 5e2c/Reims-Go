@@ -224,7 +224,7 @@ macos-tahoe  ● 运行中 · 12 分钟                       [▣ 显示 VM 窗
 
 | # | 改动 | 说明 | P0 |
 | :-- | :-- | :-- | :-- |
-| B1 | 结构化任务事件 `reims:task` | `{id, vm, kind, phase, percent, done_bytes, total_bytes, status, error_code}`。由 `logWriter` 解析上游的进度行生成；上游输出格式出自哪个文件、哪一行**待验证**，拿到上游 commit 和行号后再写解析器 | 否 |
+| B1 | 结构化任务事件 `reims:task` | `{id, vm, kind, phase, percent, done_bytes, total_bytes, status, error_code}`。由 `logWriter` 解析上游的进度行生成；上游输出格式出自哪个文件、哪一行**待验证**，拿到上游 commit 和行号后再写解析器 | 已完成（2026-11-28，见表下说明） |
 | B2 | 日志带级别和类别 | `LogEntry` 增加 `level`（info / warn / error）和 `kind`（milestone / progress / raw） | 否 |
 | B3 | 用户可见文案改成发 i18n 键 | `emitLog` 里的 `"Starting "+name` 这类拼接改为 `{key, params}`，由前端翻译；上游原始输出保持原样，归入 `raw` | 否 |
 | B4 | 结构化错误 | 错误返回 `{code, message, hint}`，`message` 和 `hint` 已经本地化 | 否 |
@@ -234,6 +234,15 @@ macos-tahoe  ● 运行中 · 12 分钟                       [▣ 显示 VM 窗
 | B8 | `OpenVMFolder(name)` | 在资源管理器中打开 VM 目录 | 是（很简单） |
 
 前端在 P0 阶段先自己处理 B1、B2 能覆盖的部分：用正则把进度行合并成一行，按 `error` 关键字粗略分级。等 B1、B2 上线后删掉这段兼容代码。
+
+**B1 已完成（2026-11-28）**：
+
+- **后端**：`tasks.go` 维护任务列表，通过 `reims:task` 事件推送。字段有 `kind`、`subject`、`step`、`done`、`total`、`percent`、`rate`、`status`、`cancelable`。每个任务的进度事件最多每 200 ms 发一次，步骤变化和结束状态总是立即发出。
+- **进度来源**：
+  - 安装包下载直接读 reims-util 的 JSON 事件；
+  - 创建 VM 时，把 reims-ctl 输出里的进度行转成任务进度。进度行格式见上游 `3731afd` 的 `reims_util.rs:480-488`。日志里每个步骤只记一行。
+- **前端**：用正则合并进度行的兼容代码已删除。状态栏显示当前任务的中文标题和百分比；Tooltip 里是上游原文的步骤、已下载 / 总量和速度。下载可以暂停。
+- **验证情况**：在实际界面中验证过下载进度、暂停、续传和暂停提示。创建 VM 时的任务进度只有单元测试覆盖。
 
 ## 7. 前端工程
 

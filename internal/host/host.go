@@ -41,10 +41,11 @@ type Report struct {
 	TotalRAMGB       float64   `json:"total_ram_gb"`
 	AvailRAMGB       float64   `json:"avail_ram_gb"`
 	DataRoot         string    `json:"data_root"`
-	FreeDiskGB       float64   `json:"free_disk_gb"`
-	WHPX             WHPXState `json:"whpx"`
-	GPUs             []GPUInfo `json:"gpus"`
-	RecommendedGPU   *GPUInfo  `json:"recommended_gpu,omitempty"`
+	FreeDiskGB                float64   `json:"free_disk_gb"`
+	WHPX                      WHPXState `json:"whpx"`
+	NeedsColdRebootWorkaround bool      `json:"needs_cold_reboot_workaround"`
+	GPUs                      []GPUInfo `json:"gpus"`
+	RecommendedGPU            *GPUInfo  `json:"recommended_gpu,omitempty"`
 }
 
 // ClassifyGPU distinguishes discrete, integrated, and virtual display adapters.

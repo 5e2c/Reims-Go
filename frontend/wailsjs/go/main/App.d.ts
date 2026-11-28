@@ -3,12 +3,21 @@
 import {reims} from '../models';
 import {main} from '../models';
 import {runtime} from '../models';
+import {installer} from '../models';
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
+export function CancelTask(arg1:string):Promise<void>;
+
 export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
 
+export function DeleteInstaller(arg1:string):Promise<void>;
+
 export function DeleteVM(arg1:string,arg2:boolean):Promise<void>;
+
+export function DismissTask(arg1:string):Promise<void>;
+
+export function DownloadInstaller(arg1:string):Promise<string>;
 
 export function EjectInstaller(arg1:string):Promise<void>;
 
@@ -16,9 +25,15 @@ export function EnableWHPX():Promise<void>;
 
 export function GetState():Promise<main.AppState>;
 
+export function GetTasks():Promise<Array<main.Task>>;
+
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
+
+export function ListInstallers():Promise<Array<installer.Cached>>;
+
+export function ListOfflineReleases():Promise<Array<installer.Release>>;
 
 export function OpenVMFolder(arg1:string):Promise<void>;
 

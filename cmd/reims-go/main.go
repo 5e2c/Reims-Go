@@ -60,6 +60,8 @@ func run(args []string) error {
 		return cmdRuntime(cfg, loc, rest[1:])
 	case "vm":
 		return cmdVM(cfg, loc, rest[1:])
+	case "installer":
+		return cmdInstaller(cfg, loc, rest[1:])
 	case "help", "-h", "--help":
 		printUsage(loc)
 		return nil
@@ -82,6 +84,10 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）")
 		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
 		fmt.Println("  vm start|stop|eject <name> 启动 / 停止 / 弹出安装盘")
+		fmt.Println("  installer list             列出 Apple 提供的离线安装包版本（需联网）")
+		fmt.Println("  installer download <版本>  下载离线安装包（如 26.7.1、tahoe、latest；Ctrl+C 暂停，再次运行续传）")
+		fmt.Println("  installer cached           查看已下载的安装包及占用空间")
+		fmt.Println("  installer delete <文件名>  删除已下载的安装包（正在使用或下载中的会被拒绝）")
 		return
 	}
 	fmt.Println("reims-go - Portable one-stop reims-vgpu launcher & CLI for Windows")
@@ -96,6 +102,10 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)")
 	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
 	fmt.Println("  vm start|stop|eject <name> Start / stop / eject installer")
+	fmt.Println("  installer list             List offline macOS installers Apple offers (needs network)")
+	fmt.Println("  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)")
+	fmt.Println("  installer cached           List downloaded installers and the space they take")
+	fmt.Println("  installer delete <name>    Delete a downloaded installer (refused if in use or downloading)")
 }
 
 func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {

@@ -6,12 +6,28 @@ export function ApplyVMSettings(arg1) {
   return window['go']['main']['App']['ApplyVMSettings'](arg1);
 }
 
+export function CancelTask(arg1) {
+  return window['go']['main']['App']['CancelTask'](arg1);
+}
+
 export function CreateVM(arg1) {
   return window['go']['main']['App']['CreateVM'](arg1);
 }
 
+export function DeleteInstaller(arg1) {
+  return window['go']['main']['App']['DeleteInstaller'](arg1);
+}
+
 export function DeleteVM(arg1, arg2) {
   return window['go']['main']['App']['DeleteVM'](arg1, arg2);
+}
+
+export function DismissTask(arg1) {
+  return window['go']['main']['App']['DismissTask'](arg1);
+}
+
+export function DownloadInstaller(arg1) {
+  return window['go']['main']['App']['DownloadInstaller'](arg1);
 }
 
 export function EjectInstaller(arg1) {
@@ -26,12 +42,24 @@ export function GetState() {
   return window['go']['main']['App']['GetState']();
 }
 
+export function GetTasks() {
+  return window['go']['main']['App']['GetTasks']();
+}
+
 export function GetVMDetail(arg1) {
   return window['go']['main']['App']['GetVMDetail'](arg1);
 }
 
 export function InstallRuntimeArchive(arg1) {
   return window['go']['main']['App']['InstallRuntimeArchive'](arg1);
+}
+
+export function ListInstallers() {
+  return window['go']['main']['App']['ListInstallers']();
+}
+
+export function ListOfflineReleases() {
+  return window['go']['main']['App']['ListOfflineReleases']();
 }
 
 export function OpenVMFolder(arg1) {

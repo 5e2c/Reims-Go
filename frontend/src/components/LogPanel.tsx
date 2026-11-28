@@ -1,8 +1,9 @@
-import { ArrowDown, ChevronDown, ChevronUp, Eraser, LoaderCircle, RefreshCw } from 'lucide-react'
+import { ArrowDown, ChevronDown, ChevronUp, Eraser, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
-import { LogLine, activeProgress } from '../lib/logs'
-import { Locale } from '../types'
+import { LogLine } from '../lib/logs'
+import { taskDetail, taskTitle } from '../lib/tasks'
+import { Locale, Task } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 
 export type LogTab = 'app' | 'serial'
@@ -19,6 +20,9 @@ interface Props {
   serialText: string
   showSerial: boolean
   onRefreshSerial: () => void
+  task: Task | null
+  runningTasks: number
+  onCancelTask: (id: string) => void
 }
 
 /** Sticks to the bottom until the user scrolls up; offers "jump to latest" then. */
@@ -46,24 +50,35 @@ function useStickToBottom(dep: unknown, active: boolean) {
 
 export const LogPanel: React.FC<Props> = ({
   locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, showSerial, onRefreshSerial,
+  task, runningTasks, onCancelTask,
 }) => {
   const tr = (k: Parameters<typeof t>[1]) => t(locale, k)
   const content = tab === 'app' ? lines : serialText
   const { ref, stuck, onScroll, jump } = useStickToBottom(content, open)
-  const progress = activeProgress(lines)
 
   return (
     <div className="logs">
       <div className="logbar">
-        {progress && (
-          <Tip label={`${progress.source} · ${progress.label}`} side="top">
-            <span className="task" tabIndex={0}>
-              <LoaderCircle size={14} className="spin" />
-              <span className="task-label">{progress.label}</span>
-              <span className="progress" aria-hidden="true"><div style={{ width: `${progress.percent}%` }} /></span>
-              <span>{Math.round(progress.percent)}%</span>
-            </span>
-          </Tip>
+        {task && (
+          <>
+            <Tip label={[task.step, taskDetail(task)].filter(Boolean).join(' · ') || taskTitle(locale, task)} side="top">
+              <span className="task" tabIndex={0}>
+                <LoaderCircle size={14} className="spin" />
+                <span className="task-label">
+                  {runningTasks > 1 ? t(locale, 'tasksRunning', { n: runningTasks }) : taskTitle(locale, task)}
+                </span>
+                {task.percent >= 0 && (
+                  <>
+                    <span className="progress" aria-hidden="true"><div style={{ width: `${task.percent}%` }} /></span>
+                    <span>{Math.floor(task.percent)}%</span>
+                  </>
+                )}
+              </span>
+            </Tip>
+            {task.cancelable && (
+              <IconButton small tipSide="top" label={tr('pauseDownload')} icon={<Pause size={14} />} onClick={() => onCancelTask(task.id)} />
+            )}
+          </>
         )}
         <span className="spacer" />
         {open && (

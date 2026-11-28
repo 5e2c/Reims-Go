@@ -80,6 +80,15 @@ const dict = {
     logSerial: '串口',
     logsEmpty: '暂无日志',
 
+    // Tasks
+    taskDownload: '下载 macOS {v}',
+    taskCreate: '创建 {name}',
+    tasksRunning: '{n} 个任务进行中',
+    pauseDownload: '暂停下载',
+    toastInstallerReady: 'macOS {v} 安装包已就绪',
+    toastDownloadPaused: '已暂停，再次下载会从中断处继续',
+    failDownload: '下载失败',
+
     // Toasts & dialogs
     toastStopped: '{name} 已关机',
     toastEjected: '已弹出安装盘',
@@ -276,6 +285,14 @@ const dict = {
     logActivity: 'Activity',
     logSerial: 'Serial',
     logsEmpty: 'No logs yet',
+
+    taskDownload: 'Downloading macOS {v}',
+    taskCreate: 'Creating {name}',
+    tasksRunning: '{n} tasks running',
+    pauseDownload: 'Pause download',
+    toastInstallerReady: 'macOS {v} installer ready',
+    toastDownloadPaused: 'Paused — downloading again continues where it stopped',
+    failDownload: 'Download failed',
 
     toastStopped: '{name} shut down',
     toastEjected: 'Installer ejected',

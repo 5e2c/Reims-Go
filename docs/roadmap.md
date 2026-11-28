@@ -33,7 +33,23 @@ flowchart LR
 
 - [ ] **M1.1**：`internal/config` + `internal/i18n` — 实现配置持久化（`locale: zh-CN | en-US`、`data_root`）与双语消息字典；`internal/host` 实现 Windows 原生体检（`*_windows.go`：含 WHPX、**物理内存与可用提交内存 `FreeVirtualMemory` 安全档位推荐**、Vulkan ICD、P/E 核拓扑）与非 Windows 桩（`*_other.go`，确保 macOS 开发环境可直接 `go test ./...`）。
 - [ ] **M1.2**：`internal/runtime` — 实现便携运行时导入（本地 `.tar.zst` 与 HTTP 下载）、SHA256 校验、原子解压、版本切换与子进程环境变量构造（`XDG_*` + `REIMS_CTL_QEMU`）。
-- [ ] **M1.3**：`internal/installer` — 封装 `reims-util offline-installer list --json`、`reims-util offline-installer <ver> -o <DataRoot>\data\reims-ctl\installers --json` 与 `reims-ctl downloads`：实现结构化 JSON 进度流解析、取消/断点续传与缓存清理。
+- [x] **M1.3**：`internal/installer` — 封装 `reims-util offline-installer list --json`、`reims-util offline-installer <ver> -o <DataRoot>\data\reims-ctl\installers --json` 与 `reims-ctl downloads`：实现结构化 JSON 进度流解析、取消/断点续传与缓存清理。
+  - 2026-11-28 完成。
+    - CLI：`reims-go installer list | download <版本> | cached | delete <文件名>`。
+    - GUI 绑定：`ListOfflineReleases`、`DownloadInstaller`、`ListInstallers`、`DeleteInstaller`；下载进度通过任务事件推送（见 `ui-redesign.md` B1）。
+  - 依据上游 `3731afd` 的 `crates/reims-ctl/src/reims_util.rs` 和 `downloads.rs`：
+    - 参数顺序是 `reims-util --json offline-installer <版本> -o <目录>`，`--json` 放在子命令前面；
+    - 事件格式见 `reims_util.rs:423-431`；
+    - 暂停就是结束进程，再次运行同一条命令会接着下载（`reims_util.rs:30-31`）；
+    - 删除走 `reims-ctl downloads delete NAME --yes`，VM 正在使用或正在下载的文件会被拒绝（`downloads.rs:108-123`）。
+  - 与 reims-ctl 互斥：下载期间对 `installers/.lock` 持有排他锁，Windows 上用 `LockFileEx`，和 Rust 的 `File::try_lock` 相同。已实测：reims-go 持锁时，真实的 `reims-ctl downloads delete` 会以「正在下载」拒绝。测试是 `internal/installer` 的 `TestLockExcludesReimsCtl`，需要设置 `REIMS_GO_TEST_CTL`。
+  - 实测（2026-11-28，reims-util 0.1.0）：
+    - `offline-installer list` 读取 Apple 的目录约需 10 秒，返回字段为 product、title、version、build、posted、size、url、integrity_url、digest；
+    - 下载一开始就会创建一个与完整镜像同样大小的 `.part` 文件（26.7.3 为 19.7 GB），**磁盘可用空间当场减少约 20 GB**；M2.2 的下载管理器要在开始前检查剩余空间；
+    - 暂停后重新开始，会从中断处继续，不会从头下载。
+  - 未实测：
+    - 完整跑完一次离线安装包下载（18.4 GB）；
+    - 下载完成时 `done` 事件里是否带 `installer.build` 字段（代码按可选处理）。
 - [ ] **M1.4**：`internal/driver/reims` — 封装 `reims-ctl` 的 `list --json`、`show`、`create`、`start`、`stop`、`set`、`eject`、`delete`、`logs`、`downloads`，带 Fake CLI 单元测试。
 - [ ] **M1.5**：`cmd/reims-go` — 提供 `doctor`、`runtime install/list/use`、`installer list/download/delete`、`vm list/create/start/stop/eject/logs` 子命令，支持 `--lang zh|en` 与中英双语输出。
 

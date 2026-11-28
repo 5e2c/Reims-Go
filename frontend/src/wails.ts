@@ -1,5 +1,8 @@
 import {
   AppState,
+  CachedInstaller,
+  Release,
+  Task,
   CreateOpts,
   InstalledRuntime,
   LogEntry,
@@ -35,6 +38,13 @@ declare global {
           DeleteVM(name: string, keepFiles: boolean): Promise<void>
           ReadVMLogs(name: string, serial: boolean): Promise<string>
           OpenVMFolder(name: string): Promise<void>
+          GetTasks(): Promise<Task[]>
+          CancelTask(id: string): Promise<void>
+          DismissTask(id: string): Promise<void>
+          ListOfflineReleases(): Promise<Release[]>
+          DownloadInstaller(version: string): Promise<string>
+          ListInstallers(): Promise<CachedInstaller[] | null>
+          DeleteInstaller(name: string): Promise<void>
         }
       }
     }
@@ -78,6 +88,14 @@ export const backend = {
   deleteVM: (name: string, keepFiles: boolean) => app().DeleteVM(name, keepFiles),
   readVMLogs: (name: string, serial: boolean) => app().ReadVMLogs(name, serial),
   openVMFolder: (name: string) => app().OpenVMFolder(name),
+  getTasks: () => app().GetTasks(),
+  cancelTask: (id: string) => app().CancelTask(id),
+  dismissTask: (id: string) => app().DismissTask(id),
+  listOfflineReleases: () => app().ListOfflineReleases(),
+  downloadInstaller: (version: string) => app().DownloadInstaller(version),
+  listInstallers: () => app().ListInstallers(),
+  deleteInstaller: (name: string) => app().DeleteInstaller(name),
+  onTask: (cb: (task: Task) => void) => window.runtime?.EventsOn('reims:task', cb) ?? (() => {}),
   onStateChanged: (cb: () => void) => window.runtime?.EventsOn('reims:state-changed', cb) ?? (() => {}),
   onLog: (cb: (entry: LogEntry) => void) => window.runtime?.EventsOn('reims:log', cb) ?? (() => {}),
   winMinimise: () => window.runtime?.WindowMinimise(),

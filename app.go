@@ -13,6 +13,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -33,12 +34,19 @@ type AppState struct {
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 }
 
+type rebootWatcherEntry struct {
+	id     uint64
+	cancel context.CancelFunc
+}
+
 type App struct {
 	ctx            context.Context
 	mu             sync.Mutex
 	cfg            *config.Config
 	transitions    map[string]string
 	pendingChanges map[string][]PendingChange
+	rebootWatchers map[string]rebootWatcherEntry
+	nextWatcherID  uint64
 	stopPoll       context.CancelFunc
 }
 
@@ -51,6 +59,7 @@ func NewApp() *App {
 		cfg:            cfg,
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
+		rebootWatchers: make(map[string]rebootWatcherEntry),
 	}
 }
 
@@ -65,6 +74,12 @@ func (a *App) shutdown(ctx context.Context) {
 	if a.stopPoll != nil {
 		a.stopPoll()
 	}
+	a.mu.Lock()
+	for name, entry := range a.rebootWatchers {
+		entry.cancel()
+		delete(a.rebootWatchers, name)
+	}
+	a.mu.Unlock()
 }
 
 func (a *App) pollVMs(ctx context.Context) {
@@ -293,15 +308,24 @@ func (a *App) CreateVM(opts reims.CreateOpts) error {
 	if err != nil {
 		return err
 	}
-	w := &logWriter{emit: func(line string) { a.emitLog(opts.Name, line) }}
+	startAfterCreate := opts.Start
+	if startAfterCreate && a.needsColdRebootWorkaround() {
+		// Defer starting so StartVM can inject Win10 -no-reboot + QMP watcher first.
+		opts.Start = false
+	}
+	w, finishTask := a.ctlTaskWriter("vm-create", opts.Name)
 	a.emitLog(opts.Name, "Creating VM "+opts.Name+"...")
 	err = c.Create(context.Background(), opts, w, w)
+	finishTask(err)
 	if err != nil {
 		a.emitLog(opts.Name, "Create error: "+err.Error())
 		return err
 	}
 	a.emitLog(opts.Name, "VM "+opts.Name+" ready.")
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	if startAfterCreate && !opts.Start {
+		return a.StartVM(opts.Name)
+	}
 	return nil
 }
 
@@ -361,11 +385,116 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	return nil
 }
 
+func (a *App) needsColdRebootWorkaround() bool {
+	a.mu.Lock()
+	root := a.cfg.DataRoot
+	a.mu.Unlock()
+	return host.Inspect(root).NeedsColdRebootWorkaround
+}
+
+func (a *App) cancelRebootWatcher(name string) {
+	a.mu.Lock()
+	if entry, ok := a.rebootWatchers[name]; ok {
+		entry.cancel()
+		delete(a.rebootWatchers, name)
+	}
+	a.mu.Unlock()
+}
+
+func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
+	a.cancelRebootWatcher(name)
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	watchCtx, cancel := context.WithCancel(baseCtx)
+	a.mu.Lock()
+	a.nextWatcherID++
+	myID := a.nextWatcherID
+	a.rebootWatchers[name] = rebootWatcherEntry{id: myID, cancel: cancel}
+	a.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			a.mu.Lock()
+			if cur, ok := a.rebootWatchers[name]; ok && cur.id == myID {
+				delete(a.rebootWatchers, name)
+			}
+			a.mu.Unlock()
+		}()
+
+		guestReset, err := qmp.WatchForGuestReset(watchCtx, qmpAddr)
+		if err != nil || !guestReset {
+			return
+		}
+		a.mu.Lock()
+		tr := a.transitions[name]
+		a.mu.Unlock()
+		if tr == "stopping" {
+			return
+		}
+
+		a.emitLog(name, "Win10 WHPX cold-reboot: guest requested reboot, restarting in a fresh Hyper-V partition...")
+		c, err := a.client()
+		if err != nil {
+			a.emitLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
+			return
+		}
+		// Wait briefly for QEMU to finish exiting cleanly under -no-reboot.
+		deadline := time.Now().Add(12 * time.Second)
+		for time.Now().Before(deadline) {
+			if watchCtx.Err() != nil {
+				return
+			}
+			vms, err := c.List(watchCtx)
+			if err == nil {
+				stopped := false
+				for _, vm := range vms {
+					if vm.Name == name && vm.State == "stopped" {
+						stopped = true
+						break
+					}
+				}
+				if stopped {
+					break
+				}
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+		if watchCtx.Err() != nil {
+			return
+		}
+		if err := a.StartVM(name); err != nil {
+			a.emitLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
+		}
+	}()
+}
+
 func (a *App) StartVM(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
 	}
+	a.cancelRebootWatcher(name)
+
+	var qmpAddr string
+	if a.needsColdRebootWorkaround() {
+		if port, perr := qmp.AllocateFreePort(); perr == nil {
+			cur, serr := c.Show(context.Background(), name)
+			existing := ""
+			if serr == nil {
+				existing = cur.ExtraArgs
+			}
+			merged := qmp.MergeWin10RebootArgs(existing, port)
+			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
+				a.emitLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
+			} else {
+				qmpAddr = fmt.Sprintf("127.0.0.1:%d", port)
+			}
+		}
+	}
+
 	a.mu.Lock()
 	a.transitions[name] = "starting"
 	delete(a.pendingChanges, name)
@@ -382,6 +511,9 @@ func (a *App) StartVM(name string) error {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		return err
 	}
+	if qmpAddr != "" {
+		a.watchWin10ColdReboot(name, qmpAddr)
+	}
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }
@@ -391,6 +523,7 @@ func (a *App) StopVM(name string, force bool) error {
 	if err != nil {
 		return err
 	}
+	a.cancelRebootWatcher(name)
 	a.mu.Lock()
 	a.transitions[name] = "stopping"
 	a.mu.Unlock()
@@ -445,6 +578,7 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	if err != nil {
 		return err
 	}
+	a.cancelRebootWatcher(name)
 	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
 	if err := c.Delete(context.Background(), name, keepFiles, io.Discard, io.Discard); err != nil {
 		return err
