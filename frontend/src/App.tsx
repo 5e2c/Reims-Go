@@ -257,7 +257,7 @@ export const App: React.FC = () => {
       <div className="app-shell">
         <header className="titlebar" onDoubleClick={() => backend.winToggleMaximise()}>
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">R</span>
+            <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
             reims-go
           </div>
           <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
