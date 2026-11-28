@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 reims-go contributors
+Copyright (c) 2026 Reims-Go contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This license covers reims-go's own code (Go backend and frontend shell) only.
-The portable runtime packages distributed as release assets bundle third-party
-components (QEMU under GPL-2.0, reims-vgpu / reims-ctl / reims-util /
-metal2vulkan under GPL-2.0-or-later OR LGPL-3.0-or-later, and MSYS2 CLANG64
-libraries under their own licenses). Each runtime release ships the matching
-source package, NOTICE.md and licenses/ — see docs/portable-runtime-spec.md §7.

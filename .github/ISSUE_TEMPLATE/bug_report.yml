@@ -1,0 +1,38 @@
+name: Bug 反馈
+description: 报告启动失败、安装异常或界面问题
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简述遇到了什么问题，以及预期行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: env
+    attributes:
+      label: 宿主机环境
+      description: 建议附带 `reims-go doctor` 输出（请勿包含序列号、MAC 地址或 OSK 等敏感信息）。
+      placeholder: |
+        - Windows 版本：例如 Windows 11 24H2 / Windows 10 22H2
+        - CPU / 显卡：例如 i7-12700K / RTX 4070 Ti
+        - Reims-Go 版本：例如 v0.2.0
+        - 运行时版本：例如 runtime-3731afd
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（可选）
+      render: text

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/Nwflower/reims-go">
+  <a href="https://github.com/Nwflower/Reims-Go">
     <img src="./assets/logo.png" width="76" height="76" alt="Reims-Go" />
   </a>
 </p>
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Nwflower/reims-go/releases"><strong>下载</strong></a> ·
+  <a href="https://github.com/Nwflower/Reims-Go/releases"><strong>下载</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#界面">界面</a> ·
   <a href="./docs/roadmap.md">路线图</a>
@@ -51,7 +51,7 @@ Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 
 
 ### 安装
 
-前往 [Releases](https://github.com/Nwflower/reims-go/releases) 下载单文件 `reims-go.exe`，双击即可运行。
+前往 [Releases](https://github.com/Nwflower/Reims-Go/releases) 下载单文件 `reims-go.exe`，双击即可运行。
 
 <details>
 <summary>从源码构建</summary>
@@ -59,8 +59,8 @@ Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 
 需预先安装 [Go](https://go.dev/dl/)、[Node.js](https://nodejs.org)、[pnpm](https://pnpm.io) 与 [Wails](https://wails.io/docs/gettingstarted/installation)：
 
 ```powershell
-git clone https://github.com/Nwflower/reims-go
-cd reims-go
+git clone https://github.com/Nwflower/Reims-Go
+cd Reims-Go
 wails build
 ```
 

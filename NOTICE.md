@@ -1,10 +1,14 @@
 # Third-Party Notices
 
-`reims-go` itself (Go backend and desktop frontend) is licensed separately from the
-portable runtime bundle it invokes as an external child process.
+`Reims-Go` itself (Go backend and desktop frontend) is licensed under the MIT
+License (see `LICENSE`). That license applies to Reims-Go's own code only and
+is separate from the portable runtime bundle it invokes as an external child
+process.
 
 The portable runtime bundle (`reims-runtime-win-x64-<commit>.tar.zst`) contains
-precompiled binaries built from the following upstream open-source projects:
+precompiled binaries built from the following upstream open-source projects.
+Each runtime release ships the matching source package, `NOTICE.md`, and
+`licenses/` (see `docs/portable-runtime-spec.md` §7):
 
 1. **reims-vgpu / reims-ctl**
    - Upstream: https://github.com/steelbrain/reims-vgpu
