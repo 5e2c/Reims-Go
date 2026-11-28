@@ -4,7 +4,7 @@ import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { CachedInstaller, HostReport, Locale, Release, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
-import { backend } from '../wails'
+import { api } from '../wails'
 
 interface Props {
   locale: Locale
@@ -33,11 +33,11 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
   const running = (version: string) => downloads.find((x) => x.status === 'running' && x.subject === version)
   const finishedCount = downloads.filter((x) => x.status !== 'running').length
 
-  const loadCached = () => backend.listInstallers().then((l) => setCached(l ?? [])).catch((e) => onError(tr('failGeneric'), e))
+  const loadCached = () => api.ListInstallers().then((l) => setCached(l ?? [])).catch((e) => onError(tr('failGeneric'), e))
   const loadReleases = () => {
     setReleases(null)
     setReleasesErr('')
-    backend.listOfflineReleases()
+    api.ListOfflineReleases()
       .then((l) => setReleases(l ?? []))
       .catch((e) => setReleasesErr(String(e).replace(/^Error:\s*/, '')))
   }
@@ -48,14 +48,14 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
   const isDownloaded = (v: string) => (cached ?? []).some((c) => c.kind === 'offline' && !c.partial && c.version === v)
 
   const download = (version: string) => {
-    backend.downloadInstaller(version).catch((e) => onError(tr('failDownload'), e))
+    api.DownloadInstaller(version).catch((e) => onError(tr('failDownload'), e))
   }
 
   const remove = async (name: string) => {
     if (confirmDelete !== name) { setConfirmDelete(name); return }
     setConfirmDelete('')
     try {
-      await backend.deleteInstaller(name)
+      await api.DeleteInstaller(name)
       onToast(tr('toastDeleted', { name }))
       loadCached()
     } catch (e) {
@@ -103,7 +103,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                 </div>
                 <div className="row-right">
                   {task ? (
-                    <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => backend.cancelTask(task.id)} />
+                    <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => api.CancelTask(task.id)} />
                   ) : (
                     <>
                       {!c.partial && (c.kind === 'offline' || c.kind === 'online') && (
@@ -155,7 +155,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                 </div>
                 <div className="row-right">
                   {task ? (
-                    <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => backend.cancelTask(task.id)} />
+                    <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => api.CancelTask(task.id)} />
                   ) : done ? (
                     <span className="badge badge-ok">{tr('offlineCached')}</span>
                   ) : (

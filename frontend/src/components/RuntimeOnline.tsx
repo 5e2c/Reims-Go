@@ -4,7 +4,7 @@ import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { InstalledRuntime, Locale, RemoteRuntime, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
-import { backend } from '../wails'
+import { api } from '../wails'
 
 interface Props {
   locale: Locale
@@ -34,7 +34,7 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
     let live = true
     setRemote(null)
     setError('')
-    backend.listRemoteRuntimes()
+    api.ListRemoteRuntimes()
       .then((list) => { if (live) setRemote(list ?? []) })
       .catch((e) => { if (live) setError(String(e).replace(/^Error:\s*/, '')) })
     return () => { live = false }

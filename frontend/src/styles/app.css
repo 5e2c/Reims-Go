@@ -875,3 +875,6 @@ h1, h2, h3, p { margin: 0; }
 .source-sub { font-size: var(--fs-12); color: var(--text-3); }
 .path-text { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); }
 .name-input { width: 260px; }
+
+/* The assistant keeps one size across steps, like macOS setup assistants. */
+.dialog.wizard-dialog { width: 760px; height: min(660px, calc(100vh - 80px)); }

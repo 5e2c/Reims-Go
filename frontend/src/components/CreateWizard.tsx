@@ -4,6 +4,7 @@ import { I18nKey, t } from '../i18n'
 import {
   GUEST_LANG_PRESETS,
   MEMORY_MARKS,
+  controllerLabel,
   defaultGuestLang,
   formatMemory,
   gpuLabel,
@@ -22,7 +23,7 @@ import { CachedInstaller, CreateOpts, HostReport, Locale, Release, ValidationIss
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, PopupSelect, RangeField, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
 import { Modal } from '../ui/dialog'
-import { backend } from '../wails'
+import { api } from '../wails'
 
 /** Reopen the wizard where the user left it (e.g. after a failed create). */
 export interface WizardDraft {
@@ -128,8 +129,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   useEffect(() => {
     if (opts.source_mode !== 'offline' || releases) return
     let live = true
-    backend.listInstallers().then((l) => { if (live) setCached(l ?? []) }).catch(() => {})
-    backend.listOfflineReleases()
+    api.ListInstallers().then((l) => { if (live) setCached(l ?? []) }).catch(() => {})
+    api.ListOfflineReleases()
       .then((list) => {
         if (!live) return
         setReleases(list ?? [])
@@ -149,7 +150,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     setChecking(true)
     const timer = setTimeout(() => {
       const payload = buildPayload()
-      Promise.all([backend.validateCreate(payload), backend.previewCreate(payload)])
+      Promise.all([api.ValidateCreate(payload), api.PreviewCreate(payload)])
         .then(([iss, cmd]) => {
           if (!live) return
           setIssues(iss ?? [])
@@ -163,12 +164,12 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   }, [step, reviewed, opts])
 
   const pickDir = async () => {
-    const dir = await backend.pickDirectory(tr('vmDir'))
+    const dir = await api.PickDirectory(tr('vmDir'))
     if (dir) set({ dir })
   }
 
   const pickFile = async (field: 'installer' | 'disk', pattern: string) => {
-    const f = await backend.pickFile(tr(field === 'installer' ? 'sourceInstaller' : 'sourceDisk'), pattern)
+    const f = await api.PickFile(tr(field === 'installer' ? 'sourceInstaller' : 'sourceDisk'), pattern)
     if (f) set({ [field]: f })
   }
 
@@ -186,7 +187,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
 
 
   return (
-    <Modal title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
+    <Modal className="wizard-dialog" title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
       <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
         {steps.map((key, idx) => {
           const n = idx + 1
@@ -534,6 +535,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
             onName={(name) => set({ name })}
             onPickDir={pickDir}
             onDir={(dir) => set({ dir })}
+            onStartAfter={(start) => set({ start })}
           />
         )}
         </div>
@@ -569,6 +571,7 @@ interface ReviewProps {
   onName: (name: string) => void
   onDir: (dir: string) => void
   onPickDir: () => void
+  onStartAfter: (start: boolean) => void
 }
 
 type Row = { label: string; value: string; mono?: boolean }
@@ -576,7 +579,7 @@ type Row = { label: string; value: string; mono?: boolean }
 const fileName = (p?: string) => (p ?? '').split(/[\\/]/).pop() || (p ?? '')
 
 /** Step ⑤: what will be created, grouped by the step that set it, with the CLI equivalent folded away. */
-const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, command, onEdit, onName, onDir, onPickDir }) => {
+const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, command, onEdit, onName, onDir, onPickDir, onStartAfter }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [copied, setCopied] = useState(false)
   const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
@@ -621,7 +624,7 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
         ...(opts.source_mode !== 'disk'
           ? [{ label: tr('diskSize'), value: tr('summaryDiskGrow', { size: formatMemory(opts.disk_size ?? '') }) }]
           : [{ label: tr('diskMode'), value: tr(opts.disk_mode === 'in-place' ? 'diskModeInPlace' : 'diskModeCopy') }]),
-        { label: tr('diskController'), value: (opts.disk_controller ?? 'nvme').toUpperCase() === 'AHCI' ? 'SATA' : (opts.disk_controller ?? 'nvme').toUpperCase() },
+        { label: tr('diskController'), value: controllerLabel(opts.disk_controller ?? 'nvme') },
       ],
     },
     {
@@ -634,7 +637,6 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
         { label: tr('captureInput'), value: onOff(opts.capture) },
         { label: tr('summarySSH'), value: opts.ssh_port ? tr('summarySSHPort', { n: opts.ssh_port }) : tr('off') },
         { label: tr('summaryLogs'), value: onOff(opts.logs) },
-        { label: tr('summaryStartAfter'), value: onOff(opts.start) },
       ],
     },
   ]
@@ -667,6 +669,10 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
               <Button onClick={onPickDir}>{tr('wizChooseFile')}</Button>
             </div>
           }
+        />
+        <SetRow
+          title={tr('startAfterCreate')}
+          control={<Switch label={tr('startAfterCreate')} checked={!!opts.start} onChange={onStartAfter} />}
         />
       </SetGroup>
 

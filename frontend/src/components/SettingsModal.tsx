@@ -26,7 +26,7 @@ import { DiskCompactResult, DiskResizeResult, HostReport, Locale, Optimization, 
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
-import { backend } from '../wails'
+import { api } from '../wails'
 
 // VM settings (docs/shell-design.md §4): edits are staged here and written in
 // one `reims-ctl set` on Save, because upstream applies every change on the
@@ -44,7 +44,7 @@ const CATS: { id: Cat; label: I18nKey; icon: LucideIcon }[] = [
   { id: 'advanced', label: 'catAdvanced', icon: Wrench },
 ]
 
-type Field = Exclude<keyof SetOpts, 'name'>
+type Field = Exclude<keyof SetOpts, 'name' | 'env'>
 
 const FIELD_CAT: Record<Field, Cat> = {
   guest_lang: 'general',
@@ -194,14 +194,14 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     try {
       const diff: SetOpts = { name: detail.name }
       for (const f of changed) (diff as unknown as Record<string, unknown>)[f] = form[f]
-      const iss = await backend.validateSet(diff)
+      const iss = await api.ValidateSet(diff)
       if (iss && iss.length > 0) {
         setIssues(iss)
         const first = iss.map((i) => FIELD_CAT[i.field as Field]).find(Boolean)
         if (first) setCat(first)
         return
       }
-      await backend.applyVMSettings(diff)
+      await api.ApplyVMSettings(diff)
       onSaved()
     } catch (e) {
       setErr(String(e).replace(/^Error:\s*/, ''))
@@ -442,7 +442,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     setErr('')
     setDiskOpBusy('resize')
     try {
-      const res = await backend.resizeVMDisk(detail.name, resizeInput.trim())
+      const res = await api.ResizeVMDisk(detail.name, resizeInput.trim())
       setResizeResult(res)
       onDiskChanged?.()
     } catch (e) {
@@ -457,7 +457,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     setErr('')
     setDiskOpBusy('compact')
     try {
-      const res = await backend.compactVMDisk(detail.name)
+      const res = await api.CompactVMDisk(detail.name)
       setCompactResult(res)
       onDiskChanged?.()
     } catch (e) {

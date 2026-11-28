@@ -18,7 +18,8 @@ import { currentTask, upsertTask } from './lib/tasks'
 import { AppState, CachedInstaller, CreateOpts, Locale, Task, VMDetail, VMStats } from './types'
 import { TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
-import { backend } from './wails'
+import { api, events } from './wails'
+import { WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
 
@@ -81,7 +82,7 @@ export const App: React.FC = () => {
 
   const refresh = useCallback(async () => {
     try {
-      const s = await backend.getState()
+      const s = await api.GetState()
       setState(s)
       setLoadError('')
       setSelected((cur) => {
@@ -96,9 +97,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refresh()
-    const offState = backend.onStateChanged(() => { refresh() })
+    const offState = events.onStateChanged(() => { refresh() })
     // Logs never pop the panel open (docs/ui-redesign.md §5.2); errors only bump a badge.
-    const offLog = backend.onLog((entry) => {
+    const offLog = events.onLog((entry) => {
       setLogLines((prev) => {
         const next = appendLog(prev, entry)
         const last = next[next.length - 1]
@@ -109,10 +110,10 @@ export const App: React.FC = () => {
       })
     })
     // Tasks (docs/ui-redesign.md §6 B1): seed from the backend, then follow events.
-    backend.getTasks().then((list) => {
+    api.GetTasks().then((list) => {
       setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
     }).catch(() => {})
-    const offTask = backend.onTask((task) => onTaskRef.current(task))
+    const offTask = events.onTask((task) => onTaskRef.current(task))
     return () => { offState(); offLog(); offTask() }
   }, [refresh])
 
@@ -121,7 +122,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!selectedVM) { setDetail(null); setVmStats(null); return }
-    backend.getVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
+    api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
   }, [selectedVM?.name, state])
 
   useEffect(() => {
@@ -129,7 +130,7 @@ export const App: React.FC = () => {
     let live = true
     const vmName = selectedVM.name
     const sample = () => {
-      backend.getVMStats(vmName).then((st) => { if (live) setVmStats(st) }).catch(() => {})
+      api.GetVMStats(vmName).then((st) => { if (live) setVmStats(st) }).catch(() => {})
     }
     sample()
     const timer = window.setInterval(sample, 3000)
@@ -167,24 +168,24 @@ export const App: React.FC = () => {
     .sort((a, b) => b.updated_at - a.updated_at)[0] ?? null
 
   const installRuntime = (commit: string) => {
-    backend.installRuntimeOnline(commit).catch((e) => fail(tr('failRuntime'), e))
+    api.InstallRuntimeOnline(commit).catch((e) => fail(tr('failRuntime'), e))
   }
   const setChannel = (alpha: boolean) => {
-    backend.setRuntimeChannel(alpha ? 'alpha' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
+    api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
   }
-  const cancelTask = (id: string) => { backend.cancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
+  const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
   const importRuntime = async () => {
     try {
-      const file = await backend.pickFile(tr('importRuntime'), '*.tar.zst;*.zip')
+      const file = await api.PickFile(tr('importRuntime'), '*.tar.zst;*.zip')
       if (!file) return
-      await backend.installRuntimeArchive(file)
+      await api.InstallRuntimeArchive(file)
       await refresh()
     } catch (e) {
       fail(tr('failRuntime'), e)
     }
   }
   const folderDone = async () => {
-    const s = await backend.getState().catch(() => null)
+    const s = await api.GetState().catch(() => null)
     if (s) setState(s)
     setSetupStage(s?.active_runtime ? null : 'runtime')
   }
@@ -204,7 +205,7 @@ export const App: React.FC = () => {
   const loadVMLog = async (serial: boolean, name = selectedVM?.name) => {
     if (!name) return
     try {
-      const text = await backend.readVMLogs(name, serial)
+      const text = await api.ReadVMLogs(name, serial)
       if (serial) setSerialLog(text)
       else setQemuLog(text)
     } catch (e) {
@@ -258,13 +259,13 @@ export const App: React.FC = () => {
 
   const attachInstaller = async (name: string, running: boolean) => {
     try {
-      const cached = (await backend.listInstallers()) ?? []
+      const cached = (await api.ListInstallers()) ?? []
       const hasCached = cached.some(
         (x) => !x.partial && (x.kind === 'offline' || x.kind === 'online' || /\.(img|dmg)$/i.test(x.name)),
       )
       let picked = ''
       if (!hasCached) {
-        picked = await backend.pickFile(tr('pickRecoveryTitle'), '*.img;*.dmg')
+        picked = await api.PickFile(tr('pickRecoveryTitle'), '*.img;*.dmg')
         if (!picked) {
           setOnlineRecoveryTarget(name)
           return
@@ -272,7 +273,7 @@ export const App: React.FC = () => {
       }
       setBusy((b) => ({ ...b, [name]: 'attachInstaller' }))
       try {
-        const fileName = await backend.attachInstaller(name, picked)
+        const fileName = await api.AttachInstaller(name, picked)
         toasts.push({
           kind: 'ok',
           title: tr(running ? 'toastInstallerAttachedNextStart' : 'toastInstallerAttached', { name: fileName }),
@@ -294,27 +295,27 @@ export const App: React.FC = () => {
     const name = selectedVM.name
     const isRunning = selectedVM.state === 'running'
     switch (action) {
-      case 'start': return runVMAction(name, action, () => backend.startVM(name))
-      case 'stop': return runVMAction(name, action, () => backend.stopVM(name, false), tr('toastStopped', { name }))
-      case 'forceStop': return runVMAction(name, action, () => backend.stopVM(name, true), tr('toastStopped', { name }))
-      case 'restart': return runVMAction(name, action, () => backend.restartVM(name))
-      case 'eject': return runVMAction(name, action, () => backend.ejectInstaller(name), tr('toastEjected'))
-      case 'finishInstall': return runVMAction(name, action, () => backend.finishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
-      case 'enterRecovery': return runVMAction(name, action, () => backend.enterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
+      case 'start': return runVMAction(name, action, () => api.StartVM(name))
+      case 'stop': return runVMAction(name, action, () => api.StopVM(name, false), tr('toastStopped', { name }))
+      case 'forceStop': return runVMAction(name, action, () => api.StopVM(name, true), tr('toastStopped', { name }))
+      case 'restart': return runVMAction(name, action, () => api.RestartVM(name))
+      case 'eject': return runVMAction(name, action, () => api.EjectInstaller(name), tr('toastEjected'))
+      case 'finishInstall': return runVMAction(name, action, () => api.FinishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
+      case 'enterRecovery': return runVMAction(name, action, () => api.EnterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
       case 'attachInstaller': return attachInstaller(name, isRunning)
-      case 'attachGuestTools': return runVMAction(name, action, () => backend.attachGuestTools(name), tr(isRunning ? 'toastGuestToolsAttachedNextStart' : 'toastGuestToolsAttached'))
-      case 'detachGuestTools': return runVMAction(name, action, () => backend.detachGuestTools(name), tr(isRunning ? 'toastGuestToolsDetachedNextStart' : 'toastGuestToolsDetached'))
+      case 'attachGuestTools': return runVMAction(name, action, () => api.AttachGuestTools(name), tr(isRunning ? 'toastGuestToolsAttachedNextStart' : 'toastGuestToolsAttached'))
+      case 'detachGuestTools': return runVMAction(name, action, () => api.DetachGuestTools(name), tr(isRunning ? 'toastGuestToolsDetachedNextStart' : 'toastGuestToolsDetached'))
       case 'openSharedFolder':
-        return backend.openSharedFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
+        return api.OpenSharedFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'upgradeNVMe':
-        return runVMAction(name, action, () => backend.upgradeDiskToNVMe(name), tr(isRunning ? 'toastNVMeNextStart' : 'toastNVMeReady'))
+        return runVMAction(name, action, () => api.UpgradeDiskToNVMe(name), tr(isRunning ? 'toastNVMeNextStart' : 'toastNVMeReady'))
       case 'exportDiagnostics':
-        return runVMAction(name, action, async () => { await backend.exportDiagnostics(name) }, tr('toastDiagExported'))
+        return runVMAction(name, action, async () => { await api.ExportDiagnostics(name) }, tr('toastDiagExported'))
       case 'cloneVM':
         return setCloneSource(name)
-      case 'type': return typeInto(name, () => backend.typeClipboard(name))
+      case 'type': return typeInto(name, () => api.TypeClipboard(name))
       case 'openFolder':
-        return backend.openVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
+        return api.OpenVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'delete': return setDeleteTarget(name)
     }
   }
@@ -322,14 +323,14 @@ export const App: React.FC = () => {
   const confirmDelete = (keepFiles: boolean) => {
     const name = deleteTarget
     setDeleteTarget(null)
-    if (name) runVMAction(name, 'delete', () => backend.deleteVM(name, keepFiles), tr('toastDeleted', { name }))
+    if (name) runVMAction(name, 'delete', () => api.DeleteVM(name, keepFiles), tr('toastDeleted', { name }))
   }
 
   const confirmOnlineRecovery = () => {
     const name = onlineRecoveryTarget
     setOnlineRecoveryTarget(null)
     if (!name) return
-    backend.downloadAndAttachOnlineRecovery(name, 'latest')
+    api.DownloadAndAttachOnlineRecovery(name, 'latest')
       .then(() => toasts.push({ kind: 'ok', title: tr('toastOnlineRecoveryStarted') }))
       .catch((e) => fail(tr('failAttachInstaller'), e))
   }
@@ -339,7 +340,7 @@ export const App: React.FC = () => {
     setCloneSource(null)
     if (!src) return
     runVMAction(src, 'cloneVM', async () => {
-      await backend.cloneVMCoW(src, cloneName)
+      await api.CloneVMCoW(src, cloneName)
       setSelected(cloneName)
     }, tr('toastCloned', { name: cloneName }))
   }
@@ -403,7 +404,7 @@ export const App: React.FC = () => {
     setShowWizard(false)
     setWizardDraft(null)
     const name = payload.name
-    backend.createVM(payload)
+    api.CreateVM(payload)
       .then(() => {
         toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
         setSelected(name)
@@ -430,7 +431,7 @@ export const App: React.FC = () => {
   }
 
   const setLang = async (l: Locale) => {
-    await backend.setLocale(l)
+    await api.SetLocale(l)
     refresh()
   }
 
@@ -453,7 +454,7 @@ export const App: React.FC = () => {
   return (
     <TooltipProvider>
       <div className="app-shell">
-        <header className="titlebar" onDoubleClick={() => backend.winToggleMaximise()}>
+        <header className="titlebar" onDoubleClick={() => WindowToggleMaximise()}>
           <div className="brand">
             <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
             Reims-Go
@@ -469,9 +470,9 @@ export const App: React.FC = () => {
               {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
             </button>
             <div className="win-controls">
-              <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => backend.winMinimise()}><Minus size={14} /></button>
-              <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => backend.winToggleMaximise()}><Square size={12} /></button>
-              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => backend.requestClose()}><X size={15} /></button>
+              <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => WindowMinimise()}><Minus size={14} /></button>
+              <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => WindowToggleMaximise()}><Square size={12} /></button>
+              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => api.RequestClose()}><X size={15} /></button>
             </div>
           </div>
         </header>
@@ -534,9 +535,9 @@ export const App: React.FC = () => {
                   onDelete={() => setDeleteTarget(selectedVM.name)}
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
                   onCopy={copy}
-                  onTypeText={(text) => typeInto(selectedVM.name, () => backend.typeText(selectedVM.name, text))}
+                  onTypeText={(text) => typeInto(selectedVM.name, () => api.TypeText(selectedVM.name, text))}
                   onToggleBorderless={(enabled) => {
-                    backend.toggleBorderless(selectedVM.name, enabled)
+                    api.ToggleBorderless(selectedVM.name, enabled)
                       .then(() => {
                         toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastBorderlessNextStart' : 'toastBorderlessUpdated') })
                         return refresh()
@@ -544,7 +545,7 @@ export const App: React.FC = () => {
                       .catch((e) => fail(tr('failGeneric'), e))
                   }}
                   onTogglePreventSleep={(enabled) => {
-                    backend.setGuestPreventSleep(selectedVM.name, enabled)
+                    api.SetGuestPreventSleep(selectedVM.name, enabled)
                       .then(() => {
                         toasts.push({ kind: 'ok', title: tr(enabled ? 'toastPreventSleepOn' : 'toastPreventSleepOff') })
                         return refresh()
@@ -552,7 +553,7 @@ export const App: React.FC = () => {
                       .catch((e) => fail(tr('failGuestTools'), e))
                   }}
                   onDeliverFile={() => {
-                    backend.deliverFileToGuest(selectedVM.name)
+                    api.DeliverFileToGuest(selectedVM.name)
                       .then((fileName) => {
                         if (fileName) toasts.push({ kind: 'ok', title: tr('toastFileDelivered', { name: fileName }) })
                       })

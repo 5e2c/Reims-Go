@@ -4,7 +4,7 @@ import { I18nKey, t } from '../i18n'
 import { AppState, DataRootCheck, DataRootChoice, Locale, Task } from '../types'
 import { Button } from '../ui/controls'
 import { recommendedMemoryGB, shortGPUName } from '../lib/format'
-import { backend } from '../wails'
+import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
 interface Props {
@@ -47,7 +47,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    backend.suggestDataRoots().then((list) => {
+    api.SuggestDataRoots().then((list) => {
       const l = list ?? []
       setChoices(l)
       const rec = l.find((c) => c.recommended) ?? l[0]
@@ -58,19 +58,19 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
   useEffect(() => {
     if (!selected) { setCheck(null); return }
     let live = true
-    backend.checkDataRoot(selected).then((c) => { if (live) setCheck(c) }).catch(() => {})
+    api.CheckDataRoot(selected).then((c) => { if (live) setCheck(c) }).catch(() => {})
     return () => { live = false }
   }, [selected])
 
   const browse = async () => {
-    const dir = await backend.pickDirectory(tr('setupTitle')).catch(() => '')
+    const dir = await api.PickDirectory(tr('setupTitle')).catch(() => '')
     if (dir) { setCustom(dir); setCustomMode(true); setSelected(dir) }
   }
 
   const next = async () => {
     setBusy(true)
     try {
-      await backend.completeSetup(selected)
+      await api.CompleteSetup(selected)
       onFolderDone()
     } catch (e) {
       onError(tr('failGeneric'), e)
@@ -154,7 +154,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
   const [enabling, setEnabling] = useState(false)
   const enableWHPX = async () => {
     setEnabling(true)
-    try { await backend.enableWHPX() } catch (e) { onError(tr('failGeneric'), e) } finally { setEnabling(false) }
+    try { await api.EnableWHPX() } catch (e) { onError(tr('failGeneric'), e) } finally { setEnabling(false) }
   }
   const whpxOK = host.whpx === 'ready'
   const gpu = host.recommended_gpu ?? (host.gpus ?? []).find((g) => g.kind !== 'virtual')

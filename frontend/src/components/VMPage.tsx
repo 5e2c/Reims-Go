@@ -24,9 +24,9 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { controllerLabel, formatBytes, formatMemory, formatUptime, graphicsLabel, guestLangLabel, parseMemoryGB, splitLangLabel, sshCommand } from '../lib/format'
+import { controllerLabel, formatBytes, formatMemory, formatUptime, graphicsLabel, guestLangLabel, splitLangLabel, sshCommand } from '../lib/format'
 import { HostReport, Locale, PendingChange, VMDetail, VMStats, VMThumbnail } from '../types'
-import { backend } from '../wails'
+import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { SetGroup, SetRow, Switch } from '../ui/settings'
 
@@ -90,7 +90,7 @@ export const VMPage: React.FC<Props> = ({
     let live = true
     const pull = () => {
       if (document.hidden) return
-      backend.getVMThumbnail(name).then((t) => { if (live && t.data_url) setThumb(t) }).catch(() => {})
+      api.GetVMThumbnail(name).then((t) => { if (live && t.data_url) setThumb(t) }).catch(() => {})
     }
     pull()
     const timer = running ? window.setInterval(pull, 5000) : undefined
@@ -190,8 +190,10 @@ export const VMPage: React.FC<Props> = ({
     ]
     : []
 
-  const memGB = detail ? (parseMemoryGB(detail.memory) ?? 0) : 0
-  const memPct = running && stats && memGB > 0 ? Math.min(100, (stats.memory_rss_bytes / (memGB * 1024 ** 3)) * 100) : 0
+  // QEMU's working set runs a little above the guest's RAM, so the bar is the
+  // share of host memory it takes (the label says "host memory").
+  const hostBytes = (host.total_ram_gb || 0) * 1024 ** 3
+  const memPct = running && stats && hostBytes > 0 ? Math.min(100, (stats.memory_rss_bytes / hostBytes) * 100) : 0
 
   return (
     <div className="page vm-page">
@@ -383,7 +385,7 @@ export const VMPage: React.FC<Props> = ({
         const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
-        const needsUpgrade = gtConnected && (detail.guest_tools_agent_version ?? 0) > 0 && (detail.guest_tools_agent_version ?? 0) < 2
+        const needsUpgrade = gtConnected && (detail.guest_tools_agent_version ?? 0) > 0 && (detail.guest_tools_agent_version ?? 0) < 3
         const gtStatus = gtConnected
           ? [tr('guestToolsConnected'), gtMountMode === 'webdav' ? tr('guestToolsModeWebDAV') : gtMountMode === 'sync' ? tr('guestToolsModeSync') : ''].filter(Boolean).join(' · ')
           : detail.guest_tools_configured ? tr('guestToolsReady') : tr('gtNotInstalledDesc')

@@ -4,7 +4,7 @@ import { I18nKey, t } from '../i18n'
 import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, AppUpdateInfo, Locale, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
-import { backend } from '../wails'
+import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
 interface Props {
@@ -32,7 +32,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
     setCheckingUpdate(true)
     setUpdateErr('')
     try {
-      const info = await backend.checkAppUpdate(force)
+      const info = await api.CheckAppUpdate(force)
       setAppUpdate(info)
     } catch (e) {
       setUpdateErr(String(e).replace(/^Error:\s*/, ''))
@@ -67,20 +67,20 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
 
   const enableWHPX = async () => {
     setEnabling(true)
-    await guard(() => backend.enableWHPX())()
+    await guard(() => api.EnableWHPX())()
     setEnabling(false)
   }
 
   const pickDataRoot = guard(async () => {
-    const dir = await backend.pickDirectory(tr('hostDataRoot'))
-    if (dir) await backend.setDataRoot(dir)
+    const dir = await api.PickDirectory(tr('hostDataRoot'))
+    if (dir) await api.SetDataRoot(dir)
   })
 
   const importRuntime = async () => {
     setImporting(true)
     await guard(async () => {
-      const file = await backend.pickFile(tr('importRuntime'), '*.tar.zst;*.zip')
-      if (file) await backend.installRuntimeArchive(file)
+      const file = await api.PickFile(tr('importRuntime'), '*.tar.zst;*.zip')
+      if (file) await api.InstallRuntimeArchive(file)
     })()
     setImporting(false)
   }
@@ -148,7 +148,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
                 <div className="row-sub">{rt.manifest.qemu_version.replace(/^QEMU emulator version\s*/i, 'QEMU ')}</div>
               </div>
               <div className="row-right">
-                <Button onClick={guard(() => backend.useRuntime(rt.commit))}>{tr('activate')}</Button>
+                <Button onClick={guard(() => api.UseRuntime(rt.commit))}>{tr('activate')}</Button>
               </div>
             </div>
           ))}
@@ -186,7 +186,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
                   aria-label={tr('autoPinPCores')}
                   disabled={!pcoreOpt?.supported}
                   checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
-                  onChange={(e) => guard(() => backend.setAutoPinPCores(e.target.checked))()}
+                  onChange={(e) => guard(() => api.SetAutoPinPCores(e.target.checked))()}
                 />
                 <span className="slider" />
               </label>
@@ -203,7 +203,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
                   type="checkbox"
                   aria-label={tr('minimizeToTray')}
                   checked={config.minimize_to_tray !== false}
-                  onChange={(e) => guard(() => backend.setMinimizeToTray(e.target.checked))()}
+                  onChange={(e) => guard(() => api.SetMinimizeToTray(e.target.checked))()}
                 />
                 <span className="slider" />
               </label>
@@ -237,7 +237,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
                 <Button
                   variant="primary"
                   icon={<Download size={14} />}
-                  onClick={() => guard(() => backend.openURL(appUpdate.page_url || appUpdate.download_url || ''))()}
+                  onClick={() => guard(() => api.OpenURL(appUpdate.page_url || appUpdate.download_url || ''))()}
                 >
                   {tr('appDownloadUpdate')}
                 </Button>
