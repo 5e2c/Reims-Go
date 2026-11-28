@@ -17,13 +17,38 @@ export function recommendedMemoryGB(host: HostReport): number {
   return MEMORY_CHOICES.reduce((best, m) => (m <= limit ? m : best), MEMORY_CHOICES[0])
 }
 
-/** "16G" / "16384M" / "16GiB" → "16 GB". Unknown shapes pass through. */
-export function formatMemory(raw: string): string {
+/** Memory sizes offered as quick picks, in GB. */
+export const MEMORY_MARKS = MEMORY_CHOICES
+
+/**
+ * Largest memory size in GB that still fits the same limits
+ * recommendedMemoryGB applies; above it the settings slider turns amber.
+ */
+export function memorySafeLimitGB(host: HostReport): number {
+  let limit = host.total_ram_gb * 0.6
+  if (host.commit_avail_gb > 0) limit = Math.min(limit, host.commit_avail_gb - 3)
+  return Math.max(Math.floor(limit), recommendedMemoryGB(host))
+}
+
+/** vCPU count suggested for a new VM; same rule as the create wizard. */
+export function recommendedCPUs(host: HostReport): number {
+  const rec = host.logical_cpus >= 12 ? 8 : 4
+  return host.logical_cpus > 0 ? Math.min(rec, host.logical_cpus) : rec
+}
+
+/** "16G" / "16384M" / "16GiB" → 16. Null when the shape is unknown. */
+export function parseMemoryGB(raw: string | undefined): number | null {
   const m = /^\s*(\d+(?:\.\d+)?)\s*([KMGT])?(?:i?B)?\s*$/i.exec(raw ?? '')
-  if (!m) return raw
+  if (!m) return null
   const n = Number(m[1])
   const unit = (m[2] ?? 'M').toUpperCase()
-  const gb = unit === 'T' ? n * 1024 : unit === 'G' ? n : unit === 'M' ? n / 1024 : n / 1024 / 1024
+  return unit === 'T' ? n * 1024 : unit === 'G' ? n : unit === 'M' ? n / 1024 : n / 1024 / 1024
+}
+
+/** "16G" / "16384M" / "16GiB" → "16 GB". Unknown shapes pass through. */
+export function formatMemory(raw: string): string {
+  const gb = parseMemoryGB(raw)
+  if (gb === null) return raw
   const rounded = gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10
   return `${rounded} GB`
 }
@@ -127,3 +152,4 @@ export function recommendedResolution(host: HostReport): string {
   const rec = recommendedDisplayPresets(host).find((p) => p.recommended)
   return rec?.resolution ?? '1920x1080'
 }
+

@@ -10,16 +10,18 @@ interface Props {
   /** While false, Esc / outside click / ✕ are ignored (e.g. during a create). */
   dismissable?: boolean
   onClose: () => void
+  /** Extra class on the dialog box, e.g. a wider variant. */
+  className?: string
   children: React.ReactNode
 }
 
 /** Modal frame: head with title and ✕; children supply body/steps/foot sections. */
-export const Modal: React.FC<Props> = ({ title, subtitle, closeLabel, dismissable = true, onClose, children }) => (
+export const Modal: React.FC<Props> = ({ title, subtitle, closeLabel, dismissable = true, onClose, className, children }) => (
   <RDialog.Root open onOpenChange={(open) => { if (!open && dismissable) onClose() }}>
     <RDialog.Portal>
       <RDialog.Overlay className="overlay" />
       <RDialog.Content
-        className="dialog"
+        className={className ? `dialog ${className}` : 'dialog'}
         onInteractOutside={(e) => e.preventDefault()}
         // Focus the first form field rather than ✕, so the close tooltip doesn't pop on open.
         onOpenAutoFocus={(e) => {

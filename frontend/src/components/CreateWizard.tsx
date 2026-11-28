@@ -1,7 +1,7 @@
 import { ChevronRight, CircleAlert, CircleCheck, Check, Copy } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { formatMemory, gpuLabel, recommendedDisplayPresets, recommendedMemoryGB, recommendedResolution, shortGPUName } from '../lib/format'
+import { formatMemory, gpuLabel, recommendedCPUs, recommendedDisplayPresets, recommendedMemoryGB, recommendedResolution, shortGPUName } from '../lib/format'
 import { CachedInstaller, CreateOpts, HostReport, Locale, Release, ValidationIssue } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -52,7 +52,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     macos: '',
     offline: true,
     installer: '',
-    cpus: host.logical_cpus >= 12 ? 8 : 4,
+    cpus: recommendedCPUs(host),
     memory: `${recommendedMemoryGB(host)}G`,
     disk_size: '128G',
     disk: '',
