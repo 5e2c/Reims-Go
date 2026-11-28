@@ -28,6 +28,8 @@ export function DeleteInstaller(arg1:string):Promise<void>;
 
 export function DeleteVM(arg1:string,arg2:boolean):Promise<void>;
 
+export function DeliverFileToGuest(arg1:string):Promise<string>;
+
 export function DetachGuestTools(arg1:string):Promise<void>;
 
 export function DismissTask(arg1:string):Promise<void>;
@@ -52,6 +54,8 @@ export function GetTasks():Promise<Array<main.Task>>;
 
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
+export function GetVMStats(arg1:string):Promise<main.VMStats>;
+
 export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
 
 export function InstallRuntimeOnline(arg1:string):Promise<string>;
@@ -74,7 +78,11 @@ export function PickFile(arg1:string,arg2:string):Promise<string>;
 
 export function PreviewCreate(arg1:reims.CreateOpts):Promise<string>;
 
+export function QuitApp():Promise<void>;
+
 export function ReadVMLogs(arg1:string,arg2:boolean):Promise<string>;
+
+export function RequestClose():Promise<void>;
 
 export function RestartVM(arg1:string):Promise<void>;
 
@@ -82,15 +90,23 @@ export function SetAutoPinPCores(arg1:boolean):Promise<void>;
 
 export function SetDataRoot(arg1:string):Promise<void>;
 
+export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
+
 export function SetLocale(arg1:string):Promise<void>;
 
+export function SetMinimizeToTray(arg1:boolean):Promise<void>;
+
 export function SetRuntimeChannel(arg1:string):Promise<void>;
+
+export function ShowMainWindow():Promise<void>;
 
 export function StartVM(arg1:string):Promise<void>;
 
 export function StopVM(arg1:string,arg2:boolean):Promise<void>;
 
 export function SuggestDataRoots():Promise<Array<main.DataRootChoice>>;
+
+export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 
 export function TypeClipboard(arg1:string):Promise<number>;
 

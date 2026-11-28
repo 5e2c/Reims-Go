@@ -12,10 +12,10 @@ import { HOST_ID, INSTALLERS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
-import { recommendedMemoryGB } from './lib/format'
+import { recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { currentTask, upsertTask } from './lib/tasks'
-import { AppState, CachedInstaller, CreateOpts, Locale, Task, VMDetail } from './types'
+import { AppState, CachedInstaller, CreateOpts, Locale, Task, VMDetail, VMStats } from './types'
 import { TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { backend } from './wails'
@@ -46,6 +46,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null)
   const [selected, setSelected] = useState<string>(HOST_ID)
   const [detail, setDetail] = useState<VMDetail | null>(null)
+  const [vmStats, setVmStats] = useState<VMStats | null>(null)
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
@@ -119,9 +120,21 @@ export const App: React.FC = () => {
   const selectedVM = selected !== HOST_ID ? vms.find((v) => v.name === selected) : undefined
 
   useEffect(() => {
-    if (!selectedVM) { setDetail(null); return }
+    if (!selectedVM) { setDetail(null); setVmStats(null); return }
     backend.getVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
   }, [selectedVM?.name, state])
+
+  useEffect(() => {
+    if (!selectedVM) { setVmStats(null); return }
+    let live = true
+    const vmName = selectedVM.name
+    const sample = () => {
+      backend.getVMStats(vmName).then((st) => { if (live) setVmStats(st) }).catch(() => {})
+    }
+    sample()
+    const timer = window.setInterval(sample, 3000)
+    return () => { live = false; window.clearInterval(timer) }
+  }, [selectedVM?.name, selectedVM?.state])
 
   const locale: Locale = state?.config.locale ?? 'zh-CN'
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -369,7 +382,7 @@ export const App: React.FC = () => {
         disk_controller: 'nvme',
         graphics: 'reims-vgpu',
         gpu: state.host.recommended_gpu?.vulkan_icd ?? 'auto',
-        resolution: '1920x1080',
+        resolution: recommendedResolution(state.host),
         displays: 1,
         borderless: false,
         capture: false,
@@ -457,7 +470,7 @@ export const App: React.FC = () => {
             <div className="win-controls">
               <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => backend.winMinimise()}><Minus size={14} /></button>
               <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => backend.winToggleMaximise()}><Square size={12} /></button>
-              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => backend.winQuit()}><X size={15} /></button>
+              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => backend.requestClose()}><X size={15} /></button>
             </div>
           </div>
         </header>
@@ -511,6 +524,7 @@ export const App: React.FC = () => {
                   name={selectedVM.name}
                   state={effectiveState}
                   detail={detail}
+                  stats={vmStats}
                   host={state.host}
                   pending={pending}
                   busyAction={busy[selectedVM.name]}
@@ -520,6 +534,29 @@ export const App: React.FC = () => {
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
                   onCopy={copy}
                   onTypeText={(text) => typeInto(selectedVM.name, () => backend.typeText(selectedVM.name, text))}
+                  onToggleBorderless={(enabled) => {
+                    backend.toggleBorderless(selectedVM.name, enabled)
+                      .then(() => {
+                        toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastBorderlessNextStart' : 'toastBorderlessUpdated') })
+                        return refresh()
+                      })
+                      .catch((e) => fail(tr('failGeneric'), e))
+                  }}
+                  onTogglePreventSleep={(enabled) => {
+                    backend.setGuestPreventSleep(selectedVM.name, enabled)
+                      .then(() => {
+                        toasts.push({ kind: 'ok', title: tr(enabled ? 'toastPreventSleepOn' : 'toastPreventSleepOff') })
+                        return refresh()
+                      })
+                      .catch((e) => fail(tr('failGuestTools'), e))
+                  }}
+                  onDeliverFile={() => {
+                    backend.deliverFileToGuest(selectedVM.name)
+                      .then((fileName) => {
+                        if (fileName) toasts.push({ kind: 'ok', title: tr('toastFileDelivered', { name: fileName }) })
+                      })
+                      .catch((e) => fail(tr('failGuestTools'), e))
+                  }}
                 />
               ) : (
                 <HostView

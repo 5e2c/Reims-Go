@@ -18,6 +18,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -57,6 +58,10 @@ type App struct {
 	nextWatcherID  uint64
 	stopPoll       context.CancelFunc
 	guestTools     *guesttools.Server
+	trayMgr        *tray.Manager
+	allowQuit      bool
+	lastVMs        []reims.VMListItem
+	procSamples    map[string]host.ProcessSample
 	recentLogs     []string
 	needsSetup     bool
 }
@@ -72,6 +77,7 @@ func NewApp() *App {
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
 		rebootWatchers: make(map[string]rebootWatcherEntry),
+		procSamples:    make(map[string]host.ProcessSample),
 	}
 }
 
@@ -79,8 +85,22 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	pollCtx, cancel := context.WithCancel(ctx)
 	a.stopPoll = cancel
+	a.startTray()
 	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
+}
+
+func (a *App) beforeClose(ctx context.Context) bool {
+	a.mu.Lock()
+	allow := a.allowQuit
+	toTray := a.cfg.ShouldMinimizeToTray()
+	hasTray := a.trayMgr != nil
+	a.mu.Unlock()
+	if !allow && toTray && hasTray {
+		wailsRuntime.WindowHide(ctx)
+		return true
+	}
+	return false
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -95,7 +115,12 @@ func (a *App) shutdown(ctx context.Context) {
 		delete(a.rebootWatchers, name)
 	}
 	gt := a.guestTools
+	tm := a.trayMgr
+	a.trayMgr = nil
 	a.mu.Unlock()
+	if tm != nil {
+		tm.Close()
+	}
 	if gt != nil {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = gt.Close(shutCtx)
@@ -131,8 +156,14 @@ func (a *App) pollVMs(ctx context.Context) {
 			a.mu.Lock()
 			loc := a.cfg.Locale
 			autoPin := a.cfg.AutoPinPCores
+			a.lastVMs = append([]reims.VMListItem(nil), vms...)
+			tm := a.trayMgr
+			runningCount := 0
 			var b strings.Builder
 			for _, vm := range vms {
+				if vm.State == "running" {
+					runningCount++
+				}
 				if tr, ok := a.transitions[vm.Name]; ok {
 					if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
 						delete(a.transitions, vm.Name)
@@ -151,6 +182,17 @@ func (a *App) pollVMs(ctx context.Context) {
 			}
 			sig := b.String()
 			a.mu.Unlock()
+			if tm != nil {
+				if runningCount > 0 {
+					if loc == i18n.ZhCN {
+						tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d 台虚拟机运行中", runningCount))
+					} else {
+						tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d VM(s) running", runningCount))
+					}
+				} else {
+					tm.UpdateTooltip("Reims-Go")
+				}
+			}
 			for _, cand := range toPin {
 				vmCPUs := 0
 				if c, cerr := a.client(); cerr == nil {
@@ -326,6 +368,100 @@ func (a *App) SetAutoPinPCores(enabled bool) error {
 	return config.Save("", a.cfg)
 }
 
+func (a *App) SetMinimizeToTray(enabled bool) error {
+	a.mu.Lock()
+	v := enabled
+	a.cfg.MinimizeToTray = &v
+	err := config.Save("", a.cfg)
+	a.mu.Unlock()
+	return err
+}
+
+// ShowMainWindow restores and focuses the Wails window from the system tray.
+func (a *App) ShowMainWindow() {
+	if a.ctx == nil {
+		return
+	}
+	wailsRuntime.WindowUnminimise(a.ctx)
+	wailsRuntime.WindowShow(a.ctx)
+}
+
+// RequestClose handles the custom titlebar close button: hides to system tray
+// when MinimizeToTray is enabled, or quits the application otherwise.
+func (a *App) RequestClose() {
+	if a.ctx == nil {
+		return
+	}
+	a.mu.Lock()
+	toTray := a.cfg.ShouldMinimizeToTray()
+	hasTray := a.trayMgr != nil
+	a.mu.Unlock()
+	if toTray && hasTray {
+		wailsRuntime.WindowHide(a.ctx)
+		return
+	}
+	a.QuitApp()
+}
+
+// QuitApp exits Reims-Go completely (bypassing minimize-to-tray).
+func (a *App) QuitApp() {
+	a.mu.Lock()
+	a.allowQuit = true
+	a.mu.Unlock()
+	if a.ctx != nil {
+		wailsRuntime.Quit(a.ctx)
+	}
+}
+
+func (a *App) startTray() {
+	mgr, err := tray.Start(trayIconPNG, "Reims-Go", tray.Callbacks{
+		OnShow: func() {
+			a.ShowMainWindow()
+		},
+		OnStartVM: func(name string) {
+			_ = a.StartVM(name)
+		},
+		OnStopVM: func(name string) {
+			_ = a.StopVM(name, false)
+		},
+		OnOpenSharedDir: func(name string) {
+			_ = a.OpenSharedFolder(name)
+		},
+		OnQuit: func() {
+			a.QuitApp()
+		},
+		GetSnapshot: func() tray.Snapshot {
+			a.mu.Lock()
+			loc := a.cfg.Locale
+			cached := append([]reims.VMListItem(nil), a.lastVMs...)
+			a.mu.Unlock()
+			if len(cached) == 0 {
+				if vms, err := a.listVMsInternal(context.Background()); err == nil {
+					cached = vms
+				}
+			}
+			items := make([]tray.VMItem, 0, len(cached))
+			for _, vm := range cached {
+				items = append(items, tray.VMItem{
+					Name:    vm.Name,
+					Running: vm.State == "running",
+				})
+			}
+			return tray.Snapshot{
+				LocaleZh: loc == i18n.ZhCN,
+				VMs:      items,
+			}
+		},
+	})
+	if err != nil {
+		a.emitLog("app", "Warning: system tray unavailable: "+err.Error())
+		return
+	}
+	a.mu.Lock()
+	a.trayMgr = mgr
+	a.mu.Unlock()
+}
+
 func (a *App) SetDataRoot(dir string) error {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -457,6 +593,12 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		}
 		if opts.GPU != "" && opts.GPU != cur.GPU {
 			diffs = append(diffs, PendingChange{Field: "gpu", From: cur.GPU, To: opts.GPU})
+		}
+		if opts.Displays > 0 && opts.Displays != cur.Displays {
+			diffs = append(diffs, PendingChange{Field: "displays", From: fmt.Sprintf("%d", cur.Displays), To: fmt.Sprintf("%d", opts.Displays)})
+		}
+		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
+			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
 		}
 		if len(diffs) > 0 {
 			a.mu.Lock()

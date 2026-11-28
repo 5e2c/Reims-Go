@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { recommendedMemoryGB, shortGPUName } from '../lib/format'
+import { recommendedDisplayPresets, recommendedMemoryGB, shortGPUName } from '../lib/format'
 import {
   applyKernelIrqchip,
   findOptimization,
@@ -242,6 +242,34 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
                 </select>
                 {realGPUs.length === 0 && <span className="hint warn">{tr('gpuUnavailableHint')}</span>}
               </div>
+              <div className="field">
+                <label className="field-label" htmlFor="set-res">{tr('resolution')}</label>
+                <div className="presets">
+                  {recommendedDisplayPresets(host).map((p) => (
+                    <button
+                      key={p.resolution}
+                      type="button"
+                      className="preset"
+                      aria-pressed={form.resolution === p.resolution}
+                      onClick={() => set({ resolution: p.resolution })}
+                    >
+                      {p.label}
+                      {p.hidpi && <span className="preset-tag">{tr('hidpiPresetBadge')}</span>}
+                      {p.recommended && <span className="preset-tag">· {tr('recommendedBadge')}</span>}
+                    </button>
+                  ))}
+                </div>
+                {host.primary_display && (
+                  <span className="hint">
+                    {tr('hostDisplayHint', {
+                      w: host.primary_display.width,
+                      h: host.primary_display.height,
+                      scale: host.primary_display.scale_pct || 100,
+                      rec: host.recommended_resolution || '1920x1080',
+                    })}
+                  </span>
+                )}
+              </div>
               <div className="field-row">
                 <div className="field">
                   <label className="field-label" htmlFor="set-res">{tr('resolution')}</label>
@@ -252,7 +280,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
                   <input id="set-displays" className="input" type="number" min={1} max={4} value={form.displays ?? 1} onChange={(e) => set({ displays: Number(e.target.value) })} />
                 </div>
               </div>
-              {check('borderless', 'borderless')}
+              {(host.displays?.length ?? 0) > 1 && (
+                <span className="hint">{tr('multiDisplayHint', { n: host.displays?.length ?? 1 })}</span>
+              )}
+              {check('borderless', 'fullscreenLaunch')}
+              <span className="hint">{tr('fullscreenLaunchHint')}</span>
             </>
           )}
 
@@ -261,6 +293,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
             <>
               {check('capture', 'captureInput')}
               <span className="hint">{tr('captureInputHint')}</span>
+              <span className="hint">{tr('macKeymapHint')}</span>
             </>
           )}
 

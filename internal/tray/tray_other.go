@@ -1,0 +1,13 @@
+//go:build !windows
+
+package tray
+
+// Manager is a no-op stub on non-Windows platforms.
+type Manager struct{}
+
+func Start(_ []byte, _ string, _ Callbacks) (*Manager, error) {
+	return &Manager{}, nil
+}
+
+func (m *Manager) UpdateTooltip(_ string) {}
+func (m *Manager) Close()                 {}

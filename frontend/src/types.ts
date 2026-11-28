@@ -7,6 +7,39 @@ export interface Config {
   auto_pin_pcores: boolean
   default_gpu?: string
   runtime_channel?: 'stable' | 'candidate' | ''
+  minimize_to_tray?: boolean
+}
+
+export interface DisplayInfo {
+  name?: string
+  width: number
+  height: number
+  scale_pct: number
+  refresh_hz?: number
+  primary: boolean
+}
+
+export interface DisplayPreset {
+  resolution: string
+  label: string
+  hidpi: boolean
+  recommended?: boolean
+}
+
+export interface VMStats {
+  name: string
+  running: boolean
+  pid?: number
+  cpu_percent: number
+  memory_rss_bytes: number
+  memory_private_bytes: number
+  disk_actual_bytes: number
+  disk_virtual_bytes: number
+  disk_format?: string
+  uptime_seconds: number
+  guest_tools_connected: boolean
+  guest_tools_mount_mode?: string
+  guest_tools_sleep_guard: boolean
 }
 
 export interface GPUInfo {
@@ -63,6 +96,10 @@ export interface HostReport {
   needs_cold_reboot_workaround?: boolean
   gpus: GPUInfo[]
   recommended_gpu?: GPUInfo
+  displays?: DisplayInfo[]
+  primary_display?: DisplayInfo
+  recommended_resolution?: string
+  display_presets?: DisplayPreset[]
 }
 
 export interface RuntimeManifest {
@@ -154,6 +191,10 @@ export interface VMDetail {
   guest_tools_attached?: boolean
   guest_tools_configured?: boolean
   guest_tools_connected?: boolean
+  guest_tools_mount_mode?: string
+  guest_tools_prevent_sleep?: boolean
+  guest_tools_sleep_active?: boolean
+  guest_tools_agent_version?: number
   shared_dir?: string
 }
 

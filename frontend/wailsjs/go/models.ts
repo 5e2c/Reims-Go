@@ -7,6 +7,7 @@ export namespace config {
 	    auto_pin_pcores: boolean;
 	    default_gpu?: string;
 	    runtime_channel?: string;
+	    minimize_to_tray?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -20,6 +21,7 @@ export namespace config {
 	        this.auto_pin_pcores = source["auto_pin_pcores"];
 	        this.default_gpu = source["default_gpu"];
 	        this.runtime_channel = source["runtime_channel"];
+	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
 	}
 
@@ -27,6 +29,46 @@ export namespace config {
 
 export namespace host {
 	
+	export class DisplayInfo {
+	    name?: string;
+	    width: number;
+	    height: number;
+	    scale_pct: number;
+	    refresh_hz?: number;
+	    primary: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DisplayInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.scale_pct = source["scale_pct"];
+	        this.refresh_hz = source["refresh_hz"];
+	        this.primary = source["primary"];
+	    }
+	}
+	export class DisplayPreset {
+	    resolution: string;
+	    label: string;
+	    hidpi: boolean;
+	    recommended?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DisplayPreset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.resolution = source["resolution"];
+	        this.label = source["label"];
+	        this.hidpi = source["hidpi"];
+	        this.recommended = source["recommended"];
+	    }
+	}
 	export class GPUInfo {
 	    name: string;
 	    vulkan_icd: string;
@@ -112,6 +154,10 @@ export namespace host {
 	    needs_cold_reboot_workaround: boolean;
 	    gpus: GPUInfo[];
 	    recommended_gpu?: GPUInfo;
+	    displays?: DisplayInfo[];
+	    primary_display?: DisplayInfo;
+	    recommended_resolution?: string;
+	    display_presets?: DisplayPreset[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Report(source);
@@ -147,6 +193,10 @@ export namespace host {
 	        this.needs_cold_reboot_workaround = source["needs_cold_reboot_workaround"];
 	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
 	        this.recommended_gpu = this.convertValues(source["recommended_gpu"], GPUInfo);
+	        this.displays = this.convertValues(source["displays"], DisplayInfo);
+	        this.primary_display = this.convertValues(source["primary_display"], DisplayInfo);
+	        this.recommended_resolution = source["recommended_resolution"];
+	        this.display_presets = this.convertValues(source["display_presets"], DisplayPreset);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -371,6 +421,42 @@ export namespace main {
 	        this.updated_at = source["updated_at"];
 	    }
 	}
+	export class VMStats {
+	    name: string;
+	    running: boolean;
+	    pid?: number;
+	    cpu_percent: number;
+	    memory_rss_bytes: number;
+	    memory_private_bytes: number;
+	    disk_actual_bytes: number;
+	    disk_virtual_bytes: number;
+	    disk_format?: string;
+	    uptime_seconds: number;
+	    guest_tools_connected: boolean;
+	    guest_tools_mount_mode?: string;
+	    guest_tools_sleep_guard: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.running = source["running"];
+	        this.pid = source["pid"];
+	        this.cpu_percent = source["cpu_percent"];
+	        this.memory_rss_bytes = source["memory_rss_bytes"];
+	        this.memory_private_bytes = source["memory_private_bytes"];
+	        this.disk_actual_bytes = source["disk_actual_bytes"];
+	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
+	        this.disk_format = source["disk_format"];
+	        this.uptime_seconds = source["uptime_seconds"];
+	        this.guest_tools_connected = source["guest_tools_connected"];
+	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
+	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
+	    }
+	}
 
 }
 
@@ -513,6 +599,10 @@ export namespace reims {
 	    guest_tools_attached: boolean;
 	    guest_tools_configured: boolean;
 	    guest_tools_connected: boolean;
+	    guest_tools_mount_mode?: string;
+	    guest_tools_prevent_sleep: boolean;
+	    guest_tools_sleep_active: boolean;
+	    guest_tools_agent_version?: number;
 	    shared_dir?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -553,6 +643,10 @@ export namespace reims {
 	        this.guest_tools_attached = source["guest_tools_attached"];
 	        this.guest_tools_configured = source["guest_tools_configured"];
 	        this.guest_tools_connected = source["guest_tools_connected"];
+	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
+	        this.guest_tools_prevent_sleep = source["guest_tools_prevent_sleep"];
+	        this.guest_tools_sleep_active = source["guest_tools_sleep_active"];
+	        this.guest_tools_agent_version = source["guest_tools_agent_version"];
 	        this.shared_dir = source["shared_dir"];
 	    }
 	}

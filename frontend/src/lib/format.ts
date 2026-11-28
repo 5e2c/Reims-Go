@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import { GPUInfo, HostReport, Locale, VMDetail } from '../types'
+import { DisplayPreset, GPUInfo, HostReport, Locale, VMDetail } from '../types'
 
 // Human-readable values for the main view (docs/ui-redesign.md §4.3).
 // Raw values stay available under "Technical details".
@@ -78,4 +78,52 @@ export function graphicsLabel(locale: Locale, d: VMDetail, host: HostReport): st
 
 export function sshCommand(port: number): string {
   return `ssh -p ${port} 127.0.0.1`
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = bytes
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  const digits = v >= 100 || i === 0 ? 0 : v >= 10 ? 1 : 2
+  return `${v.toFixed(digits)} ${units[i]}`
+}
+
+export function formatUptime(sec: number, locale: Locale): string {
+  if (!sec || sec <= 0) return '—'
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  if (locale === 'zh-CN') {
+    if (h > 0) return `${h}小时 ${m}分`
+    if (m > 0) return `${m}分 ${s}秒`
+    return `${s}秒`
+  }
+  if (h > 0) return `${h}h ${m}m`
+  if (m > 0) return `${m}m ${s}s`
+  return `${s}s`
+}
+
+const DEFAULT_DISPLAY_PRESETS: DisplayPreset[] = [
+  { resolution: '1920x1080', label: '1920 × 1080', hidpi: false, recommended: true },
+  { resolution: '2560x1440', label: '2560 × 1440', hidpi: false },
+  { resolution: '2880x1800', label: '2880 × 1800', hidpi: true },
+  { resolution: '3840x2160', label: '3840 × 2160', hidpi: true },
+]
+
+export function recommendedDisplayPresets(host: HostReport): DisplayPreset[] {
+  if (host.display_presets && host.display_presets.length > 0) {
+    return host.display_presets
+  }
+  return DEFAULT_DISPLAY_PRESETS
+}
+
+export function recommendedResolution(host: HostReport): string {
+  if (host.recommended_resolution) return host.recommended_resolution
+  const rec = recommendedDisplayPresets(host).find((p) => p.recommended)
+  return rec?.resolution ?? '1920x1080'
 }

@@ -12,6 +12,9 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+//go:embed assets/logo.png
+var trayIconPNG []byte
+
 func main() {
 	app := NewApp()
 	err := wails.Run(&options.App{
@@ -35,8 +38,9 @@ func main() {
 				DarkModeBorder:     windows.RGB(58, 58, 62),
 			},
 		},
-		OnStartup:  app.startup,
-		OnShutdown: app.shutdown,
+		OnStartup:     app.startup,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
 		Bind: []any{
 			app,
 		},

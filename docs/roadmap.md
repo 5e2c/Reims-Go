@@ -7,7 +7,8 @@ flowchart LR
     M0["M0 便携包与环境验证\n（2–3 天）"] --> M1["M1 Go 核心层与 CLI\n（1 周）"]
     M1 --> M2["M2 Wails 桌面 GUI MVP\n（1–2 周）"]
     M2 --> M3["M3 硬件调优与 CoW/QMP\n（1–2 周）"]
-    M3 --> M4["M4 CI 自动构建与发版\n（1 周）"]
+    M3 --> M4["M4 CI 自动构建与发版\n（v0.2.1）"]
+    M4 --> M5["M5 macOS 日常主力体验\n（v0.2.2+）"]
 ```
 
 ---
@@ -112,9 +113,60 @@ flowchart LR
 
 ---
 
+## M5（v0.2.2+）：macOS 日常主力体验与性能优化
+
+**目标**：让 macOS 虚拟机真正脱离「仅供测试与点亮」，在图形/磁盘性能、窗口与键鼠直觉、宿客无缝协作和长期运维安全性上达到可作为日常主力/开发机使用的水准。
+
+### P0 — `v0.2.2` 优先优化方向（决定“能不能当主力用”）
+
+- [ ] **M5.1（P0 / 上游运行时联动）**：**沉浸全屏、无黑边缩放与 GPU 性能升级**
+  - 本仓已完成：VM 详情页与设置页/新建向导补齐「无边框全屏启动」一键开关（走 `reims-ctl set --borderless`，支持运行中变更进入待生效列表）与 `Ctrl+Alt+Enter` / `Ctrl+Alt+G` 热切快捷键提示条；
+  - 待上游跟进：待 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md) 中上游 `reims-vgpu` PR 合入后触发 `build-runtime.yml` 发布新 `candidate` → `stable` 运行时：`#123`（`Ctrl+Alt+Enter` 运行中热切全屏）、`#172`（Windows 拖动窗口动态贴合、消除黑边）、`#152`（原生 Windows Vulkan 后端）、`#153`（NVIDIA MAILBOX/FIFO 首帧优化）、`#107`（采样纹理回读就地消费）。
+- [ ] **M5.2（P0 / 本仓 + 上游）**：**HiDPI 智能推荐与 Mac 键位习惯适配**
+  - 本仓已完成：`internal/host` 新增原生 Windows 物理显示器与 DPI 缩放探测（`EnumDisplayMonitors` + `EnumDisplaySettingsW` + `GetDpiForMonitor`），按主屏分辨率与 DPI 缩放自动推荐 1× / 2× HiDPI 预设（2K/2.5K/4K/16:10），并在宿主页、新建向导第 4 步与设置页展示智能推荐与多屏引导；设置页键盘分类补齐 Mac 键位提示；
+  - 待验证：自由指针模式下 `Win` 键映射 macOS `Command`（优先随上游 PR 落地，避免维护私有分叉）。
+- [x] **M5.3（P0 / 本仓）**：**Guest Tools 2.0（图片剪贴板 + 真挂载式共享目录）**
+  - 剪贴板 2.0：Windows 端支持原生 `"PNG"` 与 32-bit `CF_DIB` 双向图片剪贴板编解码（纯 Go，零外部依赖），服务端基于 `GetClipboardSequenceNumber()` 实现低延迟长轮询事件唤醒（`?since=&wait=&accept=image`），Guest POSIX 脚本使用 macOS 原生 `osascript` + `sips` 实现零 Xcode/Python 的文本 + PNG 截图双向剪贴板；
+  - 共享目录 2.0：在 `reims-go` 内置仅监听 `127.0.0.1`、带 per-VM 256-bit Basic/Bearer Token 鉴权与严格目录防穿越的纯 Go **WebDAV 服务**（`/dav/<vm>/`），Guest 侧优先 `mount_webdav` 实时零双份挂载到 `~/Desktop/ReimsShare` 并在不可用时自动回退同步模式；
+  - UI 升级：主界面实时显示 Guest Tools 连接状态、`WebDAV 挂载` / `文件同步` 模式徽章、旧版工具升级提示与「投递文件到 macOS」快捷入口。**（macOS 桌面端真机 WebDAV 挂载与图片剪贴板联调待验证）**
+- [x] **M5.4（P0 / 本仓）**：**防休眠守护、系统托盘驻留与资源状态条**
+  - 防休眠守护：Guest Tools 2.0 支持由宿主机 UI 一键实时开关 `caffeinate -dims`（免 sudo，通过 `/v1/config` 实时下发），并在 `REIMSTOOLS` 附带可选 `Apply-Prevent-Sleep-pmset.command`；
+  - Windows 系统托盘驻留：新增纯 Go Win32 `internal/tray`（`Shell_NotifyIconW` + 动态中英文右键菜单，含 VM 状态/快捷启停/打开共享目录/显示窗口/退出），默认关闭主窗口最小化到托盘（可在宿主页开关），保障后台 Guest Tools 桥接不断线；
+  - VM 实时资源条：新增 `internal/host` 进程 CPU%/内存采样与纯 Go `.qcow2` 实际占用 vs 逻辑容量解析，在 VM 详情页每 3 秒轻量展示 QEMU CPU、宿主机内存、磁盘占比与运行时长。
+
+- [ ] **M5.5（P0 / 本仓 + 上游化）**：**系统外预设 macOS 系统语言（`prev-lang:kbd`）**
+  - 根因：`reims-util@7867384`（`src/opencore/config.rs:216-228`）在生成 `opencore.qcow2` 时将 `NVRAM > Add/Delete > prev-lang:kbd` 硬编码为 `en-US:0`，导致每次进入恢复模式、设置助理和登录界面均强制回退为英文。
+  - 本仓实现：新建向导与 VM 设置页支持选择 macOS 系统语言（默认跟随 `reims-go` 界面语言，如简体中文 `zh-Hans:0` / 英文 `en-US:0` / 繁体中文 `zh-Hant:0` / 日文 `ja-JP:0`），在停机状态下由 Go 侧改写 `opencore.qcow2` 中 `EFI/OC/config.plist` 的 `prev-lang:kbd`，并在每次 `update-opencore` 重建引导盘后自动重放，避免被刷回英文（`zh-Hans:0` vs `zh-Hans:252` 在 Tahoe Recovery 下的键盘布局表现**待验证**）。
+  - 长期上游化：向 `reims-util` / `reims-ctl` 提议支持 `opencore --lang` 并在 `update-opencore` 重建时保留原有 `prev-lang:kbd`（登记在 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md)）。
+
+### P1 — `v0.2.3+` 高频开发提效与长期运维
+
+- [ ] **M5.6（P1 / 本仓）**：**磁盘 I/O 进阶调优与空间生命周期管理**
+  - 在已装 macOS 26 真机上对比实测 `nvme` 与 `virtio-blk`（上游 `cli.rs:569`）的随机/顺序读写与编译耗时，提供已装机 VM 的一键控制器切换建议（**待验证**）；
+  - 磁盘扩容与空间回收：封装 `qemu-img resize`（配 macOS `diskutil apfs resizeContainer` 引导）与停机「回收未用空间」（重写稀疏 `.qcow2`），解决长期使用只增不减的问题。
+- [ ] **M5.7（P1 / 本仓）**：**可视化停机快照与一键回滚**
+  - 基于 M3.7 已落地的 CoW / Golden Image 基础设施，提供命名停机检查点（如「升级 macOS 26.8 前」）、历史列表与一键回滚，确保日常环境改坏或 OTA 失败可秒级恢复。
+- [ ] **M5.8（P1 / 本仓）**：**多端口转发与开发者工作流直连**
+  - 网络设置页支持自定义多条宿客 TCP 端口转发（如 `3000→3000`、`8080→8080`，安全合并至 `--extra-args` 或跟进上游多 `hostfwd`）；
+  - 详情页提供「打开 SSH 终端」、一键写入 `~/.ssh/config`（`Host reims-<vm>`）与 VS Code / Cursor Remote-SSH 直连入口；
+  - Guest Tools 提供可选「宿主机代理快捷配置」（经 `10.0.2.2:<port>` 显式开启/一键清除，方便 Homebrew / Xcode / npm 下载）。
+- [ ] **M5.9（P1 / 本仓 + 上游验证）**：**音频延迟与麦克风链路打磨**
+  - 实测 Windows 下 `virtio-snd` / `dsound` 的播放延迟、防爆音与麦克风录音链路，在设置页补充音频后端选项与排查引导（**待验证**）。
+
+### P2 — 按需进阶（低优先级 / 严控复杂度）
+
+- [ ] **M5.10（P2 / 可选高级能力）**：**Windows USB 设备直通可行性评估** — 上游 `crates/reims-ctl/src/usb.rs` 当前仅枚举 Linux sysfs，Windows 需依赖 WinUSB / UsbDk 驱动替换，复杂度与风险较高；仅在核心体验稳定后评估作为可选高级功能（用于 iPhone 真机调试 / 硬件密钥）。
+- [ ] **M5.11（P2 / 本仓）**：**QMP 实时缩略图与自动化脚本接口** — 复用现有 QMP 通道补齐 VM 画面缩略图预览与 CLI 自动化操作。
+
+**DoD（v0.2.2 验收标准）**：
+- 在真实 Windows 宿主上，使用 `reims-go` 启动 macOS 可完成：**新建/恢复阶段即可外部预设中文语言（`prev-lang:kbd`）、热切沉浸全屏/无黑边缩放、清晰 HiDPI 显示、图文双向剪贴板、零双份占用的挂载式共享目录、托盘后台常驻不掉线**，且持续高负载开发（编译/浏览器/多任务）稳定无明显卡顿或意外断连。
+
+---
+
 ## 不做的事
 
 - **不维护长期 fork**：对上游的改动只走补丁队列，目标是清零（见 `portable-runtime-spec.md` 第 5 节）。
 - **不跟踪上游最新 commit**：用户只拿到冒烟过的 `stable`。
-- **暂不做 TAP / Wi-Fi MacNAT 虚拟网卡驱动安装器**：维护与签名风险高，优先服务好 SLIRP + SSH 端口转发 + Guest Tools 共享目录。
+- **暂不做 TAP / Wi-Fi MacNAT 虚拟网卡驱动安装器**：维护与签名风险高，优先服务好 SLIRP + 多端口转发 + Guest Tools 共享目录。
+- **暂不强推运行中内存热快照（`savevm`）**：在未验证 `reims-vgpu` 显存与设备状态序列化前，以可靠的停机快照与 CoW 派生为准。
 - **暂不兼容已淘汰的 `apple-gfx` 旧图形栈**，暂不实现 `vphone` 等其他 `Engine`（接口位置保留）。

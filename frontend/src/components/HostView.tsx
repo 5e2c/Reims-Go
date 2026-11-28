@@ -193,6 +193,23 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
             </div>
           </div>
           <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('minimizeToTray')}</div>
+              <div className="row-sub">{tr('minimizeToTraySub')}</div>
+            </div>
+            <div className="row-right">
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  aria-label={tr('minimizeToTray')}
+                  checked={config.minimize_to_tray !== false}
+                  onChange={(e) => guard(() => backend.setMinimizeToTray(e.target.checked))()}
+                />
+                <span className="slider" />
+              </label>
+            </div>
+          </div>
+          <div className="row">
             <div className="row-main"><div className="row-title">{tr('language')}</div></div>
             <div className="row-right">
               <div className="segmented" role="group" aria-label={tr('language')}>
@@ -204,7 +221,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
           <div className="row">
             <div className="row-main">
               <div className="row-title">
-                {tr('appVersionTitle')} <span className="mono">{state.app_version ?? appUpdate?.current ?? 'v0.2.1'}</span>
+                {tr('appVersionTitle')} <span className="mono">{state.app_version ?? appUpdate?.current ?? 'v0.2.2'}</span>
                 {appUpdate && !appUpdate.has_update && (
                   <span className="badge badge-ok">{tr('appUpToDate')}</span>
                 )}
@@ -295,6 +312,25 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
           )}
         </div>
       </section>
+      {(host.displays?.length ?? 0) > 0 && (
+        <section className="section">
+          <div className="section-title">{tr('hostDisplays')}</div>
+          <div className="list">
+            {(host.displays ?? []).map((d, idx) => (
+              <div className="row" key={d.name || idx}>
+                <div className="row-main">
+                  <div className="row-title">
+                    {d.width} × {d.height}
+                    {d.refresh_hz ? ` @ ${d.refresh_hz}Hz` : ''}
+                    <span className="badge">{d.scale_pct || 100}%</span>
+                    {d.primary && <span className="badge badge-ok">{tr('hostDisplayPrimary')}</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

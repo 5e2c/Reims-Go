@@ -46,6 +46,10 @@ export function DeleteVM(arg1, arg2) {
   return window['go']['main']['App']['DeleteVM'](arg1, arg2);
 }
 
+export function DeliverFileToGuest(arg1) {
+  return window['go']['main']['App']['DeliverFileToGuest'](arg1);
+}
+
 export function DetachGuestTools(arg1) {
   return window['go']['main']['App']['DetachGuestTools'](arg1);
 }
@@ -94,6 +98,10 @@ export function GetVMDetail(arg1) {
   return window['go']['main']['App']['GetVMDetail'](arg1);
 }
 
+export function GetVMStats(arg1) {
+  return window['go']['main']['App']['GetVMStats'](arg1);
+}
+
 export function InstallRuntimeArchive(arg1) {
   return window['go']['main']['App']['InstallRuntimeArchive'](arg1);
 }
@@ -138,8 +146,16 @@ export function PreviewCreate(arg1) {
   return window['go']['main']['App']['PreviewCreate'](arg1);
 }
 
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}
+
 export function ReadVMLogs(arg1, arg2) {
   return window['go']['main']['App']['ReadVMLogs'](arg1, arg2);
+}
+
+export function RequestClose() {
+  return window['go']['main']['App']['RequestClose']();
 }
 
 export function RestartVM(arg1) {
@@ -154,12 +170,24 @@ export function SetDataRoot(arg1) {
   return window['go']['main']['App']['SetDataRoot'](arg1);
 }
 
+export function SetGuestPreventSleep(arg1, arg2) {
+  return window['go']['main']['App']['SetGuestPreventSleep'](arg1, arg2);
+}
+
 export function SetLocale(arg1) {
   return window['go']['main']['App']['SetLocale'](arg1);
 }
 
+export function SetMinimizeToTray(arg1) {
+  return window['go']['main']['App']['SetMinimizeToTray'](arg1);
+}
+
 export function SetRuntimeChannel(arg1) {
   return window['go']['main']['App']['SetRuntimeChannel'](arg1);
+}
+
+export function ShowMainWindow() {
+  return window['go']['main']['App']['ShowMainWindow']();
 }
 
 export function StartVM(arg1) {
@@ -172,6 +200,10 @@ export function StopVM(arg1, arg2) {
 
 export function SuggestDataRoots() {
   return window['go']['main']['App']['SuggestDataRoots']();
+}
+
+export function ToggleBorderless(arg1, arg2) {
+  return window['go']['main']['App']['ToggleBorderless'](arg1, arg2);
 }
 
 export function TypeClipboard(arg1) {

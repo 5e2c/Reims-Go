@@ -13,6 +13,7 @@ import {
   SetOpts,
   ValidationIssue,
   VMDetail,
+  VMStats,
 } from './types'
 
 declare global {
@@ -24,6 +25,10 @@ declare global {
           GetVMDetail(name: string): Promise<VMDetail>
           SetLocale(locale: string): Promise<void>
           SetAutoPinPCores(enabled: boolean): Promise<void>
+          SetMinimizeToTray(enabled: boolean): Promise<void>
+          RequestClose(): Promise<void>
+          QuitApp(): Promise<void>
+          ShowMainWindow(): Promise<void>
           SetDataRoot(dir: string): Promise<void>
           PickDirectory(title: string): Promise<string>
           PickFile(title: string, pattern: string): Promise<string>
@@ -49,6 +54,10 @@ declare global {
           AttachGuestTools(name: string): Promise<void>
           DetachGuestTools(name: string): Promise<void>
           OpenSharedFolder(name: string): Promise<void>
+          SetGuestPreventSleep(name: string, enabled: boolean): Promise<void>
+          DeliverFileToGuest(name: string): Promise<string>
+          GetVMStats(name: string): Promise<VMStats>
+          ToggleBorderless(name: string, enabled: boolean): Promise<void>
           UpgradeDiskToNVMe(name: string): Promise<void>
           ExportDiagnostics(name: string): Promise<string>
           CloneVMCoW(sourceName: string, cloneName: string): Promise<void>
@@ -94,6 +103,10 @@ export const backend = {
   getVMDetail: (name: string) => app().GetVMDetail(name),
   setLocale: (locale: string) => app().SetLocale(locale),
   setAutoPinPCores: (enabled: boolean) => app().SetAutoPinPCores(enabled),
+  setMinimizeToTray: (enabled: boolean) => app().SetMinimizeToTray(enabled),
+  requestClose: () => app().RequestClose(),
+  quitApp: () => app().QuitApp(),
+  showMainWindow: () => app().ShowMainWindow(),
   setDataRoot: (dir: string) => app().SetDataRoot(dir),
   pickDirectory: (title: string) => app().PickDirectory(title),
   pickFile: (title: string, pattern: string) => app().PickFile(title, pattern),
@@ -119,6 +132,10 @@ export const backend = {
   attachGuestTools: (name: string) => app().AttachGuestTools(name),
   detachGuestTools: (name: string) => app().DetachGuestTools(name),
   openSharedFolder: (name: string) => app().OpenSharedFolder(name),
+  setGuestPreventSleep: (name: string, enabled: boolean) => app().SetGuestPreventSleep(name, enabled),
+  deliverFileToGuest: (name: string) => app().DeliverFileToGuest(name),
+  getVMStats: (name: string) => app().GetVMStats(name),
+  toggleBorderless: (name: string, enabled: boolean) => app().ToggleBorderless(name, enabled),
   upgradeDiskToNVMe: (name: string) => app().UpgradeDiskToNVMe(name),
   exportDiagnostics: (name: string) => app().ExportDiagnostics(name),
   cloneVMCoW: (sourceName: string, cloneName: string) => app().CloneVMCoW(sourceName, cloneName),

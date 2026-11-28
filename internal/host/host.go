@@ -67,6 +67,10 @@ type Report struct {
 	NeedsColdRebootWorkaround bool             `json:"needs_cold_reboot_workaround"`
 	GPUs                      []GPUInfo        `json:"gpus"`
 	RecommendedGPU            *GPUInfo         `json:"recommended_gpu,omitempty"`
+	Displays                  []DisplayInfo    `json:"displays,omitempty"`
+	PrimaryDisplay            *DisplayInfo     `json:"primary_display,omitempty"`
+	RecommendedResolution     string           `json:"recommended_resolution,omitempty"`
+	DisplayPresets            []DisplayPreset  `json:"display_presets,omitempty"`
 }
 
 // ClassifyGPU distinguishes discrete, integrated, and virtual display adapters.

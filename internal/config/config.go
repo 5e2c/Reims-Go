@@ -19,6 +19,17 @@ type Config struct {
 	// RuntimeChannel is "stable" (default, also when empty) or "candidate":
 	// whether online install offers candidate runtimes (portable-runtime-spec.md §6).
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
+	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
+	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
+	MinimizeToTray *bool `json:"minimize_to_tray,omitempty"`
+}
+
+// ShouldMinimizeToTray returns true when closing the main window should hide to tray.
+func (c *Config) ShouldMinimizeToTray() bool {
+	if c == nil || c.MinimizeToTray == nil {
+		return true
+	}
+	return *c.MinimizeToTray
 }
 
 func DefaultDataRoot() string {

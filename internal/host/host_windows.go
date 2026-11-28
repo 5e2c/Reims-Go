@@ -100,6 +100,9 @@ func Inspect(dataRoot string) Report {
 		rep.FreeDiskGB = freeGB
 	}
 	rep.DataRootDriveType = probeDriveType(dataRoot)
+	rep.Displays = probeDisplays()
+	rep.PrimaryDisplay = PrimaryDisplayOf(rep.Displays)
+	rep.DisplayPresets, rep.RecommendedResolution = RecommendDisplayPresets(rep.PrimaryDisplay)
 	return rep
 }
 

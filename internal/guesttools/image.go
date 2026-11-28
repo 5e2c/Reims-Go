@@ -16,17 +16,19 @@ const (
 )
 
 // BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, POSIX guest agent script (two-way
-// clipboard + ReimsShare folder sync), and one-click install/uninstall commands.
+// containing the per-VM Bearer token config, Guest Tools 2.0 POSIX agent script
+// (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
+// sync, and caffeinate prevent-sleep daemon), plus install/uninstall/pmset scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
 	}
-	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL=\"http://10.0.2.2:%d\"\nREIMS_TOKEN=\"%s\"\nREIMS_VM=\"%s\"\n",
-		cfg.Port, cfg.Token, cfg.VMName))
+	confBytes := []byte(fmt.Sprintf("REIMS_HOST_URL=\"http://10.0.2.2:%d\"\nREIMS_HOST_PORT=\"%d\"\nREIMS_TOKEN=\"%s\"\nREIMS_VM=\"%s\"\n",
+		cfg.Port, cfg.Port, cfg.Token, cfg.VMName))
 	agentBytes := GuestAgentScript()
 	installBytes := GuestInstallScript()
 	uninstallBytes := GuestUninstallScript()
+	pmsetBytes := GuestPmsetScript()
 
 	files := []installer.HFSFile{
 		{
@@ -53,16 +55,24 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 			Size: int64(len(uninstallBytes)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(uninstallBytes)), nil },
 		},
+		{
+			Name: "Apply-Prevent-Sleep-pmset.command",
+			Mode: 0o100755,
+			Size: int64(len(pmsetBytes)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(pmsetBytes)), nil },
+		},
 	}
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the stock-macOS POSIX shell daemon (no Xcode or
-// Python required) that syncs UTF-8 clipboard text every 1s and ~/ReimsShare
-// files every 3s over the token-authenticated host bridge.
+// GuestAgentScript returns the Guest Tools 2.0 stock-macOS POSIX shell daemon
+// (no Xcode or Python required):
+//   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
+//   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
+//   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools: token-authenticated two-way clipboard & ReimsShare sync.
+# Reims Guest Tools 2.0: text+PNG clipboard (long-poll), WebDAV shared folder, prevent-sleep.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -74,10 +84,20 @@ export __CF_USER_TEXT_ENCODING="0x$(printf '%X' "$(id -u)"):0x08000100:0x0800010
 
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
-SHARE="$HOME/ReimsShare"
+SHARE_SYNC="$HOME/ReimsShare"
+SHARE_MOUNT="$HOME/ReimsShareMount"
+DESKTOP_LINK="$HOME/Desktop/ReimsShare"
 TMP_DIR="$APP_DIR/tmp"
-mkdir -p "$APP_DIR" "$SHARE" "$TMP_DIR"
-[ -e "$HOME/Desktop/ReimsShare" ] || ln -s "$SHARE" "$HOME/Desktop/ReimsShare" 2>/dev/null || true
+mkdir -p "$APP_DIR" "$SHARE_SYNC" "$SHARE_MOUNT" "$TMP_DIR"
+
+CAFFEINATE_PID=""
+
+cleanup() {
+    if [ -n "$CAFFEINATE_PID" ]; then
+        kill "$CAFFEINATE_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT INT TERM
 
 load_conf() {
     if [ -f "/Volumes/REIMSTOOLS/config" ]; then
@@ -91,11 +111,12 @@ load_conf() {
 }
 
 REIMS_HOST_URL=""
+REIMS_HOST_PORT=""
 REIMS_TOKEN=""
+REIMS_VM=""
 load_conf
 
 urlencode() {
-    # Percent-encodes UTF-8 paths cleanly with stock macOS tools (LC_ALL=C awk).
     LC_ALL=C awk 'BEGIN {
         for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i
         s = ARGV[1]
@@ -113,6 +134,138 @@ hash_file() {
     shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
 }
 
+hash_png_file() {
+    # Matches server payloadHash(ClipPNG): sha256("png:" + bytes)
+    { printf 'png:'; cat "$1"; } | shasum -a 256 2>/dev/null | awk '{print $1}'
+}
+
+update_desktop_link() {
+    target="$1"
+    if [ -L "$DESKTOP_LINK" ]; then
+        cur=$(readlink "$DESKTOP_LINK" 2>/dev/null || true)
+        [ "$cur" = "$target" ] && return 0
+        rm -f "$DESKTOP_LINK" 2>/dev/null || true
+    elif [ -e "$DESKTOP_LINK" ]; then
+        return 0
+    fi
+    ln -s "$target" "$DESKTOP_LINK" 2>/dev/null || true
+}
+
+is_webdav_mounted() {
+    mount 2>/dev/null | grep -F "on $SHARE_MOUNT (" >/dev/null 2>&1
+}
+
+mount_mode="sync"
+
+ensure_webdav_mount() {
+    [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] && [ -n "$REIMS_VM" ] || return 0
+    if is_webdav_mounted; then
+        mount_mode="webdav"
+        update_desktop_link "$SHARE_MOUNT"
+        return 0
+    fi
+    if ! command -v mount_webdav >/dev/null 2>&1; then
+        mount_mode="sync"
+        update_desktop_link "$SHARE_SYNC"
+        return 0
+    fi
+    host_addr=${REIMS_HOST_URL#http://}
+    host_addr=${host_addr#https://}
+    host_addr=${host_addr%/}
+    dav_url="http://reims:${REIMS_TOKEN}@${host_addr}/dav/${REIMS_VM}/"
+    mkdir -p "$SHARE_MOUNT"
+    if mount_webdav -v "ReimsShare" "$dav_url" "$SHARE_MOUNT" >/dev/null 2>&1 || \
+       mount_webdav "$dav_url" "$SHARE_MOUNT" >/dev/null 2>&1; then
+        mount_mode="webdav"
+        update_desktop_link "$SHARE_MOUNT"
+    else
+        mount_mode="sync"
+        update_desktop_link "$SHARE_SYNC"
+    fi
+}
+
+sleep_active="false"
+
+apply_prevent_sleep() {
+    [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
+    cfg_json=$(curl -fsS -m 3 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null || true)
+    [ -n "$cfg_json" ] || return 0
+    if printf '%s' "$cfg_json" | grep -q '"prevent_sleep"[[:space:]]*:[[:space:]]*true'; then
+        if [ -z "$CAFFEINATE_PID" ] || ! kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
+            if command -v caffeinate >/dev/null 2>&1; then
+                caffeinate -dims >/dev/null 2>&1 &
+                CAFFEINATE_PID=$!
+            fi
+        fi
+        if [ -n "$CAFFEINATE_PID" ] && kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
+            sleep_active="true"
+        else
+            sleep_active="false"
+        fi
+    else
+        if [ -n "$CAFFEINATE_PID" ]; then
+            kill "$CAFFEINATE_PID" 2>/dev/null || true
+            CAFFEINATE_PID=""
+        fi
+        sleep_active="false"
+    fi
+}
+
+report_status() {
+    [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
+    curl -fsS -m 3 -X POST \
+        -H "Authorization: Bearer $REIMS_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":2}" \
+        "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
+}
+
+read_local_clipboard() {
+    out_file="$1"
+    # Fast path: inspect macOS clipboard types via osascript to detect screenshots/images.
+    cinfo=$(osascript -e 'clipboard info' 2>/dev/null || true)
+    has_text=0
+    case "$cinfo" in
+        *utf8*|*"Unicode text"*|*string*) has_text=1 ;;
+    esac
+    if [ "$has_text" -eq 0 ]; then
+        case "$cinfo" in
+            *PNGf*)
+                rm -f "$out_file"
+                if osascript -e "set fp to open for access POSIX file \"$out_file\" with write permission" \
+                             -e "set eof fp to 0" \
+                             -e "write (the clipboard as «class PNGf») to fp" \
+                             -e "close access fp" >/dev/null 2>&1 && [ -s "$out_file" ]; then
+                    echo "png"
+                    return 0
+                fi
+                ;;
+            *TIFF*)
+                tiff_tmp="$TMP_DIR/clip_in.tiff"
+                rm -f "$tiff_tmp" "$out_file"
+                if osascript -e "set fp to open for access POSIX file \"$tiff_tmp\" with write permission" \
+                             -e "set eof fp to 0" \
+                             -e "write (the clipboard as TIFF picture) to fp" \
+                             -e "close access fp" >/dev/null 2>&1 && [ -s "$tiff_tmp" ]; then
+                    if sips -s format png "$tiff_tmp" --out "$out_file" >/dev/null 2>&1 && [ -s "$out_file" ]; then
+                        rm -f "$tiff_tmp"
+                        echo "png"
+                        return 0
+                    fi
+                fi
+                rm -f "$tiff_tmp"
+                ;;
+        esac
+    fi
+    pbpaste >"$out_file" 2>/dev/null || : >"$out_file"
+    echo "text"
+}
+
+write_local_png() {
+    in_file="$1"
+    osascript -e "set the clipboard to (read (POSIX file \"$in_file\") as «class PNGf»)" >/dev/null 2>&1 || true
+}
+
 last_clip_hash=""
 tick=0
 TAB=$(printf '\t')
@@ -123,13 +276,19 @@ sync_clipboard() {
     clip_out="$TMP_DIR/clip_out"
     hdr_out="$TMP_DIR/clip_hdr"
 
-    pbpaste >"$clip_in" 2>/dev/null || : >"$clip_in"
-    cur_hash=$(hash_file "$clip_in")
+    local_kind=$(read_local_clipboard "$clip_in")
+    if [ "$local_kind" = "png" ]; then
+        cur_hash=$(hash_png_file "$clip_in")
+    else
+        cur_hash=$(hash_file "$clip_in")
+    fi
 
     if [ -n "$last_clip_hash" ] && [ "$cur_hash" != "$last_clip_hash" ]; then
-        if curl -fsS -m 3 -X POST \
+        ct="text/plain; charset=utf-8"
+        [ "$local_kind" = "png" ] && ct="image/png"
+        if curl -fsS -m 5 -X POST \
             -H "Authorization: Bearer $REIMS_TOKEN" \
-            -H "Content-Type: text/plain; charset=utf-8" \
+            -H "Content-Type: $ct" \
             --data-binary "@$clip_in" \
             "$REIMS_HOST_URL/v1/clipboard" >/dev/null 2>&1; then
             last_clip_hash="$cur_hash"
@@ -137,13 +296,19 @@ sync_clipboard() {
         return 0
     fi
 
-    code=$(curl -sS -m 3 -D "$hdr_out" -o "$clip_out" -w '%{http_code}' \
+    # Long-poll up to 2s: host changes return immediately (~150ms), idle stays quiet.
+    code=$(curl -sS -m 5 -D "$hdr_out" -o "$clip_out" -w '%{http_code}' \
         -H "Authorization: Bearer $REIMS_TOKEN" \
-        "$REIMS_HOST_URL/v1/clipboard?since=$last_clip_hash" 2>/dev/null || echo "000")
+        "$REIMS_HOST_URL/v1/clipboard?since=$last_clip_hash&wait=2&accept=image" 2>/dev/null || echo "000")
     if [ "$code" = "200" ]; then
         new_hash=$(awk 'tolower($1)=="x-clip-hash:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr_out")
+        new_kind=$(awk 'tolower($1)=="x-clip-kind:" {gsub(/\r/,"",$2); print tolower($2); exit}' "$hdr_out")
         if [ -n "$new_hash" ] && [ "$new_hash" != "$cur_hash" ]; then
-            pbcopy <"$clip_out" 2>/dev/null || true
+            if [ "$new_kind" = "png" ]; then
+                write_local_png "$clip_out"
+            else
+                pbcopy <"$clip_out" 2>/dev/null || true
+            fi
             last_clip_hash="$new_hash"
         elif [ -n "$new_hash" ]; then
             last_clip_hash="$new_hash"
@@ -154,6 +319,7 @@ sync_clipboard() {
 }
 
 sync_files() {
+    [ "$mount_mode" = "webdav" ] && return 0
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
     remote_list="$TMP_DIR/remote_files.tsv"
     if ! curl -fsS -m 5 \
@@ -165,7 +331,7 @@ sync_files() {
     # 1. Host -> Guest (download new or strictly newer files)
     while IFS="$TAB" read -r rmtime rsize rrel; do
         [ -n "$rrel" ] || continue
-        local_path="$SHARE/$rrel"
+        local_path="$SHARE_SYNC/$rrel"
         need_dl=0
         if [ ! -f "$local_path" ]; then
             need_dl=1
@@ -191,8 +357,8 @@ sync_files() {
     done <"$remote_list"
 
     # 2. Guest -> Host (upload new or strictly newer files)
-    find "$SHARE" -type f ! -name '.*' ! -path '*/.*' 2>/dev/null | while IFS= read -r fpath; do
-        rel=${fpath#"$SHARE/"}
+    find "$SHARE_SYNC" -type f ! -name '.*' ! -path '*/.*' 2>/dev/null | while IFS= read -r fpath; do
+        rel=${fpath#"$SHARE_SYNC/"}
         [ -n "$rel" ] || continue
         lmtime=$(stat -f '%m' "$fpath" 2>/dev/null || echo 0)
         lsize=$(stat -f '%z' "$fpath" 2>/dev/null || echo 0)
@@ -210,15 +376,17 @@ sync_files() {
 }
 
 while :; do
-    if [ $((tick % 10)) -eq 0 ]; then
+    if [ $((tick % 5)) -eq 0 ]; then
         load_conf
+        ensure_webdav_mount
+        apply_prevent_sleep
+        report_status
     fi
     sync_clipboard
-    if [ $((tick % 3)) -eq 0 ]; then
+    if [ "$mount_mode" != "webdav" ] && [ $((tick % 2)) -eq 0 ]; then
         sync_files
     fi
     tick=$((tick + 1))
-    sleep 1
 done
 `)
 }
@@ -232,19 +400,20 @@ set -e
 SRC="/Volumes/REIMSTOOLS"
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
-SHARE="$HOME/ReimsShare"
+SHARE_SYNC="$HOME/ReimsShare"
+SHARE_MOUNT="$HOME/ReimsShareMount"
 
 if [ ! -f "$SRC/config" ] || [ ! -f "$SRC/guest-tools.sh" ]; then
     echo "REIMSTOOLS volume not found at $SRC" >&2
     exit 1
 fi
 
-mkdir -p "$APP_DIR" "$HOME/Library/LaunchAgents" "$SHARE"
+mkdir -p "$APP_DIR" "$HOME/Library/LaunchAgents" "$SHARE_SYNC" "$SHARE_MOUNT"
 cp "$SRC/config" "$APP_DIR/config"
 cp "$SRC/guest-tools.sh" "$APP_DIR/guest-tools.sh"
 chmod 600 "$APP_DIR/config"
 chmod 755 "$APP_DIR/guest-tools.sh"
-[ -e "$HOME/Desktop/ReimsShare" ] || ln -s "$SHARE" "$HOME/Desktop/ReimsShare" 2>/dev/null || true
+[ -e "$HOME/Desktop/ReimsShare" ] || ln -s "$SHARE_SYNC" "$HOME/Desktop/ReimsShare" 2>/dev/null || true
 
 uid=$(id -u)
 cf_enc="0x$(printf '%X' "$uid"):0x08000100:0x08000100"
@@ -288,10 +457,12 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools installed and connected!"
-    echo "Shared folder: ~/Desktop/ReimsShare (synced with Windows host)"
+    echo "Reims Guest Tools 2.0 installed and connected!"
+    echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
+    echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
+    echo "Prevent-sleep: controlled live from Reims-Go host UI"
 else
-    echo "Reims Guest Tools installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools 2.0 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }
@@ -302,10 +473,24 @@ func GuestUninstallScript() []byte {
 set -e
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
+SHARE_MOUNT="$HOME/ReimsShareMount"
 uid=$(id -u)
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
+umount "$SHARE_MOUNT" 2>/dev/null || true
 rm -f "$PLIST"
 rm -rf "$APP_DIR"
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
+`)
+}
+
+// GuestPmsetScript offers an optional system-wide pmset configuration command
+// for users who want persistent no-sleep settings even before login.
+func GuestPmsetScript() []byte {
+	return []byte(`#!/bin/sh
+set -e
+echo "Applying recommended macOS VM power settings (disables idle/display/disk sleep and Power Nap)..."
+sudo pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0
+echo "Done! Current pmset settings:"
+pmset -g custom
 `)
 }

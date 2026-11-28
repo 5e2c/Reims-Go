@@ -1,7 +1,7 @@
 import { ChevronRight, CircleAlert, CircleCheck, Check, Copy } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { formatMemory, gpuLabel, recommendedMemoryGB, shortGPUName } from '../lib/format'
+import { formatMemory, gpuLabel, recommendedDisplayPresets, recommendedMemoryGB, recommendedResolution, shortGPUName } from '../lib/format'
 import { CachedInstaller, CreateOpts, HostReport, Locale, Release, ValidationIssue } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -60,7 +60,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     disk_controller: 'nvme',
     graphics: 'reims-vgpu',
     gpu: host.recommended_gpu?.vulkan_icd ?? 'auto',
-    resolution: '1920x1080',
+    resolution: recommendedResolution(host),
     displays: 1,
     borderless: false,
     capture: false,
@@ -377,10 +377,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                   <div className="field">
                     <label className="field-label" htmlFor="vm-res">{tr('resolution')}</label>
                     <select id="vm-res" className="select" value={opts.resolution} onChange={(e) => set({ resolution: e.target.value })}>
-                      <option value="1920x1080">1920 × 1080</option>
-                      <option value="2560x1440">2560 × 1440</option>
-                      <option value="2880x1800">2880 × 1800 HiDPI</option>
-                      <option value="3840x2160">3840 × 2160 HiDPI</option>
+                      {recommendedDisplayPresets(host).map((p) => (
+                        <option key={p.resolution} value={p.resolution}>
+                          {p.label}
+                          {p.hidpi ? ` ${tr('hidpiPresetBadge')}` : ''}
+                          {p.recommended ? ` (${tr('recommendedBadge')})` : ''}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="field">
@@ -390,6 +393,16 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                     </select>
                   </div>
                 </div>
+                {host.primary_display && (
+                  <span className="hint">
+                    {tr('hostDisplayHint', {
+                      w: host.primary_display.width,
+                      h: host.primary_display.height,
+                      scale: host.primary_display.scale_pct || 100,
+                      rec: host.recommended_resolution || '1920x1080',
+                    })}
+                  </span>
+                )}
               </>
             )}
 
@@ -409,6 +422,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
 
             <div className="choices">
               {([
+                ['borderless', 'fullscreenLaunch'],
                 ['audio', 'enableAudio'],
                 ['network', 'enableNetwork'],
                 ['capture', 'captureInput'],

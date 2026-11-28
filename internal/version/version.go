@@ -14,7 +14,7 @@ import (
 // it at link time with:
 //
 //	-ldflags "-X github.com/Nwflower/reims-go/internal/version.Version=v0.2.1"
-var Version = "v0.2.1"
+var Version = "v0.2.2"
 
 const (
 	DefaultReleasesRepo = "Nwflower/Reims-Go"

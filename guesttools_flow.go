@@ -86,12 +86,17 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail) {
 	d.SharedDir = a.vmSharedDir(d.Name)
 	if cfg, ok := guesttools.ReadVMConfig(d.Directory); ok {
 		d.GuestToolsConfigured = true
+		d.GuestToolsPreventSleep = cfg.PreventSleep
 		if cfg.SharedDir != "" {
 			d.SharedDir = cfg.SharedDir
 		}
 		if srv, _, err := a.ensureGuestToolsBridge(); err == nil {
 			srv.RegisterVM(cfg)
-			d.GuestToolsConnected = srv.IsConnected(d.Name, 12*time.Second)
+			st := srv.Status(d.Name, 15*time.Second)
+			d.GuestToolsConnected = st.Connected
+			d.GuestToolsMountMode = st.MountMode
+			d.GuestToolsSleepActive = st.SleepActive
+			d.GuestToolsAgentVersion = st.AgentVersion
 		}
 	}
 }
@@ -234,4 +239,82 @@ func (a *App) OpenSharedFolder(name string) error {
 		return err
 	}
 	return host.OpenFolder(dir)
+}
+
+// SetGuestPreventSleep toggles the live macOS prevent-sleep guard (`caffeinate -dims`)
+// for a VM and persists the preference in `.reims-go-tools.json`.
+func (a *App) SetGuestPreventSleep(name string, enabled bool) error {
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return err
+	}
+	if d.Directory == "" {
+		return fmt.Errorf("VM %s has no directory", name)
+	}
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil {
+		return err
+	}
+	sharedDir := a.vmSharedDir(name)
+	cfg, err := guesttools.LoadOrCreateVMConfig(d.Directory, name, sharedDir, port)
+	if err != nil {
+		return err
+	}
+	cfg.PreventSleep = enabled
+	if err := guesttools.SaveVMConfig(d.Directory, cfg); err != nil {
+		return err
+	}
+	srv.RegisterVM(cfg)
+	srv.SetPreventSleep(name, enabled)
+	a.emitLog(name, fmt.Sprintf("Guest Tools prevent-sleep guard set to %v", enabled))
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
+// DeliverFileToGuest opens a file picker and copies the selected host file into
+// `<DataRoot>/shared/<vmName>` so it immediately appears inside macOS ReimsShare.
+func (a *App) DeliverFileToGuest(name string) (string, error) {
+	if a.ctx == nil {
+		return "", fmt.Errorf("window not ready")
+	}
+	picked, err := wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title: "Select file to send to " + name,
+	})
+	if err != nil || picked == "" {
+		return "", err
+	}
+	sharedDir := a.vmSharedDir(name)
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		return "", err
+	}
+	src, err := os.Open(picked)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	base := filepath.Base(picked)
+	dstPath := filepath.Join(sharedDir, base)
+	tmp, err := os.CreateTemp(sharedDir, ".reims-deliver-*")
+	if err != nil {
+		return "", err
+	}
+	tmpName := tmp.Name()
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return "", err
+	}
+	if err := os.Rename(tmpName, dstPath); err != nil {
+		_ = os.Remove(tmpName)
+		return "", err
+	}
+	a.emitLog(name, fmt.Sprintf("Delivered %s to shared folder (%s)", base, sharedDir))
+	return base, nil
 }

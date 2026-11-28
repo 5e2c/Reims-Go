@@ -22,31 +22,63 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/net/webdav"
 )
 
 const (
 	DefaultPort       = 19847
 	MaxPort           = 19860
-	MaxClipboardBytes = 4 << 20   // 4 MiB
+	MaxClipboardBytes = 16 << 20  // 16 MiB (supports Retina PNG screenshots)
 	MaxUploadBytes    = 256 << 20 // 256 MiB
 	MaxSharedFiles    = 2000
 	MaxSharedDepth    = 8
+	MaxLongPollSec    = 25
 	ConfigFileName    = ".reims-go-tools.json"
 )
+
+// ClipKind identifies the format carried in a clipboard payload.
+type ClipKind string
+
+const (
+	ClipEmpty ClipKind = ""
+	ClipText  ClipKind = "text"
+	ClipPNG   ClipKind = "png"
+)
+
+// ClipPayload holds a single clipboard item (either UTF-8 text or PNG bytes).
+type ClipPayload struct {
+	Kind ClipKind
+	Data []byte
+}
 
 // Clipboard abstracts host OS clipboard reads/writes for testing.
 type Clipboard interface {
 	ReadText() (string, error)
 	WriteText(text string) error
+	Read() (ClipPayload, error)
+	WritePNG(pngBytes []byte) error
+	SequenceNumber() uint32
 }
 
 // VMConfig is persisted per VM in <vmDir>/.reims-go-tools.json (0600) so the
 // guest's Bearer token survives reims-go restarts without reinstalling Guest Tools.
 type VMConfig struct {
-	VMName    string `json:"vm_name"`
-	Token     string `json:"token"`
-	Port      int    `json:"port"`
-	SharedDir string `json:"shared_dir"`
+	VMName       string `json:"vm_name"`
+	Token        string `json:"token"`
+	Port         int    `json:"port"`
+	SharedDir    string `json:"shared_dir"`
+	PreventSleep bool   `json:"prevent_sleep"`
+}
+
+// GuestStatus summarizes live Guest Tools 2.0 connection and capability state.
+type GuestStatus struct {
+	Connected    bool      `json:"connected"`
+	MountMode    string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
+	PreventSleep bool      `json:"prevent_sleep"`
+	SleepActive  bool      `json:"sleep_active"`
+	AgentVersion int       `json:"agent_version,omitempty"`
+	LastSeen     time.Time `json:"last_seen,omitempty"`
 }
 
 // LoadOrCreateVMConfig loads an existing per-VM Guest Tools config or generates
@@ -75,10 +107,11 @@ func LoadOrCreateVMConfig(vmDir, vmName, sharedDir string, port int) (VMConfig, 
 		port = DefaultPort
 	}
 	cfg = VMConfig{
-		VMName:    vmName,
-		Token:     hex.EncodeToString(raw[:]),
-		Port:      port,
-		SharedDir: sharedDir,
+		VMName:       vmName,
+		Token:        hex.EncodeToString(raw[:]),
+		Port:         port,
+		SharedDir:    sharedDir,
+		PreventSleep: true,
 	}
 	if err := SaveVMConfig(vmDir, cfg); err != nil {
 		return VMConfig{}, err
@@ -115,21 +148,29 @@ func SaveVMConfig(vmDir string, cfg VMConfig) error {
 }
 
 type registeredVM struct {
-	name      string
-	token     string
-	sharedDir string
-	lastSeen  time.Time
+	name         string
+	token        string
+	sharedDir    string
+	preventSleep bool
+	mountMode    string
+	sleepActive  bool
+	agentVersion int
+	lastSeen     time.Time
 }
 
 // Server serves the token-authenticated host ↔ guest bridge over 127.0.0.1
 // (reachable from QEMU SLIRP guests as http://10.0.2.2:<port>).
 type Server struct {
-	mu       sync.RWMutex
-	clip     Clipboard
-	vms      map[string]*registeredVM // keyed by VM name
-	port     int
-	listener net.Listener
-	httpSrv  *http.Server
+	mu          sync.RWMutex
+	clip        Clipboard
+	vms         map[string]*registeredVM // keyed by VM name
+	davHandlers map[string]*webdav.Handler
+	davRoots    map[string]string
+	port        int
+	listener    net.Listener
+	httpSrv     *http.Server
+	watchCancel context.CancelFunc
+	clipNotify  chan struct{}
 }
 
 // NewServer constructs a Guest Tools HTTP bridge. Pass nil for clip to use the
@@ -139,8 +180,11 @@ func NewServer(clip Clipboard) *Server {
 		clip = &OSClipboard{}
 	}
 	return &Server{
-		clip: clip,
-		vms:  make(map[string]*registeredVM),
+		clip:        clip,
+		vms:         make(map[string]*registeredVM),
+		davHandlers: make(map[string]*webdav.Handler),
+		davRoots:    make(map[string]string),
+		clipNotify:  make(chan struct{}),
 	}
 }
 
@@ -183,17 +227,63 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	s.port = tcpAddr.Port
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/ping", s.handlePing)
+	mux.HandleFunc("/v1/config", s.handleConfig)
+	mux.HandleFunc("/v1/status", s.handleStatus)
 	mux.HandleFunc("/v1/clipboard", s.handleClipboard)
 	mux.HandleFunc("/v1/files", s.handleListFiles)
 	mux.HandleFunc("/v1/file", s.handleFile)
+	mux.HandleFunc("/dav/", s.handleWebDAV)
 	s.httpSrv = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+	s.watchCancel = watchCancel
+	go s.watchClipboardLoop(watchCtx)
 	go func() {
 		_ = s.httpSrv.Serve(ln)
 	}()
 	return s.port, nil
+}
+
+func (s *Server) watchClipboardLoop(ctx context.Context) {
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+	lastSeq := s.clip.SequenceNumber()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			seq := s.clip.SequenceNumber()
+			if seq != lastSeq {
+				lastSeq = seq
+				s.broadcastClipChange()
+			}
+		}
+	}
+}
+
+func (s *Server) clipNotifyChan() <-chan struct{} {
+	s.mu.RLock()
+	ch := s.clipNotify
+	s.mu.RUnlock()
+	return ch
+}
+
+func (s *Server) broadcastClipChange() {
+	s.mu.Lock()
+	old := s.clipNotify
+	s.clipNotify = make(chan struct{})
+	s.mu.Unlock()
+	if old != nil {
+		close(old)
+	}
+}
+
+// NotifyClipboardChanged explicitly wakes any pending long-poll clipboard waiters.
+func (s *Server) NotifyClipboardChanged() {
+	s.broadcastClipChange()
 }
 
 func (s *Server) Port() int {
@@ -205,9 +295,15 @@ func (s *Server) Port() int {
 func (s *Server) Close(ctx context.Context) error {
 	s.mu.Lock()
 	srv := s.httpSrv
+	cancel := s.watchCancel
 	s.httpSrv = nil
 	s.listener = nil
+	s.watchCancel = nil
 	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.broadcastClipChange()
 	if srv == nil {
 		return nil
 	}
@@ -225,36 +321,78 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	s.mu.Lock()
 	prev := s.vms[cfg.VMName]
 	var lastSeen time.Time
+	var mountMode string
+	var sleepActive bool
+	var agentVersion int
 	if prev != nil {
 		lastSeen = prev.lastSeen
+		mountMode = prev.mountMode
+		sleepActive = prev.sleepActive
+		agentVersion = prev.agentVersion
 	}
 	s.vms[cfg.VMName] = &registeredVM{
-		name:      cfg.VMName,
-		token:     cfg.Token,
-		sharedDir: cfg.SharedDir,
-		lastSeen:  lastSeen,
+		name:         cfg.VMName,
+		token:        cfg.Token,
+		sharedDir:    cfg.SharedDir,
+		preventSleep: cfg.PreventSleep,
+		mountMode:    mountMode,
+		sleepActive:  sleepActive,
+		agentVersion: agentVersion,
+		lastSeen:     lastSeen,
+	}
+	s.mu.Unlock()
+}
+
+// SetPreventSleep updates the desired prevent-sleep state for a registered VM.
+func (s *Server) SetPreventSleep(vmName string, enabled bool) {
+	s.mu.Lock()
+	if vm := s.vms[vmName]; vm != nil {
+		vm.preventSleep = enabled
 	}
 	s.mu.Unlock()
 }
 
 // IsConnected reports whether the guest agent has authenticated within maxAge.
 func (s *Server) IsConnected(vmName string, maxAge time.Duration) bool {
+	return s.Status(vmName, maxAge).Connected
+}
+
+// Status returns the live connection, mount mode, and prevent-sleep status of vmName.
+func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	vm := s.vms[vmName]
-	if vm == nil || vm.lastSeen.IsZero() {
-		return false
+	if vm == nil {
+		return GuestStatus{}
 	}
-	return time.Since(vm.lastSeen) <= maxAge
+	connected := !vm.lastSeen.IsZero() && time.Since(vm.lastSeen) <= maxAge
+	return GuestStatus{
+		Connected:    connected,
+		MountMode:    vm.mountMode,
+		PreventSleep: vm.preventSleep,
+		SleepActive:  connected && vm.sleepActive,
+		AgentVersion: vm.agentVersion,
+		LastSeen:     vm.lastSeen,
+	}
+}
+
+func (s *Server) touchLastSeen(vmName string) {
+	s.mu.Lock()
+	if vm := s.vms[vmName]; vm != nil {
+		vm.lastSeen = time.Now()
+	}
+	s.mu.Unlock()
 }
 
 func (s *Server) authenticate(r *http.Request) *registeredVM {
+	var tok string
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	const prefix = "Bearer "
-	if !strings.HasPrefix(auth, prefix) {
-		return nil
+	const bearerPrefix = "Bearer "
+	if strings.HasPrefix(auth, bearerPrefix) {
+		tok = strings.TrimSpace(auth[len(bearerPrefix):])
+	} else if _, pass, ok := r.BasicAuth(); ok {
+		tok = strings.TrimSpace(pass)
 	}
-	tok := strings.TrimSpace(auth[len(prefix):])
 	if tok == "" {
 		return nil
 	}
@@ -275,6 +413,20 @@ func textHash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func payloadHash(p ClipPayload) string {
+	switch p.Kind {
+	case ClipPNG:
+		h := sha256.New()
+		h.Write([]byte("png:"))
+		h.Write(p.Data)
+		return hex.EncodeToString(h.Sum(nil))
+	case ClipText:
+		return textHash(string(p.Data))
+	default:
+		return textHash("")
+	}
+}
+
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	vm := s.authenticate(r)
 	if vm == nil {
@@ -282,29 +434,155 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "vm": vm.name})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":           true,
+		"vm":           vm.name,
+		"version":      2,
+		"capabilities": []string{"clipboard-text", "clipboard-png", "clipboard-longpoll", "webdav", "prevent-sleep"},
+	})
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	vm := s.authenticate(r)
+	if vm == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"vm":            vm.name,
+		"prevent_sleep": vm.preventSleep,
+		"webdav_path":   "/dav/" + vm.name + "/",
+	})
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	vm := s.authenticate(r)
+	if vm == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		MountMode    string `json:"mount_mode"`
+		SleepActive  bool   `json:"sleep_active"`
+		AgentVersion int    `json:"agent_version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.MountMode))
+	if mode != "webdav" && mode != "sync" {
+		mode = ""
+	}
+	s.mu.Lock()
+	if cur := s.vms[vm.name]; cur != nil {
+		if mode != "" {
+			cur.mountMode = mode
+		}
+		cur.sleepActive = req.SleepActive
+		if req.AgentVersion > 0 {
+			cur.agentVersion = req.AgentVersion
+		}
+		cur.lastSeen = time.Now()
+	}
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) readClipboardPayload(acceptImage bool) (ClipPayload, error) {
+	if acceptImage {
+		return s.clip.Read()
+	}
+	text, err := s.clip.ReadText()
+	if err != nil {
+		return ClipPayload{}, err
+	}
+	return ClipPayload{Kind: ClipText, Data: []byte(text)}, nil
 }
 
 func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
-	if s.authenticate(r) == nil {
+	vm := s.authenticate(r)
+	if vm == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	switch r.Method {
 	case http.MethodGet:
-		text, err := s.clip.ReadText()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+		acceptImage := strings.EqualFold(r.URL.Query().Get("accept"), "image") ||
+			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "image/png")
+		since := r.URL.Query().Get("since")
+		waitSec := 0
+		if rawWait := r.URL.Query().Get("wait"); rawWait != "" {
+			if n, err := strconv.Atoi(rawWait); err == nil && n > 0 {
+				if n > MaxLongPollSec {
+					n = MaxLongPollSec
+				}
+				waitSec = n
+			}
 		}
-		h := textHash(text)
-		w.Header().Set("X-Clip-Hash", h)
-		if r.URL.Query().Get("since") == h {
-			w.WriteHeader(http.StatusNotModified)
-			return
+
+		deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
+		for {
+			payload, err := s.readClipboardPayload(acceptImage)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			h := payloadHash(payload)
+			if since == "" || since != h {
+				s.touchLastSeen(vm.name)
+				w.Header().Set("X-Clip-Hash", h)
+				if payload.Kind == ClipPNG {
+					w.Header().Set("X-Clip-Kind", string(ClipPNG))
+					w.Header().Set("Content-Type", "image/png")
+					_, _ = w.Write(payload.Data)
+				} else {
+					w.Header().Set("X-Clip-Kind", string(ClipText))
+					w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+					_, _ = w.Write(payload.Data)
+				}
+				return
+			}
+			if waitSec <= 0 {
+				w.Header().Set("X-Clip-Hash", h)
+				w.Header().Set("X-Clip-Kind", string(payload.Kind))
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			rem := time.Until(deadline)
+			if rem <= 0 {
+				s.touchLastSeen(vm.name)
+				w.Header().Set("X-Clip-Hash", h)
+				w.Header().Set("X-Clip-Kind", string(payload.Kind))
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			ch := s.clipNotifyChan()
+			timer := time.NewTimer(rem)
+			select {
+			case <-ch:
+				timer.Stop()
+			case <-timer.C:
+				s.touchLastSeen(vm.name)
+				w.Header().Set("X-Clip-Hash", h)
+				w.Header().Set("X-Clip-Kind", string(payload.Kind))
+				w.WriteHeader(http.StatusNotModified)
+				return
+			case <-r.Context().Done():
+				timer.Stop()
+				return
+			}
 		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, text)
+
 	case http.MethodPost, http.MethodPut:
 		body, err := io.ReadAll(io.LimitReader(r.Body, MaxClipboardBytes+1))
 		if err != nil {
@@ -315,6 +593,26 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "clipboard too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		ct := strings.ToLower(r.Header.Get("Content-Type"))
+		if strings.Contains(ct, "image/png") {
+			if !IsPNG(body) {
+				http.Error(w, "clipboard payload must be a valid PNG", http.StatusBadRequest)
+				return
+			}
+			h := payloadHash(ClipPayload{Kind: ClipPNG, Data: body})
+			if cur, err := s.clip.Read(); err != nil || payloadHash(cur) != h {
+				if err := s.clip.WritePNG(body); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				s.broadcastClipChange()
+			}
+			w.Header().Set("X-Clip-Kind", string(ClipPNG))
+			w.Header().Set("X-Clip-Hash", h)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
 		if !utf8.Valid(body) {
 			http.Error(w, "clipboard payload must be valid UTF-8", http.StatusBadRequest)
 			return
@@ -326,7 +624,9 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+			s.broadcastClipChange()
 		}
+		w.Header().Set("X-Clip-Kind", string(ClipText))
 		w.Header().Set("X-Clip-Hash", h)
 		w.WriteHeader(http.StatusOK)
 	default:

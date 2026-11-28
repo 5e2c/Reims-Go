@@ -67,10 +67,14 @@ type VMDetail struct {
 	Capture        bool   `json:"capture"`
 	Borderless           bool   `json:"borderless"`
 	ExtraArgs            string `json:"extra_args"`
-	GuestToolsAttached   bool   `json:"guest_tools_attached"`
-	GuestToolsConfigured bool   `json:"guest_tools_configured"`
-	GuestToolsConnected  bool   `json:"guest_tools_connected"`
-	SharedDir            string `json:"shared_dir,omitempty"`
+	GuestToolsAttached     bool   `json:"guest_tools_attached"`
+	GuestToolsConfigured   bool   `json:"guest_tools_configured"`
+	GuestToolsConnected    bool   `json:"guest_tools_connected"`
+	GuestToolsMountMode    string `json:"guest_tools_mount_mode,omitempty"`
+	GuestToolsPreventSleep bool   `json:"guest_tools_prevent_sleep"`
+	GuestToolsSleepActive  bool   `json:"guest_tools_sleep_active"`
+	GuestToolsAgentVersion int    `json:"guest_tools_agent_version,omitempty"`
+	SharedDir              string `json:"shared_dir,omitempty"`
 }
 
 type ValidationIssue struct {

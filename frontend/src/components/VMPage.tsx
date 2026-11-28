@@ -1,14 +1,18 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
+  Activity,
   Archive,
   ChevronRight,
   Copy,
   CopyPlus,
+  Cpu,
   Disc,
   Ellipsis,
   FolderOpen,
+  HardDrive,
   Keyboard,
   LifeBuoy,
+  MemoryStick,
   Play,
   Power,
   RotateCw,
@@ -16,11 +20,12 @@ import {
   Square,
   Terminal,
   Trash,
+  Upload,
 } from 'lucide-react'
 import React from 'react'
 import { I18nKey, t } from '../i18n'
-import { controllerLabel, formatMemory, graphicsLabel, sshCommand } from '../lib/format'
-import { HostReport, Locale, PendingChange, VMDetail } from '../types'
+import { controllerLabel, formatBytes, formatMemory, formatUptime, graphicsLabel, sshCommand } from '../lib/format'
+import { HostReport, Locale, PendingChange, VMDetail, VMStats } from '../types'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 
 export type VMAction =
@@ -52,6 +57,7 @@ interface Props {
   name: string
   state: string
   detail: VMDetail | null
+  stats: VMStats | null
   host: HostReport
   pending: PendingChange[]
   busyAction?: VMAction
@@ -61,10 +67,13 @@ interface Props {
   onViewLogs: () => void
   onCopy: (text: string) => void
   onTypeText: (text: string) => void
+  onToggleBorderless: (enabled: boolean) => void
+  onTogglePreventSleep: (enabled: boolean) => void
+  onDeliverFile: () => void
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, state, detail, host, pending, busyAction, onAction, onSettings, onDelete, onViewLogs, onCopy, onTypeText,
+  locale, name, state, detail, stats, host, pending, busyAction, onAction, onSettings, onDelete, onViewLogs, onCopy, onTypeText, onToggleBorderless, onTogglePreventSleep, onDeliverFile,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -165,6 +174,56 @@ export const VMPage: React.FC<Props> = ({
           {tr(`state_${state}` as I18nKey)}
         </span>
       </div>
+
+      {stats && (running || stats.disk_virtual_bytes > 0) && (() => {
+        const cpuPct = Math.min(100, Math.max(0, stats.cpu_percent || 0))
+        const diskPct = stats.disk_virtual_bytes > 0
+          ? Math.min(100, Math.round((stats.disk_actual_bytes / stats.disk_virtual_bytes) * 100))
+          : 0
+        return (
+          <div className="resource-bar" aria-label="VM resource telemetry">
+            <div className="resource-cell">
+              <div className="resource-label">
+                <span><Cpu size={12} style={{ verticalAlign: -1, marginRight: 4 }} />{tr('statsCPU')}</span>
+                {running && stats.uptime_seconds > 0 && <span>{formatUptime(stats.uptime_seconds, locale)}</span>}
+              </div>
+              <div className="resource-value">{running ? `${cpuPct.toFixed(1)}%` : '—'}</div>
+              <div className="resource-meter"><span style={{ width: running ? `${cpuPct}%` : '0%' }} /></div>
+            </div>
+            <div className="resource-cell">
+              <div className="resource-label">
+                <span><MemoryStick size={12} style={{ verticalAlign: -1, marginRight: 4 }} />{tr('statsMemory')}</span>
+                {detail && <span>{formatMemory(detail.memory)}</span>}
+              </div>
+              <div className="resource-value">
+                {running && stats.memory_rss_bytes > 0 ? formatBytes(stats.memory_rss_bytes) : '—'}
+              </div>
+              <div className="resource-sub">
+                {running && stats.memory_private_bytes > 0
+                  ? `Private ${formatBytes(stats.memory_private_bytes)}`
+                  : detail ? formatMemory(detail.memory) : '—'}
+              </div>
+            </div>
+            <div className="resource-cell">
+              <div className="resource-label">
+                <span><HardDrive size={12} style={{ verticalAlign: -1, marginRight: 4 }} />{tr('statsDisk')}</span>
+                {stats.disk_virtual_bytes > 0 && <span>{diskPct}%</span>}
+              </div>
+              <div className="resource-value">
+                {stats.disk_actual_bytes > 0 ? formatBytes(stats.disk_actual_bytes) : '—'}
+              </div>
+              {stats.disk_virtual_bytes > 0 ? (
+                <>
+                  <div className="resource-sub">
+                    {tr('statsDiskSub', { actual: formatBytes(stats.disk_actual_bytes), virtual: formatBytes(stats.disk_virtual_bytes) })}
+                  </div>
+                  <div className="resource-meter"><span style={{ width: `${diskPct}%` }} /></div>
+                </>
+              ) : null}
+            </div>
+          </div>
+        )
+      })()}
 
       {state === 'broken' && <div className="notice notice-error">{tr('brokenHint')}</div>}
 
@@ -303,23 +362,60 @@ export const VMPage: React.FC<Props> = ({
         )
       })()}
 
-      {detail && !detail.has_installer && !detail.recovery_mode && (
+      {detail && !detail.has_installer && !detail.recovery_mode && (() => {
+        const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
+        const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
+        const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
+        const needsUpgrade = gtConnected && (detail.guest_tools_agent_version ?? 0) > 0 && (detail.guest_tools_agent_version ?? 0) < 2
+        return (
         <section className="card" aria-labelledby="guest-tools-title">
           <h2 className="card-title" id="guest-tools-title">
             {tr('guestToolsTitle')}{' '}
-            <span className={`badge ${detail.guest_tools_connected ? 'badge-ok' : ''}`}>
+            <span className={`badge ${gtConnected ? 'badge-ok' : ''}`}>
               {tr(
-                detail.guest_tools_connected
+                gtConnected
                   ? 'guestToolsConnected'
                   : detail.guest_tools_configured
                     ? 'guestToolsReady'
                     : 'guestToolsNotInstalled',
               )}
             </span>
+            {gtConnected && gtMountMode === 'webdav' && (
+              <span className="badge badge-ok" style={{ marginLeft: 6 }}>{tr('guestToolsModeWebDAV')}</span>
+            )}
+            {gtConnected && gtMountMode === 'sync' && (
+              <span className="badge" style={{ marginLeft: 6 }}>{tr('guestToolsModeSync')}</span>
+            )}
+            {gtSleepActive && (
+              <span className="badge badge-accent" style={{ marginLeft: 6 }}>
+                <Activity size={10} style={{ verticalAlign: -1, marginRight: 3 }} />
+                {tr('guestToolsSleepActive')}
+              </span>
+            )}
           </h2>
           <p className="hint" style={{ margin: '0 0 10px' }}>
-            {tr('guestToolsDesc')}
+            {tr('guestTools2Desc')}
           </p>
+          {needsUpgrade && (
+            <div className="notice" style={{ marginBottom: 10 }}>
+              <span>{tr('guestToolsUpgradeHint')}</span>
+            </div>
+          )}
+          <div className="gt-toggle-row">
+            <div className="gt-toggle-main">
+              <span className="gt-toggle-title">{tr('guestToolsPreventSleep')}</span>
+              <span className="hint">{tr('guestToolsPreventSleepSub')}</span>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                aria-label={tr('guestToolsPreventSleep')}
+                checked={!!detail.guest_tools_prevent_sleep}
+                onChange={(e) => onTogglePreventSleep(e.target.checked)}
+              />
+              <span className="slider" />
+            </label>
+          </div>
           {detail.guest_tools_attached && (
             <div style={{ marginBottom: 10 }}>
               <div className="hint" style={{ marginBottom: 6 }}>{tr('guestToolsInstallHint')}</div>
@@ -340,6 +436,14 @@ export const VMPage: React.FC<Props> = ({
             </div>
           )}
           <div className="card-foot">
+            <Button
+              variant="secondary"
+              icon={<Upload size={14} />}
+              disabled={busy}
+              onClick={onDeliverFile}
+            >
+              {tr('deliverFile')}
+            </Button>
             <Button
               variant="secondary"
               icon={<FolderOpen size={14} />}
@@ -370,7 +474,8 @@ export const VMPage: React.FC<Props> = ({
             )}
           </div>
         </section>
-      )}
+        )
+      })()}
 
       {detail && detail.ssh_port > 0 && (
         <div className="cmd-line">
@@ -437,6 +542,28 @@ export const VMPage: React.FC<Props> = ({
                 {detail.displays} × {detail.resolution} · {detail.capture ? (locale === 'zh-CN' ? '输入捕获' : 'Input capture') : (locale === 'zh-CN' ? '自由指针' : 'Free pointer')}
               </span>
             </div>
+            <div className="tahoe-row">
+              <span className="tahoe-label">{tr('fullscreenLaunch')}</span>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  aria-label={tr('fullscreenLaunch')}
+                  checked={!!detail.borderless}
+                  onChange={(e) => onToggleBorderless(e.target.checked)}
+                />
+                <span className="slider" />
+              </label>
+            </div>
+          </div>
+          <div className="shortcut-bar" style={{ marginTop: 8 }}>
+            <span className="shortcut-item">
+              <kbd>Ctrl+Alt+Enter</kbd> {tr('shortcutBarFullscreen')}
+            </span>
+            {detail.capture && (
+              <span className="shortcut-item">
+                <kbd>Ctrl+Alt+G</kbd> {tr('shortcutBarRelease')}
+              </span>
+            )}
           </div>
         </section>
       )}
