@@ -1,49 +1,62 @@
 <p align="center">
   <a href="https://github.com/Nwflower/reims-go">
-    <img src="./assets/logo.png" width="80" height="80" alt="reims-go 图标" />
+    <img src="./assets/logo.png" width="76" height="76" alt="reims-go" />
   </a>
 </p>
 
 <h1 align="center">reims-go</h1>
 
-<p align="center">在 Windows 上开一台带 GPU 加速的 macOS 虚拟机，不用自己编译。</p>
+<p align="center">
+  在 Windows 上开一台带 GPU 加速的 macOS 虚拟机——免编译，开箱即用。
+</p>
 
 <p align="center">
   <a href="https://github.com/Nwflower/reims-go/releases"><strong>下载</strong></a> ·
-  <a href="#安装">安装</a> ·
-  <a href="#使用">使用</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#界面">界面</a> ·
   <a href="./docs/roadmap.md">路线图</a>
 </p>
 
+<br />
+
 <p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="reims-go 主窗口：前面是浅色外观下正在运行的 macos-tahoe 虚拟机详情页，后面是深色外观下的宿主与运行时页" />
+  <img src="./.github/readme/hero.webp" width="100%" alt="reims-go 主窗口：浅色外观下的虚拟机详情页与深色外观下的宿主与运行时页" />
 </p>
 
-reims-go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。装好之后，检查电脑、下载 macOS、创建和启动虚拟机都在一个窗口里完成，不需要自己配环境或敲命令。
+<br />
 
-> 早期开发中，功能和界面还会变。
+reims-go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。环境体检、运行时安装、下载 macOS 到创建并管理虚拟机，都在一个窗口里完成。
 
-## 功能
+> 早期迭代中，功能与界面仍在持续打磨。
 
-- **开箱即用。** 运行时已经预先编译好，在应用里点一下就能安装，不用装任何开发工具。
-- **电脑体检。** 一屏看清虚拟化是否开启、CPU、内存、显卡和剩余空间。虚拟化没开的话可以一键开启。
-- **下载 macOS。** 在 Windows 上直接下载 macOS 完整安装包，带进度条，可以暂停，断了能接着下。
-- **新建向导。** 五步建好一台虚拟机：选系统来源、CPU 与内存、存储、图形，最后确认。
-- **随时调整。** 设置按 macOS 系统设置的方式分类。虚拟机开着也能改，每一项都会告诉你什么时候生效。
-- **不占 C 盘。** 虚拟机、安装包和运行时都放在你选的数据目录里。
-- **浅色和深色外观**，界面支持中文和英文。
+<br />
 
-## 安装
+## 特性
+
+- **开箱即用** — 预编译便携运行时一键在线安装，无需配置 MSYS2、Rust 或本地编译。
+- **体检与调优** — 一键启用 WHPX、启动前校验提交内存、混合架构智能绑核（P-Core / 避开 LP-E 核），新建默认 NVMe。
+- **离线装机** — 宿主机直连 Apple 断点续传下载；内置离线辅助盘与「粘贴为键入」，装机无需手敲长命令。
+- **随时调整** — 运行中即可修改配置并标明生效时机，支持一键进出恢复模式；全部数据留在指定目录，不占 C 盘。
+- **双端一致** — 浅色 / 深色外观与中英双语，GUI 与命令行共用同一套内核。
+
+<br />
+
+## 快速开始
 
 ### 环境要求
 
-- Windows 11 64 位
-- 一块支持 Vulkan 的独立显卡，推荐 NVIDIA RTX 系列
-- 建议留出 150 GB 以上的可用空间，用来放 macOS 安装包和虚拟磁盘
+- Windows 10 / 11（64 位），支持 WHPX 虚拟化
+- 支持 Vulkan 的独立显卡（推荐 NVIDIA RTX 系列）
+- 150 GB 以上可用磁盘空间（建议非 C 盘）
 
-### 下载
+### 安装
 
-打包好的安装程序还没有发布，目前需要从源码构建。先装好 [Go](https://go.dev/dl/)、[Node.js](https://nodejs.org)、[pnpm](https://pnpm.io) 和 [Wails](https://wails.io/docs/gettingstarted/installation)，然后运行：
+前往 [Releases](https://github.com/Nwflower/reims-go/releases) 下载单文件 `reims-go.exe`，双击即可运行。
+
+<details>
+<summary>从源码构建</summary>
+
+需预先安装 [Go](https://go.dev/dl/)、[Node.js](https://nodejs.org)、[pnpm](https://pnpm.io) 与 [Wails](https://wails.io/docs/gettingstarted/installation)：
 
 ```powershell
 git clone https://github.com/Nwflower/reims-go
@@ -51,47 +64,46 @@ cd reims-go
 wails build
 ```
 
-构建完成后，双击 `build\bin\reims-go.exe` 启动。
+产物位于 `build\bin\reims-go.exe`。
 
-## 使用
+</details>
 
-1. **选择数据目录。** 第一次打开时，应用会推荐一个空间充足、不在 C 盘的位置。
-2. **检查电脑并安装运行时。** 进入「宿主与运行时」页，确认各项都是「就绪」。虚拟化没开的话点「启用」，按提示重启一次电脑。然后在「运行时」里点「在线安装」。
-3. **新建虚拟机。** 点侧边栏的 **+**，按向导选好 macOS 版本、CPU、内存和磁盘大小。
-4. **启动并安装 macOS。** 点「启动」，会弹出虚拟机窗口。照着虚拟机页上的提示操作：先在「磁盘工具」里把磁盘抹掉成 APFS，再回到「恢复」窗口选「重新安装 macOS」，中途会自动重启几次。看到「设置助理」后，点「完成安装」，安装盘在下次启动时移除。
-5. **调整配置。** 点齿轮图标打开设置。
+### 上手步骤
 
-> 在线安装目前还没有正式版运行时可选。在这之前，可以在「宿主与运行时」页打开「接收候选版」，或者用「导入运行时包」导入本地的运行时。
+1. **初始化** — 首次打开按引导选好数据目录、完成宿主机体检（未开 WHPX 可一键启用并重启），在线安装运行时。
+2. **新建虚拟机** — 点侧边栏 **+**，选择「离线安装包（推荐）」或先在「安装包」页下载镜像，设定 CPU、内存与磁盘。
+3. **安装 macOS** — 启动后在恢复终端点右侧键盘图标一键键入安装命令，脚本会自动抹盘并完成离线安装；看到「设置助理」后点「退出恢复模式」。
+4. **日常管理** — 点齿轮图标随时调整设置，或在「更多」菜单中使用「粘贴为键入」与「进入恢复模式」。
 
 ### 命令行
 
-不想用图形界面的话，同样的功能也可以用命令行完成：
-
 ```powershell
-reims-go doctor                          # 检查电脑
-reims-go runtime fetch                   # 安装运行时
-reims-go installer download tahoe        # 下载 macOS 安装包
-reims-go vm create macos-tahoe           # 新建虚拟机
-reims-go vm start macos-tahoe            # 启动
+reims-go doctor                    # 环境体检
+reims-go runtime fetch             # 在线安装运行时
+reims-go installer download tahoe  # 下载离线安装包（支持续传）
+reims-go vm create macos-tahoe     # 新建虚拟机
+reims-go vm start macos-tahoe      # 启动虚拟机
 ```
 
-运行 `reims-go help` 查看全部命令，加 `--lang en-US` 切换成英文输出。
+运行 `reims-go help` 查看全部子命令，加 `--lang en-US` 切换英文输出。
 
-## 截图
+<br />
+
+## 界面
 
 <table>
   <tr>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/host-dark.webp" />
-        <img src="./.github/readme/host-light.webp" alt="宿主与运行时页：虚拟化、处理器、内存、可用空间四张卡片，下面是运行时和数据目录" />
+        <img src="./.github/readme/host-light.webp" alt="宿主与运行时页" />
       </picture>
-      <p align="center"><sub>电脑体检与运行时</sub></p>
+      <p align="center"><sub>宿主与运行时</sub></p>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/vm-dark.webp" />
-        <img src="./.github/readme/vm-light.webp" alt="关于此虚拟机页：名称、处理器、图形、内存、存储、网络和显示器" />
+        <img src="./.github/readme/vm-light.webp" alt="关于此虚拟机页" />
       </picture>
       <p align="center"><sub>关于此虚拟机</sub></p>
     </td>
@@ -100,29 +112,26 @@ reims-go vm start macos-tahoe            # 启动
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/settings-dark.webp" />
-        <img src="./.github/readme/settings-light.webp" alt="虚拟机设置：左侧是分类，右侧是 CPU 核数选择" />
+        <img src="./.github/readme/settings-light.webp" alt="虚拟机设置" />
       </picture>
       <p align="center"><sub>虚拟机设置</sub></p>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/wizard-dark.webp" />
-        <img src="./.github/readme/wizard-light.webp" alt="新建虚拟机向导：系统来源、CPU 与内存、存储、图形与外设、确认五步" />
+        <img src="./.github/readme/wizard-light.webp" alt="新建虚拟机向导" />
       </picture>
       <p align="center"><sub>新建虚拟机</sub></p>
     </td>
   </tr>
 </table>
 
-## 许可证
+<br />
 
-reims-go 使用 [MIT](./LICENSE) 许可证。它调用的运行时组件有各自的开源许可证，见 [`NOTICE.md`](./NOTICE.md)。
+## 许可与声明
 
-## 关于 macOS
-
-reims-go 不包含、也不分发任何 Apple 系统文件，macOS 安装包由你的电脑直接从 Apple 服务器下载。
-
-**macOS 的软件许可协议只允许在 Apple 硬件上运行虚拟机。** 在其他硬件上使用是否合规，需要你自己判断并承担责任。reims-go 与 Apple Inc. 没有关联，macOS 是 Apple Inc. 的商标。
+- **开源协议**：reims-go 本体采用 [MIT](./LICENSE) 协议；独立调用的便携运行时组件及其许可证见 [`NOTICE.md`](./NOTICE.md)，每个运行时 Release 均附带对应源码包。
+- **关于 macOS**：reims-go 不包含、不分发任何 Apple 系统文件，安装包由本机直连 Apple 服务器获取。**macOS 软件许可协议仅允许在 Apple 硬件上虚拟化**，在非 Apple 硬件上使用请自行评估合规责任。本项目与 Apple Inc. 无关，macOS 为 Apple Inc. 注册商标。
 
 ## 友情链接
 
