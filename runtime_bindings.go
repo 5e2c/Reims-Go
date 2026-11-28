@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/installer"
@@ -29,9 +31,39 @@ func (a *App) includeCandidate() bool {
 	return a.cfg.RuntimeChannel == rt.ChannelCandidate
 }
 
+// remoteCache keeps the release list for a while: GitHub allows 60
+// unauthenticated API requests an hour, and the host page, first launch and
+// the CLI all ask for it.
+var remoteCache struct {
+	sync.Mutex
+	at        time.Time
+	candidate bool
+	list      []rt.Remote
+}
+
+const remoteCacheTTL = 10 * time.Minute
+
 // ListRemoteRuntimes lists published runtimes for the configured channel.
 func (a *App) ListRemoteRuntimes() ([]rt.Remote, error) {
-	return rt.DefaultSource().ListRemote(a.baseCtx(), a.includeCandidate())
+	cand := a.includeCandidate()
+	remoteCache.Lock()
+	defer remoteCache.Unlock()
+	if remoteCache.list != nil && remoteCache.candidate == cand && time.Since(remoteCache.at) < remoteCacheTTL {
+		return remoteCache.list, nil
+	}
+	list, err := rt.DefaultSource().ListRemote(a.baseCtx(), cand)
+	if err != nil {
+		return nil, err
+	}
+	remoteCache.at, remoteCache.candidate, remoteCache.list = time.Now(), cand, list
+	return list, nil
+}
+
+// forgetRemoteRuntimes drops the cached list (after an install or a channel change).
+func forgetRemoteRuntimes() {
+	remoteCache.Lock()
+	remoteCache.list = nil
+	remoteCache.Unlock()
 }
 
 // SetRuntimeChannel picks "stable" or "candidate" for online installs.
@@ -42,6 +74,7 @@ func (a *App) SetRuntimeChannel(channel string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.cfg.RuntimeChannel = channel
+	forgetRemoteRuntimes()
 	return config.Save("", a.cfg)
 }
 

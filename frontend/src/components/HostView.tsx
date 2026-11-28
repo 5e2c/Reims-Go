@@ -78,14 +78,15 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
         <div className="tile">
           <div className="tile-head"><ShieldCheck size={14} /> {tr('whpxTitle')}</div>
           <div className={`tile-value ${whpx.tone}`}>{whpx.short}</div>
-          <div className="tile-sub">{host.os}/{host.arch}</div>
+          {host.whpx === 'missing' ? (
+            <Button variant="primary" className="tile-action" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
+          ) : whpx.hint ? (
+            <div className="tile-sub" title={whpx.hint}>{whpx.hint}</div>
+          ) : null}
         </div>
         <div className="tile">
           <div className="tile-head"><Cpu size={14} /> {tr('hostCPU')}</div>
           <div className="tile-value">{tr('hostCoresThreads', { c: host.physical_cores, t: host.logical_cpus })}</div>
-          <div className="tile-sub">
-            {host.has_hybrid_cores ? tr('hostHybrid', { p: host.p_core_count, e: host.e_core_count }) : tr('hostSymmetric')}
-          </div>
         </div>
         <div className="tile">
           <div className="tile-head"><MemoryStick size={14} /> {tr('hostRAM')}</div>
@@ -95,7 +96,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
         <div className="tile">
           <div className="tile-head"><HardDrive size={14} /> {tr('hostDisk')}</div>
           <div className="tile-value">{host.free_disk_gb.toFixed(0)} GB</div>
-          <div className="tile-sub mono">{config.data_root}</div>
         </div>
       </div>
 
@@ -116,48 +116,23 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
             onInstall={onInstallRuntime}
             onCancel={onCancelTask}
           />
-        </div>
-        <div className="list">
-          {!runtimes || runtimes.length === 0 ? (
-            <div className="row"><span className="row-sub">{tr('noRuntime')}</span></div>
-          ) : (
-            runtimes.map((rt) => (
-              <div className="row" key={rt.commit}>
-                <div className="row-main">
-                  <div className="row-title">
-                    <span className="mono">{rt.commit}</span>
-                    <span className="muted">{rt.manifest.qemu_version}</span>
-                    {rt.active && <span className="badge badge-ok">{tr('activeBadge')}</span>}
-                  </div>
-                  <div className="row-sub mono">{rt.dir}</div>
-                </div>
-                {!rt.active && (
-                  <div className="row-right">
-                    <Button onClick={guard(() => backend.useRuntime(rt.commit))}>{tr('activate')}</Button>
-                  </div>
-                )}
+          {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => (
+            <div className="row" key={rt.commit}>
+              <div className="row-main">
+                <div className="row-title"><span className="mono">{rt.commit}</span></div>
+                <div className="row-sub">{rt.manifest.qemu_version.replace(/^QEMU emulator version\s*/i, 'QEMU ')}</div>
               </div>
-            ))
-          )}
+              <div className="row-right">
+                <Button onClick={guard(() => backend.useRuntime(rt.commit))}>{tr('activate')}</Button>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
       <section className="section">
-        <div className="section-title">{tr('hostSystem')}</div>
+        <div className="section-title">{tr('settings')}</div>
         <div className="list">
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('hostWHPX')}</div>
-              {whpx.hint && <div className="row-sub">{whpx.hint}</div>}
-            </div>
-            <div className="row-right">
-              {host.whpx === 'missing' ? (
-                <Button variant="primary" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
-              ) : (
-                <span className={`badge ${whpx.tone === 'ok' ? 'badge-ok' : 'badge-warn'}`}>{whpx.short}</span>
-              )}
-            </div>
-          </div>
           <div className="row">
             <div className="row-main">
               <div className="row-title">{tr('hostDataRoot')}</div>
@@ -169,7 +144,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
             <div className="row">
               <div className="row-main">
                 <div className="row-title">{tr('autoPinPCores')}</div>
-                <div className="row-sub mono">{host.p_core_mask_hex}</div>
               </div>
               <div className="row-right">
                 <label className="switch">
@@ -184,6 +158,15 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
               </div>
             </div>
           )}
+          <div className="row">
+            <div className="row-main"><div className="row-title">{tr('language')}</div></div>
+            <div className="row-right">
+              <div className="segmented" role="group" aria-label={tr('language')}>
+                <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onSetLocale('zh-CN')}>中文</button>
+                <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onSetLocale('en-US')}>English</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -196,31 +179,15 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
             realGPUs.map((g) => (
               <div className="row" key={g.vulkan_icd}>
                 <div className="row-main">
-                  <div className="row-title">
+                  <div className="row-title" title={g.vulkan_icd}>
                     {g.name}
                     <span className={`badge ${g.kind === 'discrete' ? 'badge-accent' : ''}`}>{gpuKind(g.kind)}</span>
                     {host.recommended_gpu?.vulkan_icd === g.vulkan_icd && <span className="badge badge-ok">{tr('gpuRecommended')}</span>}
                   </div>
-                  <div className="row-sub mono">{g.vulkan_icd}</div>
                 </div>
               </div>
             ))
           )}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-title">{tr('hostPrefs')}</div>
-        <div className="list">
-          <div className="row">
-            <div className="row-main"><div className="row-title">{tr('language')}</div></div>
-            <div className="row-right">
-              <div className="segmented" role="group" aria-label={tr('language')}>
-                <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onSetLocale('zh-CN')}>中文</button>
-                <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onSetLocale('en-US')}>English</button>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
     </div>

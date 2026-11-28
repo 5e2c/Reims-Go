@@ -18,7 +18,13 @@ interface Props {
 
 const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.ceil(b / 1e6)} MB`)
 
-/** Online runtime install: newest release on the channel, its install button or progress. */
+/** "QEMU emulator version 11.1.90" → "QEMU 11.1.90". */
+const shortQemu = (v: string) => v.replace(/^QEMU emulator version\s*/i, 'QEMU ')
+
+/**
+ * The runtime rows: the active runtime and whether it is current (or, with
+ * none installed, the newest release to install), then the candidate switch.
+ */
 export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, task, onChannel, onInstall, onCancel }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [remote, setRemote] = useState<RemoteRuntime[] | null>(null)
@@ -34,32 +40,34 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
     return () => { live = false }
   }, [channel, task?.status === 'done'])
 
+  const active = installed.find((i) => i.active) ?? installed[0]
   const latest = remote?.[0]
   const isInstalled = (c: string) => installed.some((i) => i.commit.startsWith(c) || c.startsWith(i.commit))
   const running = task?.status === 'running'
+  const updatable = !!latest && !isInstalled(latest.commit)
 
-  let body: React.ReactNode
+  let sub: React.ReactNode
   if (running && task) {
-    body = (
+    sub = (
       <div className="row-sub task-inline">
         <LoaderCircle size={14} className="spin" />
         {task.percent >= 0 && <span className="progress"><div style={{ width: `${task.percent}%` }} /></span>}
         <span>{task.percent >= 0 ? `${Math.floor(task.percent)}%` : ''} {taskDetail(task)}</span>
       </div>
     )
+  } else if (active && !updatable) {
+    sub = <div className="row-sub">{shortQemu(active.manifest.qemu_version)}</div>
   } else if (error) {
-    body = <div className="row-sub" title={error}>{tr('runtimeLookupFailed')}</div>
+    sub = <div className="row-sub" title={error}>{tr('runtimeLookupFailed')}</div>
   } else if (!remote) {
-    body = <div className="row-sub">…</div>
+    sub = <div className="row-sub">…</div>
   } else if (!latest) {
-    body = <div className="row-sub">{tr('runtimeNoneOnChannel')}</div>
+    sub = <div className="row-sub">{tr('runtimeNoneOnChannel')}</div>
   } else {
-    body = (
+    sub = (
       <div className="row-sub">
-        <span className="mono">{tr('runtimeLatest', { v: latest.commit })}</span>
-        {' · '}{tr(`runtimeChannel_${latest.channel}` as I18nKey)}
-        {' · '}{gb(latest.archive_size)}
-        {' · '}{latest.published_at.slice(0, 10)}
+        {active ? tr('runtimeNewer', { v: latest.commit }) : tr('runtimeLatest', { v: latest.commit })}
+        {' · '}{tr(`runtimeChannel_${latest.channel}` as I18nKey)} · {gb(latest.archive_size)}
       </div>
     )
   }
@@ -68,16 +76,21 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
     <>
       <div className="row">
         <div className="row-main">
-          <div className="row-title">{tr('runtimeOnline')}</div>
-          {body}
+          <div className="row-title">
+            {active ? <>{tr('runtimeCurrent')} <span className="mono">{active.commit}</span></> : tr('runtimeOnline')}
+          </div>
+          {sub}
         </div>
         <div className="row-right">
-          {running && task?.cancelable && (
+          {running && task?.cancelable ? (
             <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => onCancel(task.id)} />
-          )}
-          {!running && latest && (isInstalled(latest.commit)
-            ? <span className="badge badge-ok">{tr('runtimeUpToDate')}</span>
-            : <Button variant="primary" icon={<Download size={14} />} onClick={() => onInstall(latest.commit)}>{tr('runtimeInstall')}</Button>)}
+          ) : !running && updatable ? (
+            <Button variant="primary" icon={<Download size={14} />} onClick={() => onInstall(latest!.commit)}>
+              {tr(active ? 'runtimeUpdate' : 'runtimeInstall')}
+            </Button>
+          ) : !running && active && remote ? (
+            <span className="badge badge-ok">{tr('runtimeUpToDate')}</span>
+          ) : null}
         </div>
       </div>
       <div className="row">
