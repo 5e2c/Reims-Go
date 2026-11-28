@@ -1,28 +1,49 @@
-import { Check } from 'lucide-react'
+import { ChevronRight, CircleAlert, CircleCheck, Check, Copy } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { shortGPUName } from '../lib/format'
+import { formatMemory, gpuLabel, shortGPUName } from '../lib/format'
 import { CreateOpts, HostReport, Locale, ValidationIssue } from '../types'
-import { Button } from '../ui/controls'
+import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { backend } from '../wails'
+
+/** Reopen the wizard where the user left it (e.g. after a failed create). */
+export interface WizardDraft {
+  opts: CreateOpts
+  step: number
+}
 
 interface Props {
   locale: Locale
   host: HostReport
+  draft?: WizardDraft | null
   onClose: () => void
-  onCreated: (name: string) => void
+  /** Called with the cleaned payload; the caller runs the create in the background. */
+  onSubmit: (payload: CreateOpts, draft: WizardDraft) => void
 }
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, onClose, onCreated }) => {
+const REVIEW_STEP = 5
+
+// Which wizard step owns each ValidationIssue.field (internal/driver/reims/reims.go ValidateCreate).
+const STEP_OF_FIELD: Record<string, number> = {
+  name: 1, installer: 1, disk: 1,
+  cpus: 2, memory: 2,
+  disk_size: 3, disk_controller: 3,
+  graphics: 4, gpu: 4, resolution: 4, displays: 4, ssh_port: 4,
+}
+const stepOfIssue = (i: ValidationIssue) => STEP_OF_FIELD[i.field] ?? REVIEW_STEP
+
+export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, onSubmit }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const [step, setStep] = useState(1)
-  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState(draft?.step ?? 1)
+  // Once the user has reached the review step, keep validating so step markers stay current.
+  const [reviewed, setReviewed] = useState(draft?.step === REVIEW_STEP)
+  const [checking, setChecking] = useState(false)
   const [err, setErr] = useState('')
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [cmdPreview, setCmdPreview] = useState('')
 
-  const [opts, setOpts] = useState<CreateOpts>({
+  const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
     name: 'macos-tahoe',
     dir: '',
     source_mode: 'apple',
@@ -63,15 +84,27 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, onClose, onCreated
   }
 
   useEffect(() => {
-    if (step !== 5) return
-    const payload = buildPayload()
-    Promise.all([backend.validateCreate(payload), backend.previewCreate(payload)])
-      .then(([iss, cmd]) => {
-        setIssues(iss ?? [])
-        setCmdPreview(cmd)
-      })
-      .catch((e) => setErr(String(e)))
-  }, [step, opts])
+    if (step === REVIEW_STEP) setReviewed(true)
+  }, [step])
+
+  useEffect(() => {
+    if (!reviewed && step !== REVIEW_STEP) return
+    let live = true
+    setChecking(true)
+    const timer = setTimeout(() => {
+      const payload = buildPayload()
+      Promise.all([backend.validateCreate(payload), backend.previewCreate(payload)])
+        .then(([iss, cmd]) => {
+          if (!live) return
+          setIssues(iss ?? [])
+          setCmdPreview(cmd)
+          setErr('')
+        })
+        .catch((e) => { if (live) setErr(String(e).replace(/^Error:\s*/, '')) })
+        .finally(() => { if (live) setChecking(false) })
+    }, 200)
+    return () => { live = false; clearTimeout(timer) }
+  }, [step, reviewed, opts])
 
   const pickDir = async () => {
     const dir = await backend.pickDirectory(tr('vmDir'))
@@ -83,19 +116,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, onClose, onCreated
     if (f) set({ [field]: f })
   }
 
-  const handleCreate = async () => {
-    setErr('')
-    setBusy(true)
-    try {
-      const payload = buildPayload()
-      await backend.createVM(payload)
-      onCreated(payload.name)
-    } catch (e) {
-      setErr(String(e).replace(/^Error:\s*/, ''))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const handleCreate = () => onSubmit(buildPayload(), { opts, step: REVIEW_STEP })
+  const issueSteps = new Set(reviewed ? issues.map(stepOfIssue) : [])
 
   const realGPUs = (host.gpus ?? []).filter((g) => g.kind !== 'virtual')
   const steps: I18nKey[] = ['step1', 'step2', 'step3', 'step4', 'step5']
@@ -111,20 +133,21 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, onClose, onCreated
   )
 
   return (
-    <Modal title={tr('wizardTitle')} closeLabel={tr('close')} dismissable={!busy} onClose={onClose}>
+    <Modal title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
       <nav className="wizard-steps" aria-label={tr('wizardTitle')}>
         {steps.map((key, idx) => {
           const n = idx + 1
+          const bad = issueSteps.has(n) && n !== REVIEW_STEP
+          const done = !bad && (step > n || (reviewed && n < REVIEW_STEP))
           return (
             <button
               key={key}
               type="button"
-              className={`wizard-step${step > n ? ' done' : ''}`}
+              className={`wizard-step${done ? ' done' : ''}${bad ? ' has-issue' : ''}`}
               aria-current={step === n ? 'step' : undefined}
-              disabled={busy}
               onClick={() => setStep(n)}
             >
-              {step > n && <Check size={12} />}
+              {bad ? <CircleAlert size={12} /> : done && <Check size={12} />}
               {tr(key)}
             </button>
           )
@@ -323,31 +346,179 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, onClose, onCreated
         )}
 
         {step === 5 && (
-          <>
-            {issues.length > 0 ? (
-              <div className="notice notice-error">
-                <ul>{issues.map((i) => <li key={i.field + i.code}>{i.message}</li>)}</ul>
-              </div>
-            ) : (
-              <span className="hint">{tr('validationPassed')}</span>
-            )}
-            <div className="field">
-              <span className="field-label">{tr('commandPreview')}</span>
-              <div className="code">{cmdPreview}</div>
-            </div>
-            {busy && <span className="hint">{tr('creating')}</span>}
-          </>
+          <Review
+            locale={locale}
+            host={host}
+            opts={opts}
+            issues={issues}
+            checking={checking}
+            command={cmdPreview}
+            onEdit={setStep}
+          />
         )}
       </div>
 
       <div className="dialog-foot">
-        <Button variant="ghost" disabled={step === 1 || busy} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
-        {step < 5 ? (
+        <Button variant="ghost" disabled={step === 1} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
+        {step < REVIEW_STEP ? (
           <Button variant="primary" onClick={() => setStep(step + 1)}>{tr('next')}</Button>
         ) : (
-          <Button variant="primary" busy={busy} disabled={issues.length > 0} onClick={handleCreate}>{tr('createNow')}</Button>
+          <Button
+            variant="primary"
+            disabled={checking || !!err || issues.length > 0 || !cmdPreview}
+            title={tr('createStartedHint')}
+            onClick={handleCreate}
+          >
+            {tr('createNow')}
+          </Button>
         )}
       </div>
     </Modal>
+  )
+}
+
+interface ReviewProps {
+  locale: Locale
+  host: HostReport
+  opts: CreateOpts
+  issues: ValidationIssue[]
+  checking: boolean
+  command: string
+  onEdit: (step: number) => void
+}
+
+type Row = { label: string; value: string; mono?: boolean }
+
+const fileName = (p?: string) => (p ?? '').split(/[\\/]/).pop() || (p ?? '')
+
+/** Step ⑤: what will be created, grouped by the step that set it, with the CLI equivalent folded away. */
+const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, command, onEdit }) => {
+  const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const [copied, setCopied] = useState(false)
+  const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
+
+  const source = opts.source_mode === 'apple'
+    ? tr('summaryAppleSource', { v: opts.macos === 'tahoe' ? 'macOS 26 Tahoe' : (opts.macos ?? '') })
+    : opts.source_mode === 'installer'
+      ? tr('summaryInstallerSource', { file: fileName(opts.installer) })
+      : tr('summaryDiskSource', { file: fileName(opts.disk) })
+
+  const res = (opts.resolution ?? '').replace(/x/i, ' × ')
+  const graphicsRows: Row[] = opts.graphics === 'reims-vgpu'
+    ? [
+        { label: tr('factGraphics'), value: `${gpuLabel(locale, opts.gpu, host)} · reims-vgpu` },
+        { label: tr('resolution'), value: (opts.displays ?? 1) > 1 ? `${opts.displays} × (${res})` : res },
+      ]
+    : [{ label: tr('factGraphics'), value: `${tr('softwareGraphics')} · vmware-svga` }]
+
+  const groups: { step: number; title: I18nKey; rows: Row[] }[] = [
+    {
+      step: 1,
+      title: 'step1',
+      rows: [
+        { label: tr('vmName'), value: opts.name },
+        { label: tr('summarySource'), value: source },
+        { label: tr('vmDir'), value: opts.dir || tr('summaryDefaultDir'), mono: !!opts.dir },
+      ],
+    },
+    {
+      step: 2,
+      title: 'step2',
+      rows: [
+        { label: tr('factCPU'), value: tr('cores', { n: opts.cpus }) },
+        { label: tr('factMemory'), value: formatMemory(opts.memory) },
+      ],
+    },
+    {
+      step: 3,
+      title: 'step3',
+      rows: opts.source_mode !== 'disk'
+        ? [{ label: tr('diskSize'), value: tr('summaryDiskGrow', { size: formatMemory(opts.disk_size ?? '') }) }]
+        : [{ label: tr('diskMode'), value: tr(opts.disk_mode === 'in-place' ? 'diskModeInPlace' : 'diskModeCopy') }],
+    },
+    {
+      step: 4,
+      title: 'step4',
+      rows: [
+        ...graphicsRows,
+        { label: tr('fieldAudio'), value: onOff(opts.audio) },
+        { label: tr('fieldNetwork'), value: onOff(opts.network) },
+        { label: tr('summarySSH'), value: opts.ssh_port ? tr('summarySSHPort', { n: opts.ssh_port }) : tr('off') },
+        { label: tr('summaryLogs'), value: onOff(opts.logs) },
+        { label: tr('summaryStartAfter'), value: onOff(opts.start) },
+      ],
+    },
+  ]
+
+  const general = issues.filter((i) => stepOfIssue(i) === REVIEW_STEP)
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch { /* clipboard unavailable; the text stays selectable */ }
+  }
+
+  return (
+    <>
+      {checking && issues.length === 0 ? (
+        <div className="review-status">{tr('validationChecking')}</div>
+      ) : issues.length > 0 ? (
+        <div className="review-status bad"><CircleAlert size={14} />{tr('issuesCount', { n: issues.length })}</div>
+      ) : (
+        <div className="review-status ok"><CircleCheck size={14} />{tr('validationPassed')}</div>
+      )}
+
+      {general.length > 0 && (
+        <div className="notice notice-error">
+          <ul>{general.map((i) => <li key={i.field + i.code}>{i.message}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="review-groups">
+        {groups.map((g) => {
+          const own = issues.filter((i) => stepOfIssue(i) === g.step)
+          return (
+            <section key={g.step} className={`review-group${own.length ? ' has-issue' : ''}`} aria-label={tr(g.title)}>
+              <header className="review-head">
+                <span className="review-title">{tr(g.title)}</span>
+                <button type="button" className="link-btn" onClick={() => onEdit(g.step)}>{tr('summaryEdit')}</button>
+              </header>
+              <dl className="review-rows">
+                {g.rows.map((r) => (
+                  <React.Fragment key={r.label}>
+                    <dt>{r.label}</dt>
+                    <dd className={r.mono ? 'mono' : undefined} title={r.value}>{r.value}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+              {own.length > 0 && (
+                <ul className="review-issues">
+                  {own.map((i) => <li key={i.field + i.code}><CircleAlert size={12} />{i.message}</li>)}
+                </ul>
+              )}
+            </section>
+          )
+        })}
+      </div>
+
+      <details className="review-cmd">
+        <summary><ChevronRight size={14} />{tr('commandToggle')}</summary>
+        <div className="review-cmd-body">
+          <span className="hint">{tr('commandToggleHint')}</span>
+          <div className="review-cmd-box">
+            <div className="code">{command || '…'}</div>
+            <IconButton
+              small
+              label={copied ? tr('toastCopied') : tr('copy')}
+              icon={copied ? <Check size={14} /> : <Copy size={14} />}
+              disabled={!command}
+              onClick={copy}
+            />
+          </div>
+        </div>
+      </details>
+    </>
   )
 }

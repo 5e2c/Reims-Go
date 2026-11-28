@@ -46,15 +46,18 @@ export function resolutionLabel(raw: string): string {
   return Math.abs(w / h - 16 / 9) < 0.01 ? `${h}p` : `${w}×${h}`
 }
 
+/** A `gpu` value ("auto" or a Vulkan ICD path) as the card's short name, e.g. "RTX 4070 Ti". */
+export function gpuLabel(locale: Locale, icd: string | undefined, host: HostReport): string {
+  if (!icd || icd === 'auto') {
+    return host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : t(locale, 'gpuAuto')
+  }
+  const found = findGPU(host, icd)
+  return found ? shortGPUName(found.name) : t(locale, 'gpuAuto')
+}
+
 export function graphicsLabel(locale: Locale, d: VMDetail, host: HostReport): string {
   if (d.graphics && d.graphics !== 'reims-vgpu') return t(locale, 'softwareGraphics')
-  let gpu: string
-  if (!d.gpu || d.gpu === 'auto') {
-    gpu = host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : t(locale, 'gpuAuto')
-  } else {
-    const found = findGPU(host, d.gpu)
-    gpu = found ? shortGPUName(found.name) : t(locale, 'gpuAuto')
-  }
+  const gpu = gpuLabel(locale, d.gpu, host)
   const res = resolutionLabel(d.resolution)
   const screens = d.displays > 1 ? `${d.displays} × ${res}` : res
   return res ? `${gpu} · ${screens}` : gpu

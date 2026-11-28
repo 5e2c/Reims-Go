@@ -1,6 +1,6 @@
 import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { CreateWizard } from './components/CreateWizard'
+import { CreateWizard, WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
 import { HostView } from './components/HostView'
 import { LogPanel, LogTab } from './components/LogPanel'
@@ -11,7 +11,7 @@ import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { LogLine, appendLog } from './lib/logs'
 import { currentTask, upsertTask } from './lib/tasks'
-import { AppState, Locale, Task, VMDetail } from './types'
+import { AppState, CreateOpts, Locale, Task, VMDetail } from './types'
 import { TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { backend } from './wails'
@@ -33,6 +33,7 @@ export const App: React.FC = () => {
   const [selected, setSelected] = useState<string>(HOST_ID)
   const [detail, setDetail] = useState<VMDetail | null>(null)
   const [showWizard, setShowWizard] = useState(false)
+  const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
@@ -222,6 +223,26 @@ export const App: React.FC = () => {
     setShowWizard(true)
   }
 
+  // The wizard closes as soon as the create starts; progress lives in the status bar
+  // (vm-create task). On failure the toast reopens the wizard with the same answers.
+  const submitCreate = (payload: CreateOpts, draft: WizardDraft) => {
+    setShowWizard(false)
+    setWizardDraft(null)
+    const name = payload.name
+    backend.createVM(payload)
+      .then(() => {
+        toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
+        setSelected(name)
+        return refresh()
+      })
+      .catch((e) => toasts.push({
+        kind: 'error',
+        title: tr('failCreate', { name }),
+        description: errText(e),
+        action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
+      }))
+  }
+
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text)
@@ -365,12 +386,9 @@ export const App: React.FC = () => {
           <CreateWizard
             locale={locale}
             host={state.host}
-            onClose={() => setShowWizard(false)}
-            onCreated={(name) => {
-              setShowWizard(false)
-              setSelected(name)
-              refresh()
-            }}
+            draft={wizardDraft}
+            onClose={() => { setShowWizard(false); setWizardDraft(null) }}
+            onSubmit={submitCreate}
           />
         )}
 
