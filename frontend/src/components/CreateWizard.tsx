@@ -1,8 +1,8 @@
 import { ChevronRight, CircleAlert, CircleCheck, Check, Copy } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { formatMemory, gpuLabel, shortGPUName } from '../lib/format'
-import { CreateOpts, HostReport, Locale, ValidationIssue } from '../types'
+import { formatMemory, gpuLabel, recommendedMemoryGB, shortGPUName } from '../lib/format'
+import { CachedInstaller, CreateOpts, HostReport, Locale, Release, ValidationIssue } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { backend } from '../wails'
@@ -26,7 +26,7 @@ const REVIEW_STEP = 5
 
 // Which wizard step owns each ValidationIssue.field (internal/driver/reims/reims.go ValidateCreate).
 const STEP_OF_FIELD: Record<string, number> = {
-  name: 1, installer: 1, disk: 1,
+  name: 1, installer: 1, disk: 1, macos: 1,
   cpus: 2, memory: 2,
   disk_size: 3, disk_controller: 3,
   graphics: 4, gpu: 4, resolution: 4, displays: 4, ssh_port: 4,
@@ -46,11 +46,14 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
     name: 'macos-tahoe',
     dir: '',
-    source_mode: 'apple',
-    macos: 'tahoe',
+    // Offline by default: one exact release that installs with no network
+    // (roadmap M2.3; `reims-ctl create --help`, upstream 3731afd).
+    source_mode: 'offline',
+    macos: '',
+    offline: true,
     installer: '',
     cpus: host.logical_cpus >= 12 ? 8 : 4,
-    memory: host.total_ram_gb >= 24 ? '16G' : '8G',
+    memory: `${recommendedMemoryGB(host)}G`,
     disk_size: '128G',
     disk: '',
     disk_mode: 'copy',
@@ -60,7 +63,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     displays: 1,
     borderless: false,
     audio: true,
-    network: true,
+    network: false,
     ssh_port: 0,
     logs: true,
     start: true,
@@ -68,8 +71,12 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   const set = (patch: Partial<CreateOpts>) => setOpts((o) => ({ ...o, ...patch }))
 
   const buildPayload = (): CreateOpts => {
-    const p: CreateOpts = { ...opts }
-    if (p.source_mode === 'apple') {
+    const p: CreateOpts = { ...opts, offline: opts.source_mode === 'offline' }
+    if (p.source_mode === 'offline') {
+      p.installer = ''
+      p.disk = ''
+      p.network = false
+    } else if (p.source_mode === 'apple') {
       p.installer = ''
       p.disk = ''
     } else if (p.source_mode === 'installer') {
@@ -86,6 +93,28 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   useEffect(() => {
     if (step === REVIEW_STEP) setReviewed(true)
   }, [step])
+
+  // Offline releases come from Apple's catalog (a few seconds); downloaded ones are marked.
+  const [releases, setReleases] = useState<Release[] | null>(null)
+  const [cached, setCached] = useState<CachedInstaller[]>([])
+  const [releasesErr, setReleasesErr] = useState('')
+  useEffect(() => {
+    if (opts.source_mode !== 'offline' || releases) return
+    let live = true
+    backend.listInstallers().then((l) => { if (live) setCached(l ?? []) }).catch(() => {})
+    backend.listOfflineReleases()
+      .then((list) => {
+        if (!live) return
+        setReleases(list ?? [])
+        if (!opts.macos && list && list.length > 0) set({ macos: list[0].version })
+      })
+      .catch((e) => { if (live) setReleasesErr(String(e).replace(/^Error:\s*/, '')) })
+    return () => { live = false }
+  }, [opts.source_mode])
+  const isCached = (v: string) => cached.some((c) => c.kind === 'offline' && !c.partial && c.version === v)
+  const chosenRelease = releases?.find((r) => r.version === opts.macos)
+  // reims-util pre-allocates the whole image as it starts (19.7 GB for an 18.4 GB release, measured).
+  const needGB = chosenRelease && !isCached(chosenRelease.version) ? Math.ceil((chosenRelease.size * 1.1) / 1e9) : 0
 
   useEffect(() => {
     if (!reviewed && step !== REVIEW_STEP) return
@@ -175,15 +204,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
 
             <fieldset className="field choices fieldset">
               <legend className="field-label">{tr('step1')}</legend>
-              {(['apple', 'installer', 'disk'] as const).map((mode) => (
+              {(['offline', 'apple', 'installer', 'disk'] as const).map((mode) => (
                 <label key={mode} className="choice">
                   <input
                     type="radio"
                     name="source"
                     checked={opts.source_mode === mode}
-                    onChange={() => set({ source_mode: mode, ...(mode === 'apple' ? { macos: opts.macos || 'tahoe' } : {}) })}
+                    onChange={() => set({
+                      source_mode: mode,
+                      ...(mode === 'apple' ? { macos: 'tahoe', network: true } : {}),
+                      ...(mode === 'offline' ? { macos: releases?.[0]?.version ?? '', network: false } : {}),
+                    })}
                   />
-                  {tr(mode === 'apple' ? 'sourceApple' : mode === 'installer' ? 'sourceInstaller' : 'sourceDisk')}
+                  {tr(mode === 'offline' ? 'sourceOffline' : mode === 'apple' ? 'sourceApple' : mode === 'installer' ? 'sourceInstaller' : 'sourceDisk')}
                 </label>
               ))}
             </fieldset>
@@ -197,7 +230,30 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
               </div>
             )}
 
-            {opts.source_mode !== 'apple' && (
+            {opts.source_mode === 'offline' && (
+              <div className="field">
+                <label className="field-label" htmlFor="vm-release">{tr('macosVersion')}</label>
+                {releasesErr ? (
+                  <div className="notice notice-error">{tr('offlineListFailed')}：{releasesErr}</div>
+                ) : !releases ? (
+                  <span className="hint">{tr('offlineLoading')}</span>
+                ) : (
+                  <select id="vm-release" className="select" value={opts.macos} onChange={(e) => set({ macos: e.target.value })}>
+                    {releases.map((r) => (
+                      <option key={r.product} value={r.version}>
+                        {r.title} {r.version} ({r.build}) · {(r.size / 1e9).toFixed(1)} GB{isCached(r.version) ? ` · ${tr('offlineCached')}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span className="hint">{tr('offlineHint')}</span>
+                {needGB > 0 && host.free_disk_gb > 0 && host.free_disk_gb < needGB + 10 && (
+                  <span className="hint warn">{tr('offlineSpaceWarn', { free: host.free_disk_gb.toFixed(0), need: needGB })}</span>
+                )}
+              </div>
+            )}
+
+            {(opts.source_mode === 'installer' || opts.source_mode === 'disk') && (
               <div className="field">
                 <label className="field-label" htmlFor="vm-src">
                   {tr(opts.source_mode === 'installer' ? 'sourceInstaller' : 'sourceDisk')}
@@ -239,7 +295,11 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
               <label className="field-label" htmlFor="vm-mem">{tr('factMemory')} · {tr('hostMemory', { n: host.total_ram_gb.toFixed(0) })}</label>
               {presets(['4G', '8G', '12G', '16G', '24G'], opts.memory, (m) => m, (memory) => set({ memory }))}
               <input id="vm-mem" className="input" value={opts.memory} onChange={(e) => set({ memory: e.target.value })} />
-              <span className="hint">{tr('memHint')}</span>
+              <span className="hint">
+                {host.commit_avail_gb > 0
+                  ? tr('memCommitHint', { avail: host.commit_avail_gb.toFixed(1), rec: recommendedMemoryGB(host) })
+                  : tr('memHint')}
+              </span>
             </div>
           </>
         )}
@@ -337,11 +397,17 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 ['start', 'startAfterCreate'],
               ] as const).map(([key, label]) => (
                 <label key={key} className="choice">
-                  <input type="checkbox" checked={!!opts[key]} onChange={(e) => set({ [key]: e.target.checked })} />
+                  <input
+                    type="checkbox"
+                    checked={!!opts[key]}
+                    disabled={key === 'network' && opts.source_mode === 'offline'}
+                    onChange={(e) => set({ [key]: e.target.checked })}
+                  />
                   {tr(label)}
                 </label>
               ))}
             </div>
+            {opts.source_mode === 'offline' && <span className="hint">{tr('networkOfflineHint')}</span>}
           </>
         )}
 
@@ -397,7 +463,9 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
   const [copied, setCopied] = useState(false)
   const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
 
-  const source = opts.source_mode === 'apple'
+  const source = opts.source_mode === 'offline'
+    ? tr('summaryOfflineSource', { v: opts.macos ?? '' })
+    : opts.source_mode === 'apple'
     ? tr('summaryAppleSource', { v: opts.macos === 'tahoe' ? 'macOS 26 Tahoe' : (opts.macos ?? '') })
     : opts.source_mode === 'installer'
       ? tr('summaryInstallerSource', { file: fileName(opts.installer) })

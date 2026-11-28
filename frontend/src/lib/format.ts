@@ -4,6 +4,19 @@ import { GPUInfo, HostReport, Locale, VMDetail } from '../types'
 // Human-readable values for the main view (docs/ui-redesign.md §4.3).
 // Raw values stay available under "Technical details".
 
+const MEMORY_CHOICES = [4, 6, 8, 12, 16, 24, 32, 48, 64]
+
+/**
+ * Largest offered memory size that fits in 60% of physical RAM and in the
+ * commit memory free now, minus 1 GB for QEMU and 2 GB for the host. Mirrors
+ * host.RecommendedMemoryGB (internal/host/memory.go).
+ */
+export function recommendedMemoryGB(host: HostReport): number {
+  let limit = host.total_ram_gb * 0.6
+  if (host.commit_avail_gb > 0) limit = Math.min(limit, host.commit_avail_gb - 3)
+  return MEMORY_CHOICES.reduce((best, m) => (m <= limit ? m : best), MEMORY_CHOICES[0])
+}
+
 /** "16G" / "16384M" / "16GiB" → "16 GB". Unknown shapes pass through. */
 export function formatMemory(raw: string): string {
   const m = /^\s*(\d+(?:\.\d+)?)\s*([KMGT])?(?:i?B)?\s*$/i.exec(raw ?? '')

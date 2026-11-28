@@ -29,6 +29,9 @@ export interface HostReport {
   e_core_logical_cpus?: number[]
   total_ram_gb: number
   avail_ram_gb: number
+  /** Windows commit memory: QEMU commits all guest RAM at start. */
+  commit_avail_gb: number
+  commit_limit_gb: number
   data_root: string
   free_disk_gb: number
   whpx: 'ready' | 'no_hypervisor' | 'missing' | 'unsupported'
@@ -119,7 +122,9 @@ export interface ValidationIssue {
 export interface CreateOpts {
   name: string
   dir?: string
-  source_mode?: 'apple' | 'installer' | 'disk'
+  source_mode?: 'offline' | 'apple' | 'installer' | 'disk'
+  /** With macos: an offline installer of that release (reims-ctl create --offline). */
+  offline?: boolean
   macos?: string
   installer?: string
   cpus: number

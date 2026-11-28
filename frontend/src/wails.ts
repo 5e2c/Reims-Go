@@ -41,6 +41,7 @@ declare global {
           DeleteVM(name: string, keepFiles: boolean): Promise<void>
           ReadVMLogs(name: string, serial: boolean): Promise<string>
           OpenVMFolder(name: string): Promise<void>
+          FinishInstall(name: string): Promise<void>
           GetTasks(): Promise<Task[]>
           CancelTask(id: string): Promise<void>
           DismissTask(id: string): Promise<void>
@@ -97,6 +98,7 @@ export const backend = {
   deleteVM: (name: string, keepFiles: boolean) => app().DeleteVM(name, keepFiles),
   readVMLogs: (name: string, serial: boolean) => app().ReadVMLogs(name, serial),
   openVMFolder: (name: string) => app().OpenVMFolder(name),
+  finishInstall: (name: string) => app().FinishInstall(name),
   getTasks: () => app().GetTasks(),
   cancelTask: (id: string) => app().CancelTask(id),
   dismissTask: (id: string) => app().DismissTask(id),

@@ -46,6 +46,10 @@ export function EnableWHPX() {
   return window['go']['main']['App']['EnableWHPX']();
 }
 
+export function FinishInstall(arg1) {
+  return window['go']['main']['App']['FinishInstall'](arg1);
+}
+
 export function GetState() {
   return window['go']['main']['App']['GetState']();
 }

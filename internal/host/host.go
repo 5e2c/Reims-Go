@@ -40,6 +40,12 @@ type Report struct {
 	ECoreLogicalCPUs []int     `json:"e_core_logical_cpus,omitempty"`
 	TotalRAMGB       float64   `json:"total_ram_gb"`
 	AvailRAMGB       float64   `json:"avail_ram_gb"`
+	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
+	// a VM needs its memory free in the commit charge, not just in physical RAM.
+	// Measured 2026-11-28: 14.7 GiB commit free with 17.3 GiB physical free, and a
+	// 16G guest failed ("Cannot set up guest memory"). portable-runtime-spec.md §5.1.
+	CommitAvailGB float64 `json:"commit_avail_gb"`
+	CommitLimitGB float64 `json:"commit_limit_gb"`
 	DataRoot         string    `json:"data_root"`
 	FreeDiskGB                float64   `json:"free_disk_gb"`
 	WHPX                      WHPXState `json:"whpx"`

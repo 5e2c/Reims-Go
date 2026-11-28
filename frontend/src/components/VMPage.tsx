@@ -18,7 +18,10 @@ import { controllerLabel, formatMemory, graphicsLabel, sshCommand } from '../lib
 import { HostReport, Locale, PendingChange, VMDetail } from '../types'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 
-export type VMAction = 'start' | 'stop' | 'forceStop' | 'restart' | 'eject' | 'delete' | 'openFolder'
+export type VMAction = 'start' | 'stop' | 'forceStop' | 'restart' | 'eject' | 'finishInstall' | 'delete' | 'openFolder'
+
+// What an offline installer's Recovery runs to install (`reims-util offline-installer --help`).
+const OFFLINE_INSTALL_CMD = 'sh /Volumes/Installer/install-macos.sh'
 
 interface Props {
   locale: Locale
@@ -134,21 +137,49 @@ export const VMPage: React.FC<Props> = ({
       {detail?.has_installer && (
         <section className="card" aria-labelledby="guide-title">
           <h2 className="card-title" id="guide-title">{tr('guideTitle')}</h2>
-          <ol className="steps">
-            <li>{tr('guideStep1')}</li>
-            <li>{tr('guideStep2')}</li>
-            <li>{tr('guideStep3')}</li>
-          </ol>
-          <div className="card-foot">
-            <Button
-              variant={running ? 'primary' : 'secondary'}
-              busy={busyAction === 'eject'}
-              disabled={busy}
-              onClick={() => onAction('eject')}
-            >
-              {tr('eject')}
-            </Button>
-          </div>
+          {/offline-installer/i.test(detail.installer_path ?? '') ? (
+            <>
+              <ol className="steps">
+                <li>{tr('guideOffline1')}</li>
+                <li>
+                  {tr('guideOffline2')}
+                  <div className="cmd-line guide-cmd">
+                    <code>{OFFLINE_INSTALL_CMD}</code>
+                    <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
+                  </div>
+                </li>
+                <li>{tr('guideOffline3')}</li>
+              </ol>
+              <div className="card-foot">
+                <Button
+                  variant={running ? 'primary' : 'secondary'}
+                  busy={busyAction === 'finishInstall'}
+                  disabled={busy}
+                  onClick={() => onAction('finishInstall')}
+                >
+                  {tr('finishInstall')}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <ol className="steps">
+                <li>{tr('guideStep1')}</li>
+                <li>{tr('guideStep2')}</li>
+                <li>{tr('guideStep3')}</li>
+              </ol>
+              <div className="card-foot">
+                <Button
+                  variant={running ? 'primary' : 'secondary'}
+                  busy={busyAction === 'eject'}
+                  disabled={busy}
+                  onClick={() => onAction('eject')}
+                >
+                  {tr('eject')}
+                </Button>
+              </div>
+            </>
+          )}
         </section>
       )}
 

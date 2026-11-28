@@ -27,6 +27,8 @@ export function EjectInstaller(arg1:string):Promise<void>;
 
 export function EnableWHPX():Promise<void>;
 
+export function FinishInstall(arg1:string):Promise<void>;
+
 export function GetState():Promise<main.AppState>;
 
 export function GetTasks():Promise<Array<main.Task>>;

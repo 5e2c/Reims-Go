@@ -302,7 +302,17 @@ func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	a.mu.Unlock()
-	return reims.ValidateCreate(opts, host.Inspect(root))
+	issues := reims.ValidateCreate(opts, host.Inspect(root))
+	// reims-ctl refuses a name already registered; say so before the create runs.
+	if vms, err := a.listVMsInternal(context.Background()); err == nil {
+		for _, vm := range vms {
+			if strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
+				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: "A VM named " + vm.Name + " already exists"})
+				break
+			}
+		}
+	}
+	return issues
 }
 
 func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
@@ -483,6 +493,10 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 func (a *App) StartVM(name string) error {
 	c, err := a.client()
 	if err != nil {
+		return err
+	}
+	if err := a.checkStartMemory(c, name); err != nil {
+		a.emitLog(name, "Start refused: "+err.Error())
 		return err
 	}
 	a.cancelRebootWatcher(name)

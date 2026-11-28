@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { shortGPUName } from '../lib/format'
+import { recommendedMemoryGB, shortGPUName } from '../lib/format'
 import { HostReport, Locale, SetOpts, ValidationIssue, VMDetail } from '../types'
 import { Button } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -176,7 +176,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, running, 
               <label className="field-label" htmlFor="set-mem">{tr('factMemory')} · {tr('hostMemory', { n: host.total_ram_gb.toFixed(0) })}</label>
               {presets(['4G', '8G', '12G', '16G', '24G'], form.memory, (m) => m, (memory) => set({ memory }))}
               <input id="set-mem" className="input" value={form.memory ?? ''} onChange={(e) => set({ memory: e.target.value })} />
-              <span className="hint">{tr('memHint')}</span>
+              <span className="hint">
+                {host.commit_avail_gb > 0
+                  ? tr('memCommitHint', { avail: host.commit_avail_gb.toFixed(1), rec: recommendedMemoryGB(host) })
+                  : tr('memHint')}
+              </span>
             </div>
           )}
 

@@ -125,6 +125,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .nav-icon-vm { background: linear-gradient(145deg, #32a0ff 0%, #007aff 100%); }
 .nav-icon-host { background: linear-gradient(145deg, #8e8e93 0%, #636366 100%); }
+.nav-icon-installers { background: linear-gradient(145deg, #34c759 0%, #248a3d 100%); }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); }
 
 /* Status shapes */
@@ -495,3 +496,6 @@ h1, h2, h3, p { margin: 0; }
 .choice-card-meta { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-3); }
 .choice-other { align-self: flex-start; }
 .task-inline { display: flex; align-items: center; gap: var(--sp-2); }
+
+.guide-cmd { margin-top: var(--sp-2); }
+.warn-text { color: var(--status-busy); }

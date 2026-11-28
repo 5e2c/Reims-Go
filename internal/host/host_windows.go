@@ -79,6 +79,10 @@ func Inspect(dataRoot string) Report {
 		rep.TotalRAMGB = totalGB
 		rep.AvailRAMGB = availGB
 	}
+	if limitGB, availGB, ok := probeCommitGB(); ok {
+		rep.CommitLimitGB = limitGB
+		rep.CommitAvailGB = availGB
+	}
 	if freeGB, ok := probeFreeDiskGB(dataRoot); ok {
 		rep.FreeDiskGB = freeGB
 	}
@@ -220,14 +224,37 @@ func probeHybridTopology() (phys, pCount, eCount int, pMask uint64, pLPs, eLPs [
 }
 
 func probeMemoryGB() (totalGB, availGB float64, ok bool) {
-	var ms memoryStatusEx
-	ms.Length = uint32(unsafe.Sizeof(ms))
-	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&ms)))
-	if r == 0 {
+	ms, ok := memoryStatus()
+	if !ok {
 		return 0, 0, false
 	}
 	const gb = 1024 * 1024 * 1024
 	return float64(ms.TotalPhys) / gb, float64(ms.AvailPhys) / gb, true
+}
+
+// probeCommitGB reads the system commit limit and what is still free in it.
+// GlobalMemoryStatusEx's "page file" fields are the commit limit and the
+// available commit for the system (not the page file alone).
+func probeCommitGB() (limitGB, availGB float64, ok bool) {
+	ms, ok := memoryStatus()
+	if !ok {
+		return 0, 0, false
+	}
+	const gb = 1024 * 1024 * 1024
+	return float64(ms.TotalPageFile) / gb, float64(ms.AvailPageFile) / gb, true
+}
+
+func memoryStatus() (memoryStatusEx, bool) {
+	var ms memoryStatusEx
+	ms.Length = uint32(unsafe.Sizeof(ms))
+	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&ms)))
+	return ms, r != 0
+}
+
+// CommitAvailGB is the commit memory free right now (for start-time checks).
+func CommitAvailGB() (float64, bool) {
+	_, avail, ok := probeCommitGB()
+	return avail, ok
 }
 
 func probeFreeDiskGB(path string) (float64, bool) {

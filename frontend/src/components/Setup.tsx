@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { AppState, DataRootCheck, DataRootChoice, Locale, Task } from '../types'
 import { Button } from '../ui/controls'
+import { recommendedMemoryGB, shortGPUName } from '../lib/format'
 import { backend } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
@@ -147,14 +148,69 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
   )
 }
 
-const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onInstallRuntime, onCancelTask, onImportRuntime, onFinish }) => {
+const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onInstallRuntime, onCancelTask, onImportRuntime, onFinish, onError }) => {
   const ready = !!state.active_runtime
+  const { host } = state
+  const [enabling, setEnabling] = useState(false)
+  const enableWHPX = async () => {
+    setEnabling(true)
+    try { await backend.enableWHPX() } catch (e) { onError(tr('failGeneric'), e) } finally { setEnabling(false) }
+  }
+  const whpxOK = host.whpx === 'ready'
+  const gpu = host.recommended_gpu ?? (host.gpus ?? []).find((g) => g.kind !== 'virtual')
+  const recMem = recommendedMemoryGB(host)
   return (
     <>
       <div className="setup-head">
         <h1>{tr('setupRuntimeTitle')}</h1>
         <p>{tr('setupRuntimeDesc')}</p>
       </div>
+      <section className="section">
+        <div className="section-title">{tr('setupCheck')}</div>
+        <div className="list">
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('hostWHPX')}</div>
+              {!whpxOK && (
+                <div className="row-sub">
+                  {tr(host.whpx === 'missing' ? 'whpxMissing' : host.whpx === 'no_hypervisor' ? 'whpxNoHv' : 'whpxUnsupported')}
+                </div>
+              )}
+            </div>
+            <div className="row-right">
+              {host.whpx === 'missing' ? (
+                <Button variant="primary" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
+              ) : (
+                <span className={`badge ${whpxOK ? 'badge-ok' : 'badge-warn'}`}>
+                  {tr(whpxOK ? 'whpxReady' : host.whpx === 'no_hypervisor' ? 'whpxNoHvShort' : 'whpxUnsupportedShort')}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('setupGPU')}</div>
+              <div className="row-sub">{gpu ? shortGPUName(gpu.name) : tr('setupNoGPU')}</div>
+            </div>
+            <div className="row-right">
+              <span className={`badge ${gpu ? 'badge-ok' : 'badge-warn'}`}>{tr(gpu ? 'whpxReady' : 'hostNeedsAction')}</span>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('hostRAM')}</div>
+              <div className="row-sub">
+                {host.commit_avail_gb > 0
+                  ? tr('memCommitHint', { avail: host.commit_avail_gb.toFixed(1), rec: recMem })
+                  : tr('hostRAMTotal', { n: host.total_ram_gb.toFixed(1) })}
+              </div>
+            </div>
+            <div className="row-right">
+              <span className={`badge ${recMem >= 8 ? 'badge-ok' : 'badge-warn'}`}>{tr('setupRecMem', { n: recMem })}</span>
+            </div>
+          </div>
+        </div>
+      </section>
       <div className="list">
         <RuntimeOnline
           locale={locale}

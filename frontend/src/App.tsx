@@ -6,7 +6,8 @@ import { HostView } from './components/HostView'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SettingsModal } from './components/SettingsModal'
 import { Setup } from './components/Setup'
-import { HOST_ID, Sidebar } from './components/Sidebar'
+import { HOST_ID, INSTALLERS_ID, Sidebar } from './components/Sidebar'
+import { InstallersPage } from './components/InstallersPage'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { LogLine, appendLog } from './lib/logs'
@@ -24,6 +25,7 @@ const failKey: Record<VMAction, I18nKey> = {
   forceStop: 'failStop',
   restart: 'failRestart',
   eject: 'failEject',
+  finishInstall: 'failFinishInstall',
   delete: 'failDelete',
   openFolder: 'failOpenFolder',
 }
@@ -67,7 +69,7 @@ export const App: React.FC = () => {
       setState(s)
       setLoadError('')
       setSelected((cur) => {
-        if (cur === HOST_ID) return cur
+        if (cur === HOST_ID || cur === INSTALLERS_ID) return cur
         if ((s.vms ?? []).some((v) => v.name === cur)) return cur
         return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
       })
@@ -202,6 +204,7 @@ export const App: React.FC = () => {
       case 'forceStop': return runVMAction(name, action, () => backend.stopVM(name, true), tr('toastStopped', { name }))
       case 'restart': return runVMAction(name, action, () => backend.restartVM(name))
       case 'eject': return runVMAction(name, action, () => backend.ejectInstaller(name), tr('toastEjected'))
+      case 'finishInstall': return runVMAction(name, action, () => backend.finishInstall(name), tr('toastInstallFinished'))
       case 'openFolder':
         return backend.openVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'delete': return setDeleteTarget(name)
@@ -324,6 +327,7 @@ export const App: React.FC = () => {
             hostReady={hostReady}
             onSelect={setSelected}
             onNew={openWizard}
+            downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
           />
 
           <main className="main">
@@ -332,6 +336,14 @@ export const App: React.FC = () => {
                 <div className="page">
                   {loadError ? <div className="notice notice-error">{loadError}</div> : <span className="muted">…</span>}
                 </div>
+              ) : selected === INSTALLERS_ID ? (
+                <InstallersPage
+                  locale={locale}
+                  host={state.host}
+                  tasks={Object.values(taskMap)}
+                  onError={fail}
+                  onToast={(title) => toasts.push({ kind: 'ok', title })}
+                />
               ) : selectedVM ? (
                 <VMPage
                   locale={locale}

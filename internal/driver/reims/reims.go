@@ -79,6 +79,10 @@ type CreateOpts struct {
 	Dir        string `json:"dir,omitempty"`
 	SourceMode string `json:"source_mode,omitempty"` // "apple" | "installer" | "disk"
 	MacOS      string `json:"macos,omitempty"`
+	// Offline makes --macos an offline installer of one release (13 to 20 GB)
+	// that installs with no network; upstream advises the VM's network off then
+	// (`reims-ctl create --help`, 3731afd). Network defaults to false with it.
+	Offline    bool   `json:"offline,omitempty"`
 	Installer  string `json:"installer,omitempty"`
 	CPUs       int    `json:"cpus,omitempty"`
 	Memory     string `json:"memory,omitempty"`
@@ -158,7 +162,12 @@ func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
 			issues = append(issues, ValidationIssue{Field: "memory", Code: "invalid_memory", Message: "Memory must be at least 2G (e.g. 8G, 16G)"})
 		} else if rep.TotalRAMGB > 0 && memGB > rep.TotalRAMGB*0.85 {
 			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_host", Message: fmt.Sprintf("Memory %.0fG exceeds safe host limit (host total %.1f GB)", memGB, rep.TotalRAMGB)})
+		} else if rep.CommitLimitGB > 0 && memGB+host.StartMarginGB > rep.CommitLimitGB-2 {
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_commit", Message: fmt.Sprintf("Memory %.0fG can't fit in Windows' commit limit (%.1f GB including the page file); choose %.0fG or less", memGB, rep.CommitLimitGB, host.RecommendedMemoryGB(rep))})
 		}
+	}
+	if o.Offline && strings.TrimSpace(o.MacOS) == "" {
+		issues = append(issues, ValidationIssue{Field: "macos", Code: "missing_release", Message: "Choose the macOS release to install offline"})
 	}
 	if o.Disk == "" && o.DiskSize != "" {
 		diskGB, ok := ParseSizeGB(o.DiskSize)
@@ -208,6 +217,8 @@ func ValidateSet(o SetOpts, current VMDetail, rep host.Report) []ValidationIssue
 			issues = append(issues, ValidationIssue{Field: "memory", Code: "invalid_memory", Message: "Memory must be at least 2G"})
 		} else if rep.TotalRAMGB > 0 && memGB > rep.TotalRAMGB*0.85 {
 			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_host", Message: fmt.Sprintf("Memory %.0fG exceeds safe host limit (%.1f GB total)", memGB, rep.TotalRAMGB)})
+		} else if rep.CommitLimitGB > 0 && memGB+host.StartMarginGB > rep.CommitLimitGB-2 {
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_commit", Message: fmt.Sprintf("Memory %.0fG can't fit in Windows' commit limit (%.1f GB including the page file); choose %.0fG or less", memGB, rep.CommitLimitGB, host.RecommendedMemoryGB(rep))})
 		}
 	}
 	if o.Graphics != "" && current.Graphics != "" && o.Graphics != current.Graphics && current.State == "running" {
@@ -244,6 +255,9 @@ func BuildCreateArgs(o CreateOpts) ([]string, error) {
 	}
 	if o.MacOS != "" {
 		args = append(args, "--macos", o.MacOS)
+		if o.Offline {
+			args = append(args, "--offline")
+		}
 	}
 	if o.Installer != "" {
 		args = append(args, "--installer", o.Installer)
@@ -283,6 +297,8 @@ func BuildCreateArgs(o CreateOpts) ([]string, error) {
 	}
 	if o.Network != nil {
 		args = append(args, "--network", strconv.FormatBool(*o.Network))
+	} else if o.Offline {
+		args = append(args, "--network", "false")
 	}
 	if o.SSHPort > 0 {
 		args = append(args, "--ssh-port", strconv.Itoa(o.SSHPort))
@@ -469,6 +485,11 @@ func ParseShow(name, text string) VMDetail {
 			// Redact MAC per docs/shell-design.md §3.
 			d.NetworkSummary = strings.TrimSpace(reMac.ReplaceAllString(v, " (MAC configured)"))
 			d.Network = !strings.EqualFold(v, "off") && !strings.EqualFold(v, "none")
+			if d.SSHPort == 0 {
+				if m := regexp.MustCompile(`ssh on [^:]+:(\d+)`).FindStringSubmatch(v); len(m) == 2 {
+					d.SSHPort, _ = strconv.Atoi(m[1])
+				}
+			}
 		case "ssh":
 			if m := regexp.MustCompile(`(\d+)`).FindString(v); m != "" {
 				d.SSHPort, _ = strconv.Atoi(m)
@@ -483,7 +504,8 @@ func ParseShow(name, text string) VMDetail {
 				d.StopTimeout, _ = strconv.Atoi(m)
 			}
 		case "capture":
-			d.Capture = !strings.EqualFold(v, "off") && !strings.EqualFold(v, "false")
+			low := strings.ToLower(strings.TrimSpace(v))
+			d.Capture = !strings.HasPrefix(low, "off") && !strings.HasPrefix(low, "false")
 		case "extra args":
 			d.ExtraArgs = v
 		}

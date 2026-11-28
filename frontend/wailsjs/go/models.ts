@@ -57,6 +57,8 @@ export namespace host {
 	    e_core_logical_cpus?: number[];
 	    total_ram_gb: number;
 	    avail_ram_gb: number;
+	    commit_avail_gb: number;
+	    commit_limit_gb: number;
 	    data_root: string;
 	    free_disk_gb: number;
 	    whpx: string;
@@ -83,6 +85,8 @@ export namespace host {
 	        this.e_core_logical_cpus = source["e_core_logical_cpus"];
 	        this.total_ram_gb = source["total_ram_gb"];
 	        this.avail_ram_gb = source["avail_ram_gb"];
+	        this.commit_avail_gb = source["commit_avail_gb"];
+	        this.commit_limit_gb = source["commit_limit_gb"];
 	        this.data_root = source["data_root"];
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
@@ -319,6 +323,7 @@ export namespace reims {
 	    dir?: string;
 	    source_mode?: string;
 	    macos?: string;
+	    offline?: boolean;
 	    installer?: string;
 	    cpus?: number;
 	    memory?: string;
@@ -346,6 +351,7 @@ export namespace reims {
 	        this.dir = source["dir"];
 	        this.source_mode = source["source_mode"];
 	        this.macos = source["macos"];
+	        this.offline = source["offline"];
 	        this.installer = source["installer"];
 	        this.cpus = source["cpus"];
 	        this.memory = source["memory"];

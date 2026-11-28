@@ -1,10 +1,11 @@
-import { Cpu, Monitor, Plus } from 'lucide-react'
+import { Cpu, Download, Monitor, Plus } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 
 export const HOST_ID = '__host__'
+export const INSTALLERS_ID = '__installers__'
 
 interface Props {
   locale: Locale
@@ -14,11 +15,13 @@ interface Props {
   hostReady: boolean
   onSelect: (id: string) => void
   onNew: () => void
+  /** An installer download is running (busy dot on the Installers entry). */
+  downloading?: boolean
 }
 
-export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, hostReady, onSelect, onNew }) => {
+export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, hostReady, onSelect, onNew, downloading }) => {
   const listRef = useRef<HTMLDivElement>(null)
-  const ids = [...vms.map((v) => v.name), HOST_ID]
+  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, HOST_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -40,7 +43,7 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
     icon: React.ReactNode,
     badgeClass: string,
     stateLabel: string,
-    kind: ReturnType<typeof statusKind>,
+    kind: ReturnType<typeof statusKind> | null,
   ) => (
     <button
       key={id}
@@ -49,15 +52,17 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
       data-id={id}
       className="nav-item"
       aria-selected={selected === id}
-      aria-label={`${label}，${stateLabel}`}
+      aria-label={stateLabel ? `${label}，${stateLabel}` : label}
       tabIndex={selected === id ? 0 : -1}
       onClick={() => onSelect(id)}
     >
       <span className={`nav-icon-badge ${badgeClass}`} aria-hidden="true">{icon}</span>
       <span className="nav-label">{label}</span>
-      <Tip label={stateLabel} side="right">
-        <span className="hstack"><StatusShape kind={kind} /></span>
-      </Tip>
+      {kind && (
+        <Tip label={stateLabel} side="right">
+          <span className="hstack"><StatusShape kind={kind} /></span>
+        </Tip>
+      )}
     </button>
   )
 
@@ -75,6 +80,14 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
             return item(vm.name, vm.name, <Monitor size={13} />, 'nav-icon-vm', t(locale, `state_${st}` as I18nKey), statusKind(st))
           })}
           <div className="sidebar-sep" role="presentation" />
+          {item(
+            INSTALLERS_ID,
+            t(locale, 'sidebarInstallers'),
+            <Download size={13} />,
+            'nav-icon-installers',
+            downloading ? t(locale, 'state_starting') : '',
+            downloading ? 'busy' : null,
+          )}
           {item(
             HOST_ID,
             t(locale, 'sidebarHost'),

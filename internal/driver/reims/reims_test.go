@@ -2,6 +2,7 @@ package reims
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,43 @@ func TestParseShowRedactsMACAndDetectsInstaller(t *testing.T) {
 	}
 	if d.NetworkSummary == "" || d.NetworkSummary == "user, mac 52:54:00:12:34:56" {
 		t.Fatalf("expected MAC to be redacted, got %q", d.NetworkSummary)
+	}
+}
+
+func TestOfflineCreateTurnsNetworkOff(t *testing.T) {
+	args, err := BuildCreateArgs(CreateOpts{Name: "m1", MacOS: "26.7.3", Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(args, " ")
+	if got != "create m1 --macos 26.7.3 --offline --network false" {
+		t.Fatalf("args = %q", got)
+	}
+	on := true
+	args, _ = BuildCreateArgs(CreateOpts{Name: "m1", MacOS: "26.7.3", Offline: true, Network: &on})
+	if got := strings.Join(args, " "); !strings.HasSuffix(got, "--network true") {
+		t.Fatalf("explicit network kept: %q", got)
+	}
+	args, _ = BuildCreateArgs(CreateOpts{Name: "m1", Installer: `D:\i.img`, Offline: true})
+	if got := strings.Join(args, " "); strings.Contains(got, "--offline") {
+		t.Fatalf("--offline only goes with --macos: %q", got)
+	}
+}
+
+func TestParseShowCaptureOffAndInlineSSHPort(t *testing.T) {
+	sample := `macos-tahoe
+  state         running, pid 1234
+  cpus          8
+  memory        16G
+  disk          disk.qcow2 (qcow2, NVMe)
+  display       one, in a window opening at 1920x1080, whose size the guest follows
+  capture       off: the windows never capture the mouse or the keyboard
+  network       user, mac 52:54:00:3c:ce:59, ssh on 127.0.0.1:2222`
+	d := ParseShow("macos-tahoe", sample)
+	if d.Capture {
+		t.Fatalf("expected Capture=false for 'off: ...', got true")
+	}
+	if d.SSHPort != 2222 {
+		t.Fatalf("expected SSHPort=2222, got %d", d.SSHPort)
 	}
 }
