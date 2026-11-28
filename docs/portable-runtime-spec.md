@@ -109,7 +109,7 @@ reims-runtime-<commit>/
 ### 5.1 本机实测排障与待验证优化沉淀（2026-11-28，Win10 19045）
 1. **Win10 下默认关闭 `kernel-irqchip` 导致高 CPU 开销（待验证优化）**：
    - Win10 19045 因缺少 `WHvCapabilityCodeProcessorPerfmonFeatures`（`hr=80370300`）进入 `whpx_is_legacy_os()` 分支（`whpx-all.c:3347-3397`），默认关闭 `kernel-irqchip`，导致上游专为 WHPX 实现的无锁 MSI-X（`whpx_send_msi_direct`）和无 BQL 运行（`whpx_vcpu_pre_run`，见上游 `docs/qemu.md:135-136`）全部失效；实测在 Guest 内以 6.7–10 MB/s 写入磁盘时 QEMU 消耗达 1.7–2.7 个满核 CPU 与 ~15,530 ops/s。
-   - 本机 `WinHvPlatform.dll` 导出表已确认包含 `WHvSetVirtualProcessorInterruptControllerState2` 与 `WHvRequestInterrupt`，后续在 M3.1 实测强制 `-accel whpx,kernel-irqchip=on` 的稳定性；若稳定则优先向上游提 PR。
+   - 最小 WHP 实验发现，同一从核首次启动并进入 `HLT` 后，第二次由客体发送的 SIPI 超时；经 `WHvRequestInterrupt` 转发可连续启动。[`qemu-whpx-win10-startup-ipis.patch`](../patches/qemu-whpx-win10-startup-ipis.patch) 只在 Win10、内核 irqchip 和多核同时启用时转发 INIT/SIPI。8 核两次冷启动和 12 核冷启动均已进入桌面，x2APIC、FileVault、SSH 和图形登录通过；默认启动及正常关机也通过。客体冷重启仍待验证。
 2. **Windows 提交内存（Commit Limit）硬拦截**：
    - 32 GB 物理内存宿主在开启常见软件后，实测可用提交内存（`FreeVirtualMemory`）仅 `14.7 GiB`（即使空闲物理内存仍有 `17.3 GiB`）；QEMU 启动时一次性 `CreateFileMapping` 提交全部 Guest RAM，分配 `16G` 直接退出报 `Cannot set up guest memory 'ram': 系统资源不足`。`reims-go` 必须在体检与启动前检测提交内存并动态限位（详见 [`architecture.md`](architecture.md) 3.1 节）。
 3. **在线 Recovery 拉取 17 GB 极易因 Apple CDN 断流失败**：

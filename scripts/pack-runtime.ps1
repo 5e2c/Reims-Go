@@ -103,13 +103,15 @@ $utilVersionLine = (& $utilExe --version | Select-Object -First 1).Trim()
 # ── 2. Patches must equal the build tree's diffs ─────────────
 $patchSpecs = @(
     @{ Name = 'reims-vgpu-cargo-lock.patch';  Target = 'reims-vgpu';  Repo = $ReimsRepo; Paths = @('Cargo.lock') },
-    @{ Name = 'qemu-whpx-win10-compat.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo;  Paths = @() }
+    @{ Name = 'qemu-whpx-win10-compat.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo;  Paths = @() },
+    @{ Name = 'qemu-whpx-win10-startup-ipis.patch'; Target = 'vendor/qemu'; Repo = $qemuRepo; Paths = @() }
 )
 $patches = @()
 foreach ($ps in $patchSpecs) {
     $file = Join-Path $patchesDir $ps.Name
     if (-not (Test-Path -LiteralPath $file)) { throw "Patch missing: $file" }
-    $argv = @('-C', $ps.Repo, '-c', 'core.autocrlf=false', 'diff') + $ps.Paths
+    $argv = @('-C', $ps.Repo, '-c', 'core.autocrlf=false', 'diff')
+    if ($ps.Paths.Count) { $argv += $ps.Paths }
     $treeDiff = (& git @argv | Out-String).Replace("`r`n", "`n")
     $patchText = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
     if ($treeDiff.TrimEnd() -ne $patchText.TrimEnd()) {
@@ -235,6 +237,7 @@ patches in ``patches/``:
 
     cd reims-vgpu-$commit && git apply ../patches/reims-vgpu-cargo-lock.patch
     cd vendor/qemu && git apply ../../../patches/qemu-whpx-win10-compat.patch
+    git apply ../../../patches/qemu-whpx-win10-startup-ipis.patch
 
 (``patch -p1`` works too.) Then build as upstream documents (``scripts/install-ctl.sh``
 in an MSYS2 CLANG64 shell). The DLLs in ``qemu/bin`` come from the MSYS2
