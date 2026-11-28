@@ -30,12 +30,17 @@ const (
 	DefaultPort       = 19847
 	MaxPort           = 19860
 	MaxClipboardBytes = 16 << 20  // 16 MiB (supports Retina PNG screenshots)
+	MaxTextInputBytes = 1 << 20   // 1 MiB per injected text payload
 	MaxUploadBytes    = 256 << 20 // 256 MiB
 	MaxSharedFiles    = 2000
 	MaxSharedDepth    = 8
 	MaxLongPollSec    = 25
 	ConfigFileName    = ".reims-go-tools.json"
 )
+
+// ErrGuestToolsNotConnected is returned when a guest-assisted operation
+// requires a live Guest Tools agent inside macOS.
+var ErrGuestToolsNotConnected = errors.New("guest tools not connected")
 
 // ClipKind identifies the format carried in a clipboard payload.
 type ClipKind string
@@ -147,6 +152,19 @@ func SaveVMConfig(vmDir string, cfg VMConfig) error {
 	return os.WriteFile(filepath.Join(vmDir, ConfigFileName), b, 0o600)
 }
 
+type pendingTextInput struct {
+	id     string
+	text   string
+	ackCh  chan struct{}
+	doneCh chan struct{}
+}
+
+type pendingClipOverride struct {
+	text     string
+	hash     string
+	servedCh chan struct{}
+}
+
 type registeredVM struct {
 	name         string
 	token        string
@@ -156,21 +174,31 @@ type registeredVM struct {
 	sleepActive  bool
 	agentVersion int
 	lastSeen     time.Time
+
+	injectMu     sync.Mutex
+	textSeq      uint64
+	textQueue    []*pendingTextInput
+	textActive   map[string]*pendingTextInput
+	textNotify   chan struct{}
+	textWaiters  int
+	lastTextPoll time.Time
+	clipOverride *pendingClipOverride
 }
 
 // Server serves the token-authenticated host ↔ guest bridge over 127.0.0.1
 // (reachable from QEMU SLIRP guests as http://10.0.2.2:<port>).
 type Server struct {
-	mu          sync.RWMutex
-	clip        Clipboard
-	vms         map[string]*registeredVM // keyed by VM name
-	davHandlers map[string]*webdav.Handler
-	davRoots    map[string]string
-	port        int
-	listener    net.Listener
-	httpSrv     *http.Server
-	watchCancel context.CancelFunc
-	clipNotify  chan struct{}
+	mu            sync.RWMutex
+	clip          Clipboard
+	vms           map[string]*registeredVM // keyed by VM name
+	davHandlers   map[string]*webdav.Handler
+	davRoots      map[string]string
+	port          int
+	listener      net.Listener
+	httpSrv       *http.Server
+	watchCancel   context.CancelFunc
+	clipNotify    chan struct{}
+	onHostText    func(vmName, text string)
 }
 
 // NewServer constructs a Guest Tools HTTP bridge. Pass nil for clip to use the
@@ -230,6 +258,9 @@ func (s *Server) Start(preferredPort int) (int, error) {
 	mux.HandleFunc("/v1/config", s.handleConfig)
 	mux.HandleFunc("/v1/status", s.handleStatus)
 	mux.HandleFunc("/v1/clipboard", s.handleClipboard)
+	mux.HandleFunc("/v1/text-input", s.handleTextInput)
+	mux.HandleFunc("/v1/text-input/ack", s.handleTextInputAck)
+	mux.HandleFunc("/v1/host-text", s.handleHostText)
 	mux.HandleFunc("/v1/files", s.handleListFiles)
 	mux.HandleFunc("/v1/file", s.handleFile)
 	mux.HandleFunc("/dav/", s.handleWebDAV)
@@ -319,28 +350,167 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 		_ = os.MkdirAll(cfg.SharedDir, 0o755)
 	}
 	s.mu.Lock()
-	prev := s.vms[cfg.VMName]
-	var lastSeen time.Time
-	var mountMode string
-	var sleepActive bool
-	var agentVersion int
-	if prev != nil {
-		lastSeen = prev.lastSeen
-		mountMode = prev.mountMode
-		sleepActive = prev.sleepActive
-		agentVersion = prev.agentVersion
+	if cur := s.vms[cfg.VMName]; cur != nil {
+		cur.token = cfg.Token
+		cur.sharedDir = cfg.SharedDir
+		cur.preventSleep = cfg.PreventSleep
+		s.mu.Unlock()
+		return
 	}
 	s.vms[cfg.VMName] = &registeredVM{
 		name:         cfg.VMName,
 		token:        cfg.Token,
 		sharedDir:    cfg.SharedDir,
 		preventSleep: cfg.PreventSleep,
-		mountMode:    mountMode,
-		sleepActive:  sleepActive,
-		agentVersion: agentVersion,
-		lastSeen:     lastSeen,
+		textActive:   make(map[string]*pendingTextInput),
+		textNotify:   make(chan struct{}),
 	}
 	s.mu.Unlock()
+}
+
+// SetHostTextHandler registers a callback invoked when a host-side window hook
+// (e.g. reims-vgpu-window WM_CHAR bridge) submits Unicode text to POST /v1/host-text.
+func (s *Server) SetHostTextHandler(fn func(vmName, text string)) {
+	s.mu.Lock()
+	s.onHostText = fn
+	s.mu.Unlock()
+}
+
+// InjectText delivers arbitrary UTF-8 text (including CJK/emoji) into a running
+// macOS VM without Accessibility permissions:
+//   - Guest Tools v3 (preferred): pushes text over /v1/text-input, waits for
+//     the guest to run pbcopy and POST /v1/text-input/ack, invokes pasteFn
+//     (QMP Command+V), waits briefly for the focused app to consume NSPasteboard,
+//     then unblocks the ack so the guest restores its previous clipboard.
+//   - Guest Tools v2 (fallback): serves a one-shot clipboard override on
+//     /v1/clipboard without mutating the Windows clipboard, wakes the v2
+//     long-poll immediately, waits for pbcopy, then invokes pasteFn.
+func (s *Server) InjectText(ctx context.Context, vmName, text string, pasteFn func(context.Context) error) (string, error) {
+	if text == "" {
+		return "", errors.New("empty text")
+	}
+	if len(text) > MaxTextInputBytes {
+		return "", fmt.Errorf("text exceeds %d byte limit", MaxTextInputBytes)
+	}
+	if !utf8.ValidString(text) {
+		return "", errors.New("text must be valid UTF-8")
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+
+	s.mu.RLock()
+	vm := s.vms[vmName]
+	s.mu.RUnlock()
+	if vm == nil {
+		return "", ErrGuestToolsNotConnected
+	}
+
+	// Serialize per-VM injections so two phrases never overlap pbcopy/Cmd+V.
+	vm.injectMu.Lock()
+	defer vm.injectMu.Unlock()
+
+	s.mu.Lock()
+	v3Ready := vm.textWaiters > 0 || (!vm.lastTextPoll.IsZero() && time.Since(vm.lastTextPoll) <= 35*time.Second)
+	connected := !vm.lastSeen.IsZero() && time.Since(vm.lastSeen) <= 15*time.Second
+	if v3Ready {
+		vm.textSeq++
+		id := strconv.FormatUint(vm.textSeq, 10)
+		item := &pendingTextInput{
+			id:     id,
+			text:   text,
+			ackCh:  make(chan struct{}),
+			doneCh: make(chan struct{}),
+		}
+		vm.textQueue = append(vm.textQueue, item)
+		if vm.textNotify != nil {
+			close(vm.textNotify)
+		}
+		vm.textNotify = make(chan struct{})
+		s.mu.Unlock()
+
+		defer func() {
+			s.mu.Lock()
+			delete(vm.textActive, item.id)
+			for i, q := range vm.textQueue {
+				if q == item {
+					vm.textQueue = append(vm.textQueue[:i], vm.textQueue[i+1:]...)
+					break
+				}
+			}
+			s.mu.Unlock()
+			select {
+			case <-item.doneCh:
+			default:
+				close(item.doneCh)
+			}
+		}()
+
+		timer := time.NewTimer(4 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-item.ackCh:
+		case <-timer.C:
+			return "v3", errors.New("timed out waiting for guest tools to receive text")
+		case <-ctx.Done():
+			return "v3", ctx.Err()
+		}
+
+		var pasteErr error
+		if pasteFn != nil {
+			pasteErr = pasteFn(ctx)
+		}
+		if pasteErr == nil {
+			select {
+			case <-time.After(120 * time.Millisecond):
+			case <-ctx.Done():
+			}
+		}
+		return "v3", pasteErr
+	}
+
+	if !connected {
+		s.mu.Unlock()
+		return "", ErrGuestToolsNotConnected
+	}
+
+	// Guest Tools v2 fallback: serve one-shot override via /v1/clipboard.
+	ov := &pendingClipOverride{
+		text:     text,
+		hash:     textHash(text),
+		servedCh: make(chan struct{}),
+	}
+	vm.clipOverride = ov
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		if vm.clipOverride == ov {
+			vm.clipOverride = nil
+		}
+		s.mu.Unlock()
+	}()
+
+	s.broadcastClipChange()
+	timer := time.NewTimer(4 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ov.servedCh:
+	case <-timer.C:
+		return "v2", errors.New("timed out waiting for guest tools v2 clipboard poll")
+	case <-ctx.Done():
+		return "v2", ctx.Err()
+	}
+
+	// Give macOS guest-tools.sh time to finish `pbcopy < "$clip_out"`.
+	select {
+	case <-time.After(110 * time.Millisecond):
+	case <-ctx.Done():
+		return "v2", ctx.Err()
+	}
+	if pasteFn != nil {
+		return "v2", pasteFn(ctx)
+	}
+	return "v2", nil
 }
 
 // SetPreventSleep updates the desired prevent-sleep state for a registered VM.
@@ -401,7 +571,19 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 	for _, vm := range s.vms {
 		if len(vm.token) == len(tok) && subtle.ConstantTimeCompare([]byte(vm.token), []byte(tok)) == 1 {
 			vm.lastSeen = time.Now()
-			cp := *vm
+			// A snapshot of the plain fields only: copying *vm would copy
+			// injectMu and alias the text queues. Handlers that need the
+			// queues look the live VM up again by name under s.mu.
+			cp := registeredVM{
+				name:         vm.name,
+				token:        vm.token,
+				sharedDir:    vm.sharedDir,
+				preventSleep: vm.preventSleep,
+				mountMode:    vm.mountMode,
+				sleepActive:  vm.sleepActive,
+				agentVersion: vm.agentVersion,
+				lastSeen:     vm.lastSeen,
+			}
 			return &cp
 		}
 	}
@@ -437,8 +619,8 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":           true,
 		"vm":           vm.name,
-		"version":      2,
-		"capabilities": []string{"clipboard-text", "clipboard-png", "clipboard-longpoll", "webdav", "prevent-sleep"},
+		"version":      3,
+		"capabilities": []string{"clipboard-text", "clipboard-png", "clipboard-longpoll", "webdav", "prevent-sleep", "text-input"},
 	})
 }
 
@@ -532,6 +714,15 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 
 		deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 		for {
+			if ov := s.takeClipOverride(vm.name); ov != nil {
+				s.touchLastSeen(vm.name)
+				w.Header().Set("X-Clip-Hash", ov.hash)
+				w.Header().Set("X-Clip-Kind", string(ClipText))
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				_, _ = w.Write([]byte(ov.text))
+				close(ov.servedCh)
+				return
+			}
 			payload, err := s.readClipboardPayload(acceptImage)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -632,6 +823,176 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) takeClipOverride(vmName string) *pendingClipOverride {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vm := s.vms[vmName]
+	if vm == nil || vm.clipOverride == nil {
+		return nil
+	}
+	ov := vm.clipOverride
+	vm.clipOverride = nil
+	return ov
+}
+
+func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
+	vmSnap := s.authenticate(r)
+	if vmSnap == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	waitSec := MaxLongPollSec
+	if rawWait := r.URL.Query().Get("wait"); rawWait != "" {
+		if n, err := strconv.Atoi(rawWait); err == nil && n >= 0 {
+			if n > MaxLongPollSec {
+				n = MaxLongPollSec
+			}
+			waitSec = n
+		}
+	}
+
+	s.mu.Lock()
+	vm := s.vms[vmSnap.name]
+	if vm == nil {
+		s.mu.Unlock()
+		http.Error(w, "vm not found", http.StatusNotFound)
+		return
+	}
+	vm.textWaiters++
+	vm.lastTextPoll = time.Now()
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if cur := s.vms[vmSnap.name]; cur != nil {
+			if cur.textWaiters > 0 {
+				cur.textWaiters--
+			}
+			cur.lastTextPoll = time.Now()
+		}
+		s.mu.Unlock()
+	}()
+
+	deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
+	for {
+		s.mu.Lock()
+		cur := s.vms[vmSnap.name]
+		if cur == nil {
+			s.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if len(cur.textQueue) > 0 {
+			item := cur.textQueue[0]
+			cur.textQueue = cur.textQueue[1:]
+			cur.textActive[item.id] = item
+			cur.lastSeen = time.Now()
+			cur.lastTextPoll = time.Now()
+			s.mu.Unlock()
+
+			w.Header().Set("X-Input-Id", item.id)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte(item.text))
+			return
+		}
+		ch := cur.textNotify
+		s.mu.Unlock()
+
+		rem := time.Until(deadline)
+		if waitSec <= 0 || rem <= 0 {
+			s.touchLastSeen(vmSnap.name)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		timer := time.NewTimer(rem)
+		select {
+		case <-ch:
+			timer.Stop()
+		case <-timer.C:
+			s.touchLastSeen(vmSnap.name)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		}
+	}
+}
+
+func (s *Server) handleTextInputAck(w http.ResponseWriter, r *http.Request) {
+	vmSnap := s.authenticate(r)
+	if vmSnap == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		http.Error(w, "missing id", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	vm := s.vms[vmSnap.name]
+	var item *pendingTextInput
+	if vm != nil {
+		item = vm.textActive[id]
+	}
+	s.mu.Unlock()
+	if item == nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	select {
+	case <-item.ackCh:
+	default:
+		close(item.ackCh)
+	}
+	// Block until host finishes QMP Command+V + settle so the guest does not
+	// restore its previous clipboard before macOS reads NSPasteboard.
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-item.doneCh:
+	case <-timer.C:
+	case <-r.Context().Done():
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) handleHostText(w http.ResponseWriter, r *http.Request) {
+	vmSnap := s.authenticate(r)
+	if vmSnap == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, MaxTextInputBytes+1))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(body) == 0 || len(body) > MaxTextInputBytes || !utf8.Valid(body) {
+		http.Error(w, "invalid utf-8 text", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	fn := s.onHostText
+	s.mu.RUnlock()
+	if fn != nil {
+		go fn(vmSnap.name, string(body))
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func isIgnoredSharedName(name string) bool {

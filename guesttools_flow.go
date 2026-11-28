@@ -37,6 +37,9 @@ func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
 	srv := a.guestTools
 	if srv == nil {
 		srv = guesttools.NewServer(nil)
+		srv.SetHostTextHandler(func(vmName, text string) {
+			a.injectRemoteText(vmName, "", text)
+		})
 		a.guestTools = srv
 	}
 	a.mu.Unlock()
@@ -46,6 +49,28 @@ func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
 		return nil, 0, err
 	}
 	return srv, port, nil
+}
+
+// inputBridgeEnv returns REIMS_GO_INPUT_URL and REIMS_GO_INPUT_TOKEN env vars
+// for the VM's QEMU/reims-vgpu-window child process so direct WM_CHAR / IME
+// commits can forward to reims-go's local text router.
+func (a *App) inputBridgeEnv(name, vmDir string) []string {
+	if vmDir == "" {
+		return nil
+	}
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil || port <= 0 {
+		return nil
+	}
+	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, name, a.vmSharedDir(name), port)
+	if err != nil || cfg.Token == "" {
+		return nil
+	}
+	srv.RegisterVM(cfg)
+	return []string{
+		fmt.Sprintf("REIMS_GO_INPUT_URL=http://127.0.0.1:%d/v1/host-text", port),
+		"REIMS_GO_INPUT_TOKEN=" + cfg.Token,
+	}
 }
 
 func (a *App) registerExistingGuestTools(ctx context.Context) {

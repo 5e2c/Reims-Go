@@ -46,6 +46,7 @@ export type VMAction =
   | 'exportDiagnostics'
   | 'cloneVM'
   | 'type'
+  | 'sendText'
   | 'delete'
   | 'openFolder'
 
@@ -126,6 +127,11 @@ export const VMPage: React.FC<Props> = ({
           {running && (
             <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('restart')}>
               <RotateCw size={14} /> {tr('restart')}
+            </Menu.Item>
+          )}
+          {running && (
+            <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('sendText')}>
+              <Keyboard size={14} /> {tr('sendText')}
             </Menu.Item>
           )}
           {running && (

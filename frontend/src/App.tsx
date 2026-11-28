@@ -4,6 +4,7 @@ import { CreateWizard, WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
 import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
+import { SendTextDialog } from './components/SendTextDialog'
 import { HostView } from './components/HostView'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SettingsModal } from './components/SettingsModal'
@@ -39,6 +40,7 @@ const failKey: Record<VMAction, I18nKey> = {
   exportDiagnostics: 'failExportDiagnostics',
   cloneVM: 'failCloneVM',
   type: 'failType',
+  sendText: 'failType',
   delete: 'failDelete',
   openFolder: 'failOpenFolder',
 }
@@ -54,6 +56,7 @@ export const App: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [cloneSource, setCloneSource] = useState<string | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
+  const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const [loadError, setLoadError] = useState('')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -314,6 +317,7 @@ export const App: React.FC = () => {
       case 'cloneVM':
         return setCloneSource(name)
       case 'type': return typeInto(name, () => api.TypeClipboard(name))
+      case 'sendText': return setSendTextTarget(name)
       case 'openFolder':
         return api.OpenVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'delete': return setDeleteTarget(name)
@@ -439,7 +443,7 @@ export const App: React.FC = () => {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
-    if (showWizard || showSettings || deleteTarget) return
+    if (showWizard || showSettings || deleteTarget || sendTextTarget) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
@@ -646,6 +650,20 @@ export const App: React.FC = () => {
             name={onlineRecoveryTarget}
             onCancel={() => setOnlineRecoveryTarget(null)}
             onConfirm={confirmOnlineRecovery}
+          />
+        )}
+
+        {sendTextTarget && (
+          <SendTextDialog
+            locale={locale}
+            vmName={sendTextTarget}
+            guestToolsConnected={Boolean(vmStats?.guest_tools_connected ?? detail?.guest_tools_connected)}
+            onCancel={() => setSendTextTarget(null)}
+            onConfirm={(text) => {
+              const target = sendTextTarget
+              setSendTextTarget(null)
+              typeInto(target, () => api.TypeText(target, text))
+            }}
           />
         )}
 

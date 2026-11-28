@@ -144,9 +144,66 @@ func TypeStrokes(ctx context.Context, q Executor, strokes []Stroke, hold, gap ti
 
 // SocketPath is the QMP socket reims-ctl gives every VM it starts: `-qmp
 // unix:<dir>\qmp.sock,server=on,wait=off` (`reims-ctl command`, upstream
-// 3731afd). It exists on every host, unlike the Win10 cold-reboot TCP monitor.
+// 3731afd). It exists on every host, unlike the Win10 cold-reboot monitor.
 func SocketPath(vmDir string) string {
 	return filepath.Join(vmDir, "qmp.sock")
+}
+
+// PressCombo holds modifiers, presses and releases key, then releases modifiers
+// in reverse order. Any error or cancellation releases every key still down.
+func PressCombo(ctx context.Context, q Executor, hold time.Duration, key string, modifiers ...string) error {
+	var downMods []string
+	keyDown := false
+	defer func() {
+		if keyDown {
+			_ = sendKeys(q, false, key)
+		}
+		for i := len(downMods) - 1; i >= 0; i-- {
+			_ = sendKeys(q, false, downMods[i])
+		}
+	}()
+	for _, m := range modifiers {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := sendKeys(q, true, m); err != nil {
+			return err
+		}
+		downMods = append(downMods, m)
+		sleep(ctx, hold)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := sendKeys(q, true, key); err != nil {
+		return err
+	}
+	keyDown = true
+	sleep(ctx, hold)
+	if err := sendKeys(q, false, key); err != nil {
+		return err
+	}
+	keyDown = false
+	sleep(ctx, hold)
+	for i := len(downMods) - 1; i >= 0; i-- {
+		m := downMods[i]
+		downMods = downMods[:i]
+		if err := sendKeys(q, false, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SendPasteShortcut presses Command+V (meta_l + v) in a running macOS VM over
+// its QMP socket. Works in every macOS app without Accessibility permissions.
+func SendPasteShortcut(ctx context.Context, vmDir string) error {
+	q, err := Dial(ctx, "unix", SocketPath(vmDir))
+	if err != nil {
+		return err
+	}
+	defer q.Close()
+	return PressCombo(ctx, q, 25*time.Millisecond, "v", "meta_l")
 }
 
 // TypeIntoVM types text into a running VM through its QMP socket and returns

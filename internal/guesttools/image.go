@@ -88,14 +88,21 @@ SHARE_SYNC="$HOME/ReimsShare"
 SHARE_MOUNT="$HOME/ReimsShareMount"
 DESKTOP_LINK="$HOME/Desktop/ReimsShare"
 TMP_DIR="$APP_DIR/tmp"
+INJECT_LOCK="$TMP_DIR/injecting"
 mkdir -p "$APP_DIR" "$SHARE_SYNC" "$SHARE_MOUNT" "$TMP_DIR"
+rm -f "$INJECT_LOCK" 2>/dev/null || true
 
 CAFFEINATE_PID=""
+TEXT_INPUT_PID=""
 
 cleanup() {
     if [ -n "$CAFFEINATE_PID" ]; then
         kill "$CAFFEINATE_PID" 2>/dev/null || true
     fi
+    if [ -n "$TEXT_INPUT_PID" ]; then
+        kill "$TEXT_INPUT_PID" 2>/dev/null || true
+    fi
+    rm -f "$INJECT_LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -216,7 +223,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":2}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":3}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -272,6 +279,10 @@ TAB=$(printf '\t')
 
 sync_clipboard() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
+    if [ -f "$INJECT_LOCK" ]; then
+        sleep 1
+        return 0
+    fi
     clip_in="$TMP_DIR/clip_in"
     clip_out="$TMP_DIR/clip_out"
     hdr_out="$TMP_DIR/clip_hdr"
@@ -374,6 +385,47 @@ sync_files() {
         fi
     done
 }
+
+text_input_loop() {
+    hdr="$TMP_DIR/txt_hdr"
+    body="$TMP_DIR/txt_body"
+    bak="$TMP_DIR/txt_clip_bak"
+    cur_chk="$TMP_DIR/txt_clip_chk"
+    while :; do
+        load_conf
+        if [ -z "$REIMS_HOST_URL" ] || [ -z "$REIMS_TOKEN" ]; then
+            sleep 2
+            continue
+        fi
+        code=$(curl -sS -m 30 -D "$hdr" -o "$body" -w '%{http_code}' \
+            -H "Authorization: Bearer $REIMS_TOKEN" \
+            "$REIMS_HOST_URL/v1/text-input?wait=25" 2>/dev/null || echo "000")
+        if [ "$code" = "200" ]; then
+            input_id=$(awk 'tolower($1)=="x-input-id:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr")
+            : > "$INJECT_LOCK"
+            pbpaste >"$bak" 2>/dev/null || : >"$bak"
+            pbcopy <"$body" 2>/dev/null || true
+            inj_hash=$(hash_file "$body")
+            if [ -n "$input_id" ]; then
+                curl -fsS -m 8 -X POST \
+                    -H "Authorization: Bearer $REIMS_TOKEN" \
+                    "$REIMS_HOST_URL/v1/text-input/ack?id=$input_id" >/dev/null 2>&1 || true
+            fi
+            # Restore prior text clipboard unless user copied something else during paste.
+            pbpaste >"$cur_chk" 2>/dev/null || : >"$cur_chk"
+            cur_after=$(hash_file "$cur_chk")
+            if [ "$cur_after" = "$inj_hash" ] && [ -s "$bak" ]; then
+                pbcopy <"$bak" 2>/dev/null || true
+            fi
+            rm -f "$INJECT_LOCK" 2>/dev/null || true
+        elif [ "$code" != "204" ]; then
+            sleep 1
+        fi
+    done
+}
+
+text_input_loop &
+TEXT_INPUT_PID=$!
 
 while :; do
     if [ $((tick % 5)) -eq 0 ]; then

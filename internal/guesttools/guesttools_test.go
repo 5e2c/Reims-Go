@@ -403,3 +403,128 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 		}
 	}
 }
+
+func TestTextInputV3HandshakeAndV2Fallback(t *testing.T) {
+	tmp := t.TempDir()
+	srv := NewServer(&memClipboard{kind: ClipText, data: []byte("host-clip")})
+	port, err := srv.Start(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close(context.Background())
+
+	cfg, err := LoadOrCreateVMConfig(filepath.Join(tmp, "vm"), "mac", filepath.Join(tmp, "share"), port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.RegisterVM(cfg)
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+
+	// Disconnected VM returns ErrGuestToolsNotConnected.
+	if _, err := srv.InjectText(context.Background(), "mac", "你好", nil); err != ErrGuestToolsNotConnected {
+		t.Fatalf("disconnected InjectText err = %v, want ErrGuestToolsNotConnected", err)
+	}
+
+	// Simulate Guest Tools v2 (only polls /v1/clipboard, never /v1/text-input).
+	v2Done := make(chan string, 1)
+	go func() {
+		req, _ := http.NewRequest("GET", base+"/v1/clipboard?since="+textHash("host-clip")+"&wait=5", nil)
+		req.Header.Set("Authorization", "Bearer "+cfg.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		v2Done <- string(b)
+	}()
+	// Wait briefly until v2 long-poll authenticates and marks lastSeen.
+	deadline := time.Now().Add(2 * time.Second)
+	for !srv.IsConnected("mac", 5*time.Second) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	pastedV2 := false
+	mode, err := srv.InjectText(context.Background(), "mac", "远程中文v2", func(context.Context) error {
+		pastedV2 = true
+		return nil
+	})
+	if err != nil || mode != "v2" || !pastedV2 {
+		t.Fatalf("v2 fallback: mode=%q pasted=%v err=%v", mode, pastedV2, err)
+	}
+	if got := <-v2Done; got != "远程中文v2" {
+		t.Fatalf("v2 guest received %q, want 远程中文v2", got)
+	}
+
+	// Simulate Guest Tools v3 worker on /v1/text-input + /v1/text-input/ack.
+	var order []string
+	var orderMu sync.Mutex
+	record := func(step string) {
+		orderMu.Lock()
+		order = append(order, step)
+		orderMu.Unlock()
+	}
+	v3Err := make(chan error, 1)
+	go func() {
+		req, _ := http.NewRequest("GET", base+"/v1/text-input?wait=5", nil)
+		req.Header.Set("Authorization", "Bearer "+cfg.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			v3Err <- err
+			return
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		id := resp.Header.Get("X-Input-Id")
+		if string(body) != "你好世界🎉" || id == "" {
+			v3Err <- fmt.Errorf("unexpected v3 payload=%q id=%q", string(body), id)
+			return
+		}
+		record("guest-pbcopy")
+		ackReq, _ := http.NewRequest("POST", base+"/v1/text-input/ack?id="+id, nil)
+		ackReq.Header.Set("Authorization", "Bearer "+cfg.Token)
+		ackResp, err := http.DefaultClient.Do(ackReq)
+		if err != nil {
+			v3Err <- err
+			return
+		}
+		ackResp.Body.Close()
+		record("guest-restore")
+		v3Err <- nil
+	}()
+	time.Sleep(40 * time.Millisecond)
+	mode, err = srv.InjectText(context.Background(), "mac", "你好世界🎉", func(context.Context) error {
+		record("host-cmd-v")
+		return nil
+	})
+	if err != nil || mode != "v3" {
+		t.Fatalf("v3 InjectText: mode=%q err=%v", mode, err)
+	}
+	if err := <-v3Err; err != nil {
+		t.Fatalf("v3 guest worker: %v", err)
+	}
+	wantOrder := "guest-pbcopy,host-cmd-v,guest-restore"
+	if got := strings.Join(order, ","); got != wantOrder {
+		t.Fatalf("handshake order = %s, want %s", got, wantOrder)
+	}
+
+	// Test POST /v1/host-text callback.
+	hostTextCh := make(chan string, 1)
+	srv.SetHostTextHandler(func(vmName, text string) {
+		hostTextCh <- vmName + ":" + text
+	})
+	req, _ := http.NewRequest("POST", base+"/v1/host-text", strings.NewReader("语音输入测试"))
+	req.Header.Set("Authorization", "Bearer "+cfg.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("host-text: status=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+	select {
+	case got := <-hostTextCh:
+		if got != "mac:语音输入测试" {
+			t.Fatalf("host-text callback got %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("host-text callback not called")
+	}
+}

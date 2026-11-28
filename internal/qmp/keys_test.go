@@ -90,6 +90,26 @@ func TestTypeStrokesReleasesShiftOnError(t *testing.T) {
 	}
 }
 
+func TestPressComboAndCleanup(t *testing.T) {
+	r := &recorder{}
+	if err := PressCombo(context.Background(), r, 0, "v", "meta_l"); err != nil {
+		t.Fatal(err)
+	}
+	want := "meta_l down,v down,v up,meta_l up"
+	if got := strings.Join(r.events, ","); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+
+	// Failure after meta_l down + v down must release both v and meta_l.
+	r2 := &recorder{failAt: 2}
+	if err := PressCombo(context.Background(), r2, 0, "v", "meta_l"); err == nil {
+		t.Fatal("want error")
+	}
+	if got := strings.Join(r2.events, ","); !strings.HasSuffix(got, "v up,meta_l up") {
+		t.Fatalf("keys left down: %s", got)
+	}
+}
+
 func TestDialAndExecuteAgainstMockQMP(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

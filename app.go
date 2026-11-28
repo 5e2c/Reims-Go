@@ -58,6 +58,7 @@ type App struct {
 	nextWatcherID  uint64
 	stopPoll       context.CancelFunc
 	guestTools     *guesttools.Server
+	imeBridge      *host.IMEBridge
 	trayMgr        *tray.Manager
 	allowQuit      bool
 	lastVMs        []reims.VMListItem
@@ -86,8 +87,22 @@ func (a *App) startup(ctx context.Context) {
 	pollCtx, cancel := context.WithCancel(ctx)
 	a.stopPoll = cancel
 	a.startTray()
+	a.startIMEBridge()
 	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
+}
+
+func (a *App) startIMEBridge() {
+	bridge, err := host.StartIMEBridge(func(target host.IMETarget, text string) {
+		go a.injectRemoteText(target.VMName, target.VMDir, text)
+	})
+	if err != nil {
+		a.emitLog("app", "Remote IME hook unavailable: "+err.Error())
+		return
+	}
+	a.mu.Lock()
+	a.imeBridge = bridge
+	a.mu.Unlock()
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
@@ -115,9 +130,14 @@ func (a *App) shutdown(ctx context.Context) {
 		delete(a.rebootWatchers, name)
 	}
 	gt := a.guestTools
+	ib := a.imeBridge
 	tm := a.trayMgr
+	a.imeBridge = nil
 	a.trayMgr = nil
 	a.mu.Unlock()
+	if ib != nil {
+		ib.Close()
+	}
 	if tm != nil {
 		tm.Close()
 	}
@@ -160,9 +180,17 @@ func (a *App) pollVMs(ctx context.Context) {
 			tm := a.trayMgr
 			runningCount := 0
 			var b strings.Builder
+			var imeTargets []host.IMETarget
 			for _, vm := range vms {
 				if vm.State == "running" {
 					runningCount++
+					if vm.PID != nil && *vm.PID > 0 {
+						imeTargets = append(imeTargets, host.IMETarget{
+							VMName: vm.Name,
+							VMDir:  vm.Dir,
+							PID:    uint32(*vm.PID),
+						})
+					}
 				}
 				if tr, ok := a.transitions[vm.Name]; ok {
 					if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
@@ -181,7 +209,11 @@ func (a *App) pollVMs(ctx context.Context) {
 				fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
 			}
 			sig := b.String()
+			ib := a.imeBridge
 			a.mu.Unlock()
+			if ib != nil {
+				ib.SetTargets(imeTargets)
+			}
 			if tm != nil {
 				if runningCount > 0 {
 					if loc == i18n.ZhCN {
@@ -703,6 +735,9 @@ func (a *App) StartVM(name string) error {
 	a.cancelRebootWatcher(name)
 
 	a.syncGuestTools(c, name, &curDetail)
+	if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
+		c.Env = append(c.Env, env...)
+	}
 	prep.Prepare(context.Background(), name, rep, &curDetail)
 	var qmpAddr string
 	if rep.NeedsColdRebootWorkaround {
