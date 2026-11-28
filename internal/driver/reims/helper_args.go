@@ -50,6 +50,47 @@ func MergeOfflineHelperArgs(existing, helperImgPath string) string {
 	return base + " " + helperArgs
 }
 
+// HasGuestToolsArgs reports whether the REIMSTOOLS virtual USB disk is attached.
+func HasGuestToolsArgs(existing string) bool {
+	return strings.Contains(existing, "id=reimstools,")
+}
+
+// StripGuestToolsArgs removes any reims-go managed REIMSTOOLS USB disk args.
+func StripGuestToolsArgs(existing string) string {
+	tokens := splitShellTokens(existing)
+	cleaned := make([]string, 0, len(tokens))
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok == "-drive" && i+1 < len(tokens) && strings.Contains(tokens[i+1], "id=reimstools,") {
+			i++
+			continue
+		}
+		if tok == "-device" && i+1 < len(tokens) && strings.Contains(tokens[i+1], "id=reimstools-dev,") {
+			i++
+			continue
+		}
+		cleaned = append(cleaned, tok)
+	}
+	return strings.Join(cleaned, " ")
+}
+
+// MergeGuestToolsArgs idempotently attaches toolsImgPath as a read-only USB
+// storage volume on xhci.0 (appearing as /Volumes/REIMSTOOLS in macOS).
+func MergeGuestToolsArgs(existing, toolsImgPath string) string {
+	base := StripGuestToolsArgs(existing)
+	escapedPath := strings.ReplaceAll(toolsImgPath, ",", ",,")
+	escapedPath = strings.ReplaceAll(escapedPath, `\`, `/`)
+	driveVal := fmt.Sprintf("id=reimstools,if=none,format=raw,readonly=on,file=%s", escapedPath)
+	if strings.ContainsAny(driveVal, " \t") {
+		driveVal = `"` + strings.ReplaceAll(driveVal, `"`, `\"`) + `"`
+	}
+	toolsArgs := fmt.Sprintf("-drive %s -device usb-storage,id=reimstools-dev,drive=reimstools,bus=xhci.0", driveVal)
+	if base == "" {
+		return toolsArgs
+	}
+	return base + " " + toolsArgs
+}
+
 func splitShellTokens(s string) []string {
 	var out []string
 	var cur strings.Builder

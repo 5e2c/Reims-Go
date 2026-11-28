@@ -7,6 +7,8 @@ import {installer} from '../models';
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
+export function AttachGuestTools(arg1:string):Promise<void>;
+
 export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
 
 export function CancelTask(arg1:string):Promise<void>;
@@ -20,6 +22,8 @@ export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
 export function DeleteInstaller(arg1:string):Promise<void>;
 
 export function DeleteVM(arg1:string,arg2:boolean):Promise<void>;
+
+export function DetachGuestTools(arg1:string):Promise<void>;
 
 export function DismissTask(arg1:string):Promise<void>;
 
@@ -50,6 +54,8 @@ export function ListInstallers():Promise<Array<installer.Cached>>;
 export function ListOfflineReleases():Promise<Array<installer.Release>>;
 
 export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
+
+export function OpenSharedFolder(arg1:string):Promise<void>;
 
 export function OpenVMFolder(arg1:string):Promise<void>;
 

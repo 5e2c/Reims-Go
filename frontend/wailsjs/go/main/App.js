@@ -6,6 +6,10 @@ export function ApplyVMSettings(arg1) {
   return window['go']['main']['App']['ApplyVMSettings'](arg1);
 }
 
+export function AttachGuestTools(arg1) {
+  return window['go']['main']['App']['AttachGuestTools'](arg1);
+}
+
 export function AttachInstaller(arg1, arg2) {
   return window['go']['main']['App']['AttachInstaller'](arg1, arg2);
 }
@@ -32,6 +36,10 @@ export function DeleteInstaller(arg1) {
 
 export function DeleteVM(arg1, arg2) {
   return window['go']['main']['App']['DeleteVM'](arg1, arg2);
+}
+
+export function DetachGuestTools(arg1) {
+  return window['go']['main']['App']['DetachGuestTools'](arg1);
 }
 
 export function DismissTask(arg1) {
@@ -92,6 +100,10 @@ export function ListOfflineReleases() {
 
 export function ListRemoteRuntimes() {
   return window['go']['main']['App']['ListRemoteRuntimes']();
+}
+
+export function OpenSharedFolder(arg1) {
+  return window['go']['main']['App']['OpenSharedFolder'](arg1);
 }
 
 export function OpenVMFolder(arg1) {

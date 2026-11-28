@@ -13,6 +13,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/qmp"
@@ -53,6 +54,7 @@ type App struct {
 	rebootWatchers map[string]rebootWatcherEntry
 	nextWatcherID  uint64
 	stopPoll       context.CancelFunc
+	guestTools     *guesttools.Server
 	needsSetup     bool
 }
 
@@ -74,6 +76,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	pollCtx, cancel := context.WithCancel(ctx)
 	a.stopPoll = cancel
+	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
 }
 
@@ -88,7 +91,13 @@ func (a *App) shutdown(ctx context.Context) {
 		entry.cancel()
 		delete(a.rebootWatchers, name)
 	}
+	gt := a.guestTools
 	a.mu.Unlock()
+	if gt != nil {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = gt.Close(shutCtx)
+		cancel()
+	}
 }
 
 func (a *App) pollVMs(ctx context.Context) {
@@ -287,6 +296,7 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 		return d, err
 	}
 	d.RecoveryMode = isRecoveryModeActive(d)
+	a.populateGuestToolsDetail(&d)
 	return d, nil
 }
 
@@ -561,6 +571,7 @@ func (a *App) StartVM(name string) error {
 	curDetail, _ := c.Show(context.Background(), name)
 
 	a.syncOfflineHelper(c, name, &curDetail)
+	a.syncGuestTools(c, name, &curDetail)
 	a.syncRecoveryBootPicker(c, name, &curDetail)
 	a.applyProbedWHPXCompat(c, name, rep, &curDetail)
 	var qmpAddr string

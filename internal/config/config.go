@@ -187,8 +187,9 @@ func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runti
 func (c *Config) XDGConfigDir() string { return filepath.Join(c.DataRoot, "config") }
 func (c *Config) XDGDataDir() string   { return filepath.Join(c.DataRoot, "data") }
 func (c *Config) XDGCacheDir() string  { return filepath.Join(c.DataRoot, "cache") }
-func (c *Config) ImagesDir() string    { return filepath.Join(c.DataRoot, "images") }
-func (c *Config) TempDir() string      { return filepath.Join(c.DataRoot, "tmp") }
+func (c *Config) ImagesDir() string { return filepath.Join(c.DataRoot, "images") }
+func (c *Config) TempDir() string   { return filepath.Join(c.DataRoot, "tmp") }
+func (c *Config) SharedDir() string { return filepath.Join(c.DataRoot, "shared") }
 
 func (c *Config) EnsureDirs() error {
 	for _, d := range []string{
@@ -199,6 +200,7 @@ func (c *Config) EnsureDirs() error {
 		c.XDGCacheDir(),
 		c.ImagesDir(),
 		c.TempDir(),
+		c.SharedDir(),
 	} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err

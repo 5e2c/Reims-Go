@@ -133,6 +133,10 @@ export interface VMDetail {
   capture: boolean
   borderless: boolean
   extra_args: string
+  guest_tools_attached?: boolean
+  guest_tools_configured?: boolean
+  guest_tools_connected?: boolean
+  shared_dir?: string
 }
 
 export interface ValidationIssue {

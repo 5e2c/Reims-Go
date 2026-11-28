@@ -155,3 +155,15 @@ func TestCreateDefaultNVMeAndPreview(t *testing.T) {
 		t.Fatalf("PreviewCreateCommand should omit set step for ahci: %q", cmdAhci)
 	}
 }
+
+func TestMergeAndStripGuestToolsArgs(t *testing.T) {
+	base := `-drive id=reimshelp,if=none,format=raw,readonly=on,file=D:/help.img -device usb-storage,id=reimshelp-dev,drive=reimshelp,bus=xhci.0`
+	merged := MergeGuestToolsArgs(base, `D:\Data\reims-go\cache\m0-tools.img`)
+	if !HasGuestToolsArgs(merged) || !strings.Contains(merged, "id=reimshelp,") {
+		t.Fatalf("expected both reimshelp and reimstools coexisting: %q", merged)
+	}
+	stripped := StripGuestToolsArgs(merged)
+	if stripped != base || HasGuestToolsArgs(stripped) {
+		t.Fatalf("StripGuestToolsArgs = %q, want %q", stripped, base)
+	}
+}

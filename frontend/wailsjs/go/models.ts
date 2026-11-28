@@ -502,6 +502,10 @@ export namespace reims {
 	    capture: boolean;
 	    borderless: boolean;
 	    extra_args: string;
+	    guest_tools_attached: boolean;
+	    guest_tools_configured: boolean;
+	    guest_tools_connected: boolean;
+	    shared_dir?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VMDetail(source);
@@ -538,6 +542,10 @@ export namespace reims {
 	        this.capture = source["capture"];
 	        this.borderless = source["borderless"];
 	        this.extra_args = source["extra_args"];
+	        this.guest_tools_attached = source["guest_tools_attached"];
+	        this.guest_tools_configured = source["guest_tools_configured"];
+	        this.guest_tools_connected = source["guest_tools_connected"];
+	        this.shared_dir = source["shared_dir"];
 	    }
 	}
 	export class VMListItem {

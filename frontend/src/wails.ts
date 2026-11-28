@@ -45,6 +45,9 @@ declare global {
           EnterRecovery(name: string): Promise<void>
           AttachInstaller(name: string, installerPath: string): Promise<string>
           DownloadAndAttachOnlineRecovery(name: string, version: string): Promise<string>
+          AttachGuestTools(name: string): Promise<void>
+          DetachGuestTools(name: string): Promise<void>
+          OpenSharedFolder(name: string): Promise<void>
           TypeText(name: string, text: string): Promise<number>
           TypeClipboard(name: string): Promise<number>
           GetTasks(): Promise<Task[]>
@@ -107,6 +110,9 @@ export const backend = {
   enterRecovery: (name: string) => app().EnterRecovery(name),
   attachInstaller: (name: string, installerPath = '') => app().AttachInstaller(name, installerPath),
   downloadAndAttachOnlineRecovery: (name: string, version = 'latest') => app().DownloadAndAttachOnlineRecovery(name, version),
+  attachGuestTools: (name: string) => app().AttachGuestTools(name),
+  detachGuestTools: (name: string) => app().DetachGuestTools(name),
+  openSharedFolder: (name: string) => app().OpenSharedFolder(name),
   typeText: (name: string, text: string) => app().TypeText(name, text),
   typeClipboard: (name: string) => app().TypeClipboard(name),
   getTasks: () => app().GetTasks(),

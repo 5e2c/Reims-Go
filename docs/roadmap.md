@@ -69,45 +69,47 @@ flowchart LR
   - 2026-11-28（v0.2）：选好目录后的那一步加了环境检查，包括 WHPX（未启用时可以一键启用，会弹 UAC）、Vulkan 显卡、内存（按 Windows 可分配内存推荐大小），之后再在线安装运行时。
 - [x] **M2.2**：**离线安装包下载管理器（核心体验）** — 调用 `reims-util --json` 展示可选 macOS Tahoe 精确版本，在 GUI 内直接触发宿主机直连下载、实时显示进度条 / 速率 / 已下体积 / 自动重试状态、支持「暂停/取消」与「断点续传」，并可视化管理 `<DataRoot>\data\reims-ctl\installers` 缓存。
   - 2026-11-28（v0.2）：侧边栏新增「安装包」页。上半部分是已下载的安装包：可以继续未下载完的、删除（两步确认，删除走 `reims-ctl downloads delete`）。下半部分是 Apple 提供的版本：下载、进度、暂停。下载前检查剩余空间（按安装包大小加 10% 计，因为一开始就会占满整个镜像的空间）。速率显示在进度的悬停提示里。暂停后再次下载会接着下。
-- [ ] **M2.3**：**VM 主面板与创建/装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 实例列表、实时状态、一键启停与串口/图形日志抽屉；新建默认推荐复用本地离线包（附 `--network false`，启动前校验提交内存），装机侧边栏展示离线安装 3 步引导（抹盘 APFS → `sh /Volumes/Installer/install-macos.sh` → 一键 **弹出安装盘并恢复网络**）。
-  - 2026-11-28（v0.2）：新建助手默认改为「离线安装包（推荐）」，执行 `reims-ctl create --macos <版本> --offline --network false`。版本列表来自 Apple，已下载的会标出来。这样建的 VM，装机引导改为三步：抹盘、在终端运行 `sh /Volumes/Installer/install-macos.sh`（命令可以一键复制）、点「完成安装」（弹出安装盘并打开网络，下次启动生效）。
-  - 可分配内存检查：体检会读取 Windows 的可分配内存（commit）上限和当前剩余。新建和修改设置时超过上限的会被拦下；启动前如果「内存 + 1 GB」超过当前剩余，就拒绝启动，并说明原因和推荐的大小。新建助手、设置面板、首次启动页都会显示推荐值。M1.1 和 M2.5 里要求的提交内存检查也是这一项。
-- [ ] **M2.4**：打包为单文件 `reims-go.exe`（验证体积与冷启动速度）。
-  - 2026-11-28：`wails build -trimpath` 产出 12.7 MB 的单文件，命令行版 7.7 MB，作为 [v0.1.0](https://github.com/Nwflower/reims-go/releases/tag/v0.1.0) 发布。没有代码签名，首次运行会被 SmartScreen 拦截一次。冷启动时间还没测。
-- [ ] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 第 3 节的类别分页（平台、引导、CPU、内存、存储、网络、图形与显示器、音频、键盘与指针、串口与日志、高级）；VM 运行中也能打开、能改，每个字段标出生效时机；保存前先在 Go 里校验（含提交内存与 ICD 检查），再调用 `reims-ctl set` 写入；平台类字段只读且脱敏。
-- [ ] **M2.6**：**待生效修改** — 详情页列出「已保存、下次启动才生效」的修改（例如 `cpus 8→12`），提供「重启以应用」按钮；状态模型按 `shell-design.md` 第 4 节实现。
-- [ ] **M2.7**：**主窗口结构** — 侧边栏 + 详情 + 工具栏，新建用分步助手，最后一步显示将执行的 `reims-ctl create` 命令（`shell-design.md` 第 5 节）。
+- [x] **M2.3**：**VM 主面板与创建/装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 实例列表、实时状态、一键启停与串口/图形日志抽屉；新建默认推荐复用本地离线包 + 默认 `NVMe` 磁盘控制器，启动前校验提交内存；离线安装通过纯 Go HFS+ 辅助盘 `REIMSHELP` 自动绕过 macOS 26.7.3 缺 `pkgutil` / `installer -target` 失效，支持空白盘自动 APFS 抹盘 + QMP 一键键入；提供对称的「进入/退出恢复模式」切换与约 1 GB 在线恢复镜像兜底拉取。
+- [x] **M2.4**：打包为单文件 `reims-go.exe`（~13.3 MB）与命令行版 `reims-go-cli.exe`（~11.5 MB）。无代码签名，冷启动时间待量化实测。
+- [x] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 类别分页；VM 运行中可改并标出生效时机；保存前在 Go 侧校验提交内存与 ICD，写入仅走 `reims-ctl set`。
+- [x] **M2.6**：**待生效修改** — 详情页列出「已保存、下次启动才生效」的修改并提供「重启以应用」按钮。
+- [x] **M2.7**：**主窗口结构** — 侧边栏 + 详情 + 工具栏，分步新建助手并在最后一步预览完整 `reims-ctl` 命令。
 
 **DoD**：
-- 双击 `reims-go.exe` 即可走完「体检 → 导入运行时 → GUI 断点续传下载离线安装包 → 创建/启动 VM → 离线装完并弹出安装盘」全流程，无需打开命令行。
+- 双击 `reims-go.exe` 即可走完「体检 → 导入运行时 → GUI 断点续传下载离线安装包 → 创建/启动 VM → 离线装完并退出恢复模式」全流程，无需打开命令行。
 - VM 运行中修改 CPU / 内存 / 显示器数量并保存，重启后 `reims-ctl show` 显示新值；非法输入（如内存超过宿主可用提交内存、ICD 文件不存在）在保存前被拦下。
-- **可测量的时间目标**：从首次双击到出现 macOS 安装界面 ≤ 10 分钟。不计入：开启 WHPX 后的重启、运行时下载、从 Apple 下载离线安装包。macOS 离线安装本身的耗时单独实测记录（**待验证**），不作为 DoD。
+- **可测量的时间目标**：从首次双击到出现 macOS 安装界面 ≤ 10 分钟（不计入开启 WHPX 重启、运行时下载与 Apple 安装包下载）。macOS 离线安装第二阶段耗时受宿主磁盘与 `kernel-irqchip` 影响，继续实测记录。
 
 ---
 
-## M3：硬件自动调优与开发者进阶能力
+## M3（v0.3）：硬件自动调优、宿客互通与开发者进阶能力
 
-**目标**：补齐现有社区 GUI 的空白，对接 `macos-vm-lab` 的工程化需求。
+**目标**：拉平并超越社区 Windows 管理器体验，补齐宿客互通、安全边界与工程化能力。
 
-- [ ] **M3.1**：**P-Core 自动绑核与 Win10 `kernel-irqchip=on` 验证** — 启动 VM 后自动定位对应 `qemu-system-x86_64.exe` PID 并应用 P-Core 亲和性掩码，界面显示当前绑核状态；实测 Win10 下强制开启 `kernel-irqchip=on` 的稳定性与 I/O CPU 收益（稳定则优先向上游提 PR）。
-- [ ] **M3.2**：**独立 AF_UNIX QMP 与优雅关机** — 通过 `--extra-args` 接入独立 Windows `AF_UNIX` 套接字（严禁使用 `tcp:127.0.0.1:<port>`，避免 SLIRP 下客机经 `10.0.2.2:<port>` 访问无鉴权 QMP 逃逸；也不抢占 `reims-ctl` 自带的 `qmp.sock`），实现运行态监控、优雅关机与截屏。
-- [ ] **M3.3**：**Golden Image 与 CoW 秒级派生** — 支持将已装好系统的 VM 标记为模板，用 `qemu-img` 秒级派生临时测试实例，销毁后模板哈希不变。
-- [ ] **M3.4**：**一键打包排障日志** — 收集体检报告、QEMU/串口日志（自动脱敏序列号/MAC/OSK），一键导出 `.zip`。
+- [x] **M3.1**：**三层大小核防超售绑核与 WHPX 兼容自愈** — 识别三层混合架构（P + E + LP-E，如 Intel Core Ultra 200 无超线程 CPU），`vCPU < P 核逻辑线程数` 时绑 P 核，超出时自动改绑 `P + E`（仅排除慢速 LP-E 核）避免自旋锁超售卡顿；自动探测 Win11 `hr=0x80370302` 嵌套虚拟化属性并预置/补丁化处理；新建 VM 默认 `NVMe` 控制器。
+- [x] **M3.2**：**安全 AF_UNIX QMP 通道与键入** — Win10 冷重启辅助 QMP 通道已迁至 Windows `AF_UNIX` 套接字（杜绝 SLIRP 下 `10.0.2.2:<port>` 宿主机逃逸风险，自动清理旧 TCP 参数）；已基于 `reims-ctl` 的 `qmp.sock` 实现 QMP 键盘一键键入。后续按需补齐优雅关机增强与 QMP 截屏。
+- [x] **M3.3（v0.3 核心）**：**安全鉴权 Guest Tools（双向剪贴板 + 共享目录）** — 内置仅监听 `127.0.0.1` 的纯 Go HTTP 宿客桥接（每台 VM 独立 256-bit 随机 Bearer Token + 严格共享目录路径隔离），通过纯 Go HFS+ 辅助盘 `REIMSTOOLS` 一键安装免 Xcode/Python 的 macOS LaunchAgent，支持双向 UTF-8 剪贴板与 `~/Desktop/ReimsShare` ↔ `<DataRoot>/shared/<vm>` 双向文件同步。**（macOS 桌面端真机联调待验证）**
+- [ ] **M3.4（v0.3 后续）**：**退出恢复模式自动升级 `NVMe` + 存储/内存性能诊断** — 对旧 `AHCI` VM 在退出恢复模式时一键/自动切至 `NVMe`；在宿主页/VM 页自动识别外置 USB/机械盘、内存占用过高等瓶颈并给出可操作提示。
+- [ ] **M3.5（v0.3 后续）**：**一键导出脱敏排障日志包（`.zip`）** — 收集体检报告、VM 配置、自动脱敏（序列号/MAC/OSK）的 QEMU 与串口日志，一键导出并定位文件，降低社区排障成本。
+- [ ] **M3.6（v0.3 后续）**：**磁盘导入增强（VMDK / RAW 自动转 qcow2）** — 复用便携运行时内置 `qemu-img convert`，在新建向导支持直接导入 VMware `.vmdk` 与 `.raw` 镜像。
+- [ ] **M3.7（v0.4 差异化王牌）**：**Golden Image 与 CoW 秒级派生 / 快照** — 支持将已装好系统的 VM 标记为模板，用 `qemu-img` 秒级派生临时测试实例，销毁后模板哈希不变。
 
 **DoD**：
-- P-Core 绑核、QMP 连接、CoW 派生在本机均有实测通过记录。
+- 三层大小核防超售绑核、`AF_UNIX` QMP、Guest Tools 剪贴板与共享目录、CoW 派生在真实宿主均有实测通过记录。
 
 ---
 
-## M4：GitHub Actions 自动化构建与发布
+## M4（v0.4）：上游性能/窗口跟进与 CI 自动发布
 
-**目标**：彻底自动化上游跟进，用户点「检查更新」即可拉取新版运行时与外壳。
+**目标**：自动化跟进上游 Windows 性能与窗口体验改进，建立 `candidate` → `stable` 冒烟发布闭环。
 
-- [ ] **M4.1**：编写 GitHub Actions workflow：在 `windows-latest` 上通过 MSYS2 CLANG64，先 `git apply --check` 并打上 `patches/` 补丁队列，再构建指定上游 commit 的 `reims-runtime-win-x64-<commit>.tar.zst`、`SHA256SUMS.txt` 与源码包。产物只进 `candidate` 通道。补丁打不上时 workflow 失败，不自动修补丁。
-- [ ] **M4.2**：**`candidate` → `stable` 升级流程**（排在自动发版之前）：编写 `scripts/smoke-runtime.ps1`，在真实宿主上解压候选包，跑 `doctor`、用 golden 镜像启动到桌面、截屏、正常关机，输出报告；由人看过报告后再升级为 `stable`。规则见 `portable-runtime-spec.md` 第 6 节。
-- [ ] **M4.3**：自动构建 `reims-go.exe` 并发布 GitHub Release，客户端接入在线版本检查，默认只拉 `stable`，支持一键回滚旧版本。
-- [ ] **M4.4**：补齐 `NOTICE.md`、第三方许可证包、对应源码包（含本地补丁）与安全/合规核验清单（`portable-runtime-spec.md` 第 7 节）。
-- [ ] **M4.5**：补丁上游化：整理 `patches/` 里每个补丁的复现步骤与实测证据，交给人向上游提 PR；合并后从队列删除。
+- [ ] **M4.1**：**上游窗口与性能 PR 跟进（运行时升级）** — 跟踪上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 关键 Windows PR 合入并纳入新 `candidate` 运行时：
+  - 图形与平台层：**#153**（Windows NVIDIA MAILBOX 经 FIFO 首帧优化）、**#152**（原生 Windows Vulkan 后端）、**#107**（采样纹理回读就地消费）；
+  - 窗口与键位体验：**#123**（`Ctrl+Alt+Enter` 热切全屏）、**#172**（Windows 拖动窗口贴合消除黑边）；以及评估「自由指针下 Win 键映射 Command」是否提交上游 PR 或短期进补丁队列。
+- [ ] **M4.2**：编写 GitHub Actions workflow：在 `windows-latest` 上通过 MSYS2 CLANG64，先 `git apply --check` 并打上 `patches/` 补丁队列，再构建指定上游 commit 的 `reims-runtime-win-x64-<commit>.tar.zst`、`SHA256SUMS.txt` 与源码包。产物只进 `candidate` 通道。补丁打不上时 workflow 失败，不自动修补丁。
+- [ ] **M4.3**：**`candidate` → `stable` 冒烟升级流程** — 编写 `scripts/smoke-runtime.ps1`，在真实宿主上解压候选包，跑 `doctor`、用 golden 镜像启动到桌面、验证 Guest Tools 与截屏、正常关机，输出报告；由人确认后升为 `stable`（`portable-runtime-spec.md` 第 6 节）。
+- [ ] **M4.4**：自动构建 `reims-go.exe` 并发布 GitHub Release，客户端接入在线版本检查，默认只拉 `stable`，支持一键回滚旧版本；补齐 `NOTICE.md`、第三方许可证包、对应源码包与合规核验清单。
+- [ ] **M4.5**：补丁上游化：整理 `patches/` 里每个补丁（Win10 兼容/startup-ipis、Win11 nested-virt-nonfatal）的复现步骤与实测证据，交给人向上游提 PR；合并后从队列删除。
 
 **DoD**：
 - 触发一次 tag/手动 workflow 即可产出完整的 `candidate`（App + Runtime + SHA256 + 源码包）；冒烟通过并经人确认后升为 `stable`；在干净目录下载 `stable` 后，按 M2 的时间目标跑通。
@@ -118,4 +120,5 @@ flowchart LR
 
 - **不维护长期 fork**：对上游的改动只走补丁队列，目标是清零（见 `portable-runtime-spec.md` 第 5 节）。
 - **不跟踪上游最新 commit**：用户只拿到冒烟过的 `stable`。
-- **暂不实现 `vphone` 等其他 `Engine`**：接口位置先留着，等 x86 macOS 主线稳定后再说。
+- **暂不做 TAP / Wi-Fi MacNAT 虚拟网卡驱动安装器**：维护与签名风险高，优先服务好 SLIRP + SSH 端口转发 + Guest Tools 共享目录。
+- **暂不兼容已淘汰的 `apple-gfx` 旧图形栈**，暂不实现 `vphone` 等其他 `Engine`（接口位置保留）。

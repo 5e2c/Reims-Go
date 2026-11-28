@@ -1,0 +1,237 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/guesttools"
+	"github.com/Nwflower/reims-go/internal/host"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+func (a *App) vmSharedDir(name string) string {
+	a.mu.Lock()
+	dir := filepath.Join(a.cfg.SharedDir(), name)
+	a.mu.Unlock()
+	return dir
+}
+
+func (a *App) guestToolsImagePath(name string) string {
+	a.mu.Lock()
+	cacheDir := a.cfg.XDGCacheDir()
+	a.mu.Unlock()
+	return filepath.Join(cacheDir, "reims-go", "guest-tools", name+"-tools.img")
+}
+
+// ensureGuestToolsBridge starts the shared localhost HTTP bridge once and
+// registers any already-configured VMs so Guest Tools reconnects seamlessly
+// across reims-go restarts.
+func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
+	a.mu.Lock()
+	srv := a.guestTools
+	if srv == nil {
+		srv = guesttools.NewServer(nil)
+		a.guestTools = srv
+	}
+	a.mu.Unlock()
+
+	port, err := srv.Start(guesttools.DefaultPort)
+	if err != nil {
+		return nil, 0, err
+	}
+	return srv, port, nil
+}
+
+func (a *App) registerExistingGuestTools(ctx context.Context) {
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil {
+		return
+	}
+	c, err := a.client()
+	if err != nil {
+		return
+	}
+	vms, err := c.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, vm := range vms {
+		det, err := c.Show(ctx, vm.Name)
+		if err != nil || det.Directory == "" {
+			continue
+		}
+		if cfg, ok := guesttools.ReadVMConfig(det.Directory); ok {
+			if cfg.SharedDir == "" {
+				cfg.SharedDir = a.vmSharedDir(vm.Name)
+			}
+			if cfg.Port != port {
+				cfg.Port = port
+				_ = guesttools.SaveVMConfig(det.Directory, cfg)
+			}
+			srv.RegisterVM(cfg)
+		}
+	}
+}
+
+func (a *App) populateGuestToolsDetail(d *reims.VMDetail) {
+	if d == nil || d.Name == "" {
+		return
+	}
+	d.GuestToolsAttached = reims.HasGuestToolsArgs(d.ExtraArgs)
+	d.SharedDir = a.vmSharedDir(d.Name)
+	if cfg, ok := guesttools.ReadVMConfig(d.Directory); ok {
+		d.GuestToolsConfigured = true
+		if cfg.SharedDir != "" {
+			d.SharedDir = cfg.SharedDir
+		}
+		if srv, _, err := a.ensureGuestToolsBridge(); err == nil {
+			srv.RegisterVM(cfg)
+			d.GuestToolsConnected = srv.IsConnected(d.Name, 12*time.Second)
+		}
+	}
+}
+
+// syncGuestTools ensures the host HTTP bridge is running and refreshes the
+// REIMSTOOLS HFS+ image before VM start when Guest Tools is configured or attached.
+func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail) {
+	if cur.Directory == "" {
+		return
+	}
+	attached := reims.HasGuestToolsArgs(cur.ExtraArgs)
+	cfg, configured := guesttools.ReadVMConfig(cur.Directory)
+	if !attached && !configured {
+		return
+	}
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil {
+		a.emitLog(name, "Warning: could not start Guest Tools bridge: "+err.Error())
+		return
+	}
+	sharedDir := a.vmSharedDir(name)
+	cfg, err = guesttools.LoadOrCreateVMConfig(cur.Directory, name, sharedDir, port)
+	if err != nil {
+		a.emitLog(name, "Warning: could not load Guest Tools config: "+err.Error())
+		return
+	}
+	srv.RegisterVM(cfg)
+	if !attached {
+		return
+	}
+	imgPath := a.guestToolsImagePath(name)
+	if err := guesttools.BuildToolsDiskImage(imgPath, cfg); err != nil {
+		a.emitLog(name, "Warning: could not refresh REIMSTOOLS disk: "+err.Error())
+		return
+	}
+	merged := reims.MergeGuestToolsArgs(cur.ExtraArgs, imgPath)
+	if merged != cur.ExtraArgs {
+		if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err == nil {
+			cur.ExtraArgs = merged
+		}
+	}
+}
+
+// AttachGuestTools prepares the per-VM Bearer token, ensures the shared folder
+// and localhost bridge are active, builds the read-only REIMSTOOLS HFS+ disk,
+// and attaches it to the VM via `reims-ctl set --extra-args`.
+func (a *App) AttachGuestTools(name string) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return err
+	}
+	if d.Directory == "" {
+		return fmt.Errorf("VM %s has no directory", name)
+	}
+	srv, port, err := a.ensureGuestToolsBridge()
+	if err != nil {
+		return err
+	}
+	sharedDir := a.vmSharedDir(name)
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		return err
+	}
+	cfg, err := guesttools.LoadOrCreateVMConfig(d.Directory, name, sharedDir, port)
+	if err != nil {
+		return err
+	}
+	srv.RegisterVM(cfg)
+
+	imgPath := a.guestToolsImagePath(name)
+	if err := guesttools.BuildToolsDiskImage(imgPath, cfg); err != nil {
+		return fmt.Errorf("build REIMSTOOLS disk: %w", err)
+	}
+	merged := reims.MergeGuestToolsArgs(d.ExtraArgs, imgPath)
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	ctx := context.Background()
+	if merged != d.ExtraArgs {
+		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &merged}, w, w); err != nil {
+			return err
+		}
+	}
+	if a.isVMRunning(ctx, c, name, d) {
+		a.mu.Lock()
+		a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
+			Field: "guest_tools",
+			From:  "detached",
+			To:    "attached",
+		})
+		a.mu.Unlock()
+	}
+	a.emitLog(name, fmt.Sprintf("Guest Tools disk (REIMSTOOLS) attached on 127.0.0.1:%d; shared folder: %s", port, sharedDir))
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
+// DetachGuestTools removes the REIMSTOOLS installer USB disk from QEMU
+// extra-args while keeping the background clipboard/shared-folder bridge active.
+func (a *App) DetachGuestTools(name string) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return err
+	}
+	stripped := reims.StripGuestToolsArgs(d.ExtraArgs)
+	ctx := context.Background()
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	if stripped != d.ExtraArgs {
+		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &stripped}, w, w); err != nil {
+			return err
+		}
+		if a.isVMRunning(ctx, c, name, d) {
+			a.mu.Lock()
+			a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
+				Field: "guest_tools",
+				From:  "attached",
+				To:    "ejected",
+			})
+			a.mu.Unlock()
+		}
+	}
+	a.emitLog(name, "Guest Tools disk (REIMSTOOLS) ejected; clipboard & shared folder bridge remains active")
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
+// OpenSharedFolder opens `<DataRoot>/shared/<vmName>` in Windows File Explorer.
+func (a *App) OpenSharedFolder(name string) error {
+	dir := a.vmSharedDir(name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return host.OpenFolder(dir)
+}

@@ -65,8 +65,12 @@ type VMDetail struct {
 	LogLevel       string `json:"log_level"`
 	StopTimeout    int    `json:"stop_timeout"`
 	Capture        bool   `json:"capture"`
-	Borderless     bool   `json:"borderless"`
-	ExtraArgs      string `json:"extra_args"`
+	Borderless           bool   `json:"borderless"`
+	ExtraArgs            string `json:"extra_args"`
+	GuestToolsAttached   bool   `json:"guest_tools_attached"`
+	GuestToolsConfigured bool   `json:"guest_tools_configured"`
+	GuestToolsConnected  bool   `json:"guest_tools_connected"`
+	SharedDir            string `json:"shared_dir,omitempty"`
 }
 
 type ValidationIssue struct {

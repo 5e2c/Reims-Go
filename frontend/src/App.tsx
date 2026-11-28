@@ -30,6 +30,9 @@ const failKey: Record<VMAction, I18nKey> = {
   finishInstall: 'failFinishInstall',
   enterRecovery: 'failEnterRecovery',
   attachInstaller: 'failAttachInstaller',
+  attachGuestTools: 'failGuestTools',
+  detachGuestTools: 'failGuestTools',
+  openSharedFolder: 'failOpenFolder',
   type: 'failType',
   delete: 'failDelete',
   openFolder: 'failOpenFolder',
@@ -281,6 +284,10 @@ export const App: React.FC = () => {
       case 'finishInstall': return runVMAction(name, action, () => backend.finishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
       case 'enterRecovery': return runVMAction(name, action, () => backend.enterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
       case 'attachInstaller': return attachInstaller(name, isRunning)
+      case 'attachGuestTools': return runVMAction(name, action, () => backend.attachGuestTools(name), tr(isRunning ? 'toastGuestToolsAttachedNextStart' : 'toastGuestToolsAttached'))
+      case 'detachGuestTools': return runVMAction(name, action, () => backend.detachGuestTools(name), tr(isRunning ? 'toastGuestToolsDetachedNextStart' : 'toastGuestToolsDetached'))
+      case 'openSharedFolder':
+        return backend.openSharedFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'type': return typeInto(name, () => backend.typeClipboard(name))
       case 'openFolder':
         return backend.openVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))

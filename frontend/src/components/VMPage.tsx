@@ -21,11 +21,26 @@ import { controllerLabel, formatMemory, graphicsLabel, sshCommand } from '../lib
 import { HostReport, Locale, PendingChange, VMDetail } from '../types'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 
-export type VMAction = 'start' | 'stop' | 'forceStop' | 'restart' | 'eject' | 'finishInstall' | 'enterRecovery' | 'attachInstaller' | 'type' | 'delete' | 'openFolder'
+export type VMAction =
+  | 'start'
+  | 'stop'
+  | 'forceStop'
+  | 'restart'
+  | 'eject'
+  | 'finishInstall'
+  | 'enterRecovery'
+  | 'attachInstaller'
+  | 'attachGuestTools'
+  | 'detachGuestTools'
+  | 'openSharedFolder'
+  | 'type'
+  | 'delete'
+  | 'openFolder'
 
 // Runs from reims-go's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
 // macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.
 const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
+const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 
 interface Props {
   locale: Locale
@@ -253,6 +268,75 @@ export const VMPage: React.FC<Props> = ({
         </section>
         )
       })()}
+
+      {detail && !detail.has_installer && !detail.recovery_mode && (
+        <section className="card" aria-labelledby="guest-tools-title">
+          <h2 className="card-title" id="guest-tools-title">
+            {tr('guestToolsTitle')}{' '}
+            <span className={`badge ${detail.guest_tools_connected ? 'badge-ok' : ''}`}>
+              {tr(
+                detail.guest_tools_connected
+                  ? 'guestToolsConnected'
+                  : detail.guest_tools_configured
+                    ? 'guestToolsReady'
+                    : 'guestToolsNotInstalled',
+              )}
+            </span>
+          </h2>
+          <p className="hint" style={{ margin: '0 0 10px' }}>
+            {tr('guestToolsDesc')}
+          </p>
+          {detail.guest_tools_attached && (
+            <div style={{ marginBottom: 10 }}>
+              <div className="hint" style={{ marginBottom: 6 }}>{tr('guestToolsInstallHint')}</div>
+              <div className="cmd-line guide-cmd">
+                <code>{GUEST_TOOLS_INSTALL_CMD}</code>
+                <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(GUEST_TOOLS_INSTALL_CMD)} />
+                {running && (
+                  <IconButton
+                    small
+                    label={tr('typeIntoVM')}
+                    icon={<Keyboard size={14} />}
+                    busy={busyAction === 'type'}
+                    disabled={busy}
+                    onClick={() => onTypeText(GUEST_TOOLS_INSTALL_CMD)}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+          <div className="card-foot">
+            <Button
+              variant="secondary"
+              icon={<FolderOpen size={14} />}
+              disabled={busy}
+              onClick={() => onAction('openSharedFolder')}
+            >
+              {tr('openSharedFolder')}
+            </Button>
+            {detail.guest_tools_attached ? (
+              <Button
+                variant="secondary"
+                busy={busyAction === 'detachGuestTools'}
+                disabled={busy}
+                onClick={() => onAction('detachGuestTools')}
+              >
+                {tr('detachGuestTools')}
+              </Button>
+            ) : (
+              <Button
+                variant={detail.guest_tools_configured ? 'secondary' : 'primary'}
+                icon={<Disc size={14} />}
+                busy={busyAction === 'attachGuestTools'}
+                disabled={busy}
+                onClick={() => onAction('attachGuestTools')}
+              >
+                {tr('attachGuestTools')}
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
 
       {detail && detail.ssh_port > 0 && (
         <div className="cmd-line">
