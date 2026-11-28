@@ -1,0 +1,478 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+type PendingChange struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+type AppState struct {
+	Config         *config.Config             `json:"config"`
+	Host           host.Report                `json:"host"`
+	Runtimes       []rt.Installed             `json:"runtimes"`
+	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
+	VMs            []reims.VMListItem         `json:"vms"`
+	Transitions    map[string]string          `json:"transitions"`
+	PendingChanges map[string][]PendingChange `json:"pending_changes"`
+}
+
+type App struct {
+	ctx            context.Context
+	mu             sync.Mutex
+	cfg            *config.Config
+	transitions    map[string]string
+	pendingChanges map[string][]PendingChange
+	stopPoll       context.CancelFunc
+}
+
+func NewApp() *App {
+	cfg, err := config.Load("")
+	if err != nil {
+		cfg = config.Default()
+	}
+	return &App{
+		cfg:            cfg,
+		transitions:    make(map[string]string),
+		pendingChanges: make(map[string][]PendingChange),
+	}
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	pollCtx, cancel := context.WithCancel(ctx)
+	a.stopPoll = cancel
+	go a.pollVMs(pollCtx)
+}
+
+func (a *App) shutdown(ctx context.Context) {
+	if a.stopPoll != nil {
+		a.stopPoll()
+	}
+}
+
+func (a *App) pollVMs(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	// Cache static hybrid P-core mask once instead of querying host every tick.
+	a.mu.Lock()
+	initRoot := a.cfg.DataRoot
+	a.mu.Unlock()
+	cachedHost := host.Inspect(initRoot)
+	var lastSig string
+	pinnedPIDs := make(map[int]bool)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			vms, err := a.listVMsInternal(ctx)
+			if err != nil {
+				continue
+			}
+			a.mu.Lock()
+			var b strings.Builder
+			for _, vm := range vms {
+				if tr, ok := a.transitions[vm.Name]; ok {
+					if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
+						delete(a.transitions, vm.Name)
+						if vm.State == "stopped" {
+							delete(a.pendingChanges, vm.Name)
+						}
+					}
+				}
+				// Auto-pin P-cores once per running QEMU PID.
+				if a.cfg.AutoPinPCores && vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
+					if cachedHost.HasHybridCores && cachedHost.PCoreMask > 0 {
+						if err := host.PinProcessToPCores(uint32(*vm.PID), cachedHost.PCoreMask); err == nil {
+							pinnedPIDs[*vm.PID] = true
+						}
+					}
+				}
+				fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
+			}
+			sig := b.String()
+			a.mu.Unlock()
+			if sig != lastSig {
+				lastSig = sig
+				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+			}
+		}
+	}
+}
+
+func (a *App) client() (*reims.Client, error) {
+	a.mu.Lock()
+	cfg := a.cfg
+	a.mu.Unlock()
+	active, err := rt.ResolveActive(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("%s", i18n.T(cfg.Locale, "err.runtime_not_installed"))
+	}
+	return reims.NewClient(cfg, *active), nil
+}
+
+func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return c.List(ctx)
+}
+
+func (a *App) emitLog(source, line string) {
+	if a.ctx == nil {
+		return
+	}
+	wailsRuntime.EventsEmit(a.ctx, "reims:log", map[string]string{
+		"ts":     time.Now().Format("15:04:05"),
+		"source": source,
+		"line":   line,
+	})
+}
+
+type logWriter struct {
+	emit   func(string)
+	buf    strings.Builder
+}
+
+func (w *logWriter) Write(p []byte) (int, error) {
+	sc := bufio.NewScanner(strings.NewReader(string(p)))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line != "" {
+			w.emit(line)
+		}
+	}
+	return len(p), nil
+}
+
+func (a *App) GetState() AppState {
+	a.mu.Lock()
+	cfgCopy := *a.cfg
+	trCopy := make(map[string]string, len(a.transitions))
+	for k, v := range a.transitions {
+		trCopy[k] = v
+	}
+	pcCopy := make(map[string][]PendingChange, len(a.pendingChanges))
+	for k, v := range a.pendingChanges {
+		pcCopy[k] = append([]PendingChange(nil), v...)
+	}
+	a.mu.Unlock()
+
+	rep := host.Inspect(cfgCopy.DataRoot)
+	runtimes, _ := rt.List(&cfgCopy)
+	active, _ := rt.ResolveActive(&cfgCopy)
+	vms, _ := a.listVMsInternal(context.Background())
+
+	return AppState{
+		Config:         &cfgCopy,
+		Host:           rep,
+		Runtimes:       runtimes,
+		ActiveRuntime:  active,
+		VMs:            vms,
+		Transitions:    trCopy,
+		PendingChanges: pcCopy,
+	}
+}
+
+func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
+	c, err := a.client()
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	return c.Show(context.Background(), name)
+}
+
+func (a *App) SetLocale(raw string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.Locale = i18n.Normalize(raw)
+	return config.Save("", a.cfg)
+}
+
+func (a *App) SetAutoPinPCores(enabled bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.AutoPinPCores = enabled
+	return config.Save("", a.cfg)
+}
+
+func (a *App) SetDataRoot(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return fmt.Errorf("data root cannot be empty")
+	}
+	a.mu.Lock()
+	a.cfg.DataRoot = dir
+	err := a.cfg.EnsureDirs()
+	if err == nil {
+		err = config.Save("", a.cfg)
+	}
+	a.mu.Unlock()
+	return err
+}
+
+func (a *App) PickDirectory(title string) (string, error) {
+	return wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title: title,
+	})
+}
+
+func (a *App) PickFile(title, pattern string) (string, error) {
+	opts := wailsRuntime.OpenDialogOptions{Title: title}
+	if pattern != "" {
+		opts.Filters = []wailsRuntime.FileFilter{{DisplayName: pattern, Pattern: pattern}}
+	}
+	return wailsRuntime.OpenFileDialog(a.ctx, opts)
+}
+
+func (a *App) EnableWHPX() error {
+	a.emitLog("host", "Requesting Windows UAC to enable HypervisorPlatform...")
+	return host.EnableWHPXElevated()
+}
+
+func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
+	a.mu.Lock()
+	cfg := a.cfg
+	a.mu.Unlock()
+	a.emitLog("runtime", "Installing portable runtime: "+archivePath)
+	inst, err := rt.InstallFromArchive(cfg, archivePath)
+	if err != nil {
+		a.emitLog("runtime", "Install failed: "+err.Error())
+		return nil, err
+	}
+	a.mu.Lock()
+	a.cfg.ActiveRuntime = inst.Commit
+	_ = config.Save("", a.cfg)
+	a.mu.Unlock()
+	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
+	return inst, nil
+}
+
+func (a *App) UseRuntime(commit string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.ActiveRuntime = commit
+	return config.Save("", a.cfg)
+}
+
+func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
+	a.mu.Lock()
+	root := a.cfg.DataRoot
+	a.mu.Unlock()
+	return reims.ValidateCreate(opts, host.Inspect(root))
+}
+
+func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
+	return reims.PreviewCreateCommand(opts)
+}
+
+func (a *App) CreateVM(opts reims.CreateOpts) error {
+	if issues := a.ValidateCreate(opts); len(issues) > 0 {
+		return fmt.Errorf("%s", issues[0].Message)
+	}
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	w := &logWriter{emit: func(line string) { a.emitLog(opts.Name, line) }}
+	a.emitLog(opts.Name, "Creating VM "+opts.Name+"...")
+	err = c.Create(context.Background(), opts, w, w)
+	if err != nil {
+		a.emitLog(opts.Name, "Create error: "+err.Error())
+		return err
+	}
+	a.emitLog(opts.Name, "VM "+opts.Name+" ready.")
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	return nil
+}
+
+func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
+	cur, err := a.GetVMDetail(opts.Name)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	root := a.cfg.DataRoot
+	a.mu.Unlock()
+	return reims.ValidateSet(opts, cur, host.Inspect(root)), nil
+}
+
+func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
+	cur, err := a.GetVMDetail(opts.Name)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	root := a.cfg.DataRoot
+	a.mu.Unlock()
+	if issues := reims.ValidateSet(opts, cur, host.Inspect(root)); len(issues) > 0 {
+		return fmt.Errorf("%s", issues[0].Message)
+	}
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	w := &logWriter{emit: func(line string) { a.emitLog(opts.Name, line) }}
+	if err := c.Set(context.Background(), opts, w, w); err != nil {
+		a.emitLog(opts.Name, "Set error: "+err.Error())
+		return err
+	}
+	if cur.State == "running" {
+		var diffs []PendingChange
+		if opts.CPUs > 0 && opts.CPUs != cur.CPUs {
+			diffs = append(diffs, PendingChange{Field: "cpus", From: fmt.Sprintf("%d", cur.CPUs), To: fmt.Sprintf("%d", opts.CPUs)})
+		}
+		if opts.Memory != "" && !strings.EqualFold(opts.Memory, cur.Memory) {
+			diffs = append(diffs, PendingChange{Field: "memory", From: cur.Memory, To: opts.Memory})
+		}
+		if opts.Resolution != "" && opts.Resolution != cur.Resolution {
+			diffs = append(diffs, PendingChange{Field: "resolution", From: cur.Resolution, To: opts.Resolution})
+		}
+		if opts.GPU != "" && opts.GPU != cur.GPU {
+			diffs = append(diffs, PendingChange{Field: "gpu", From: cur.GPU, To: opts.GPU})
+		}
+		if len(diffs) > 0 {
+			a.mu.Lock()
+			a.pendingChanges[opts.Name] = append(a.pendingChanges[opts.Name], diffs...)
+			a.mu.Unlock()
+		}
+	}
+	a.emitLog(opts.Name, "Updated VM settings for "+opts.Name)
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	return nil
+}
+
+func (a *App) StartVM(name string) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.transitions[name] = "starting"
+	delete(a.pendingChanges, name)
+	a.mu.Unlock()
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	a.emitLog(name, "Starting "+name+"...")
+	if err := c.Start(context.Background(), name, w, w); err != nil {
+		a.mu.Lock()
+		delete(a.transitions, name)
+		a.mu.Unlock()
+		a.emitLog(name, "Start error: "+err.Error())
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		return err
+	}
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	return nil
+}
+
+func (a *App) StopVM(name string, force bool) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.transitions[name] = "stopping"
+	a.mu.Unlock()
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	a.emitLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
+	if force {
+		err = c.StopForce(context.Background(), name, w, w)
+	} else {
+		err = c.Stop(context.Background(), name, w, w)
+	}
+	if err != nil {
+		a.mu.Lock()
+		delete(a.transitions, name)
+		a.mu.Unlock()
+		a.emitLog(name, "Stop error: "+err.Error())
+		return err
+	}
+	a.mu.Lock()
+	delete(a.pendingChanges, name)
+	a.mu.Unlock()
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	return nil
+}
+
+func (a *App) RestartVM(name string) error {
+	if err := a.StopVM(name, false); err != nil {
+		return err
+	}
+	return a.StartVM(name)
+}
+
+func (a *App) EjectInstaller(name string) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	w := &logWriter{emit: func(line string) { a.emitLog(name, line) }}
+	a.emitLog(name, "Ejecting installer from "+name+"...")
+	if err := c.Eject(context.Background(), name, w, w); err != nil {
+		a.emitLog(name, "Eject error: "+err.Error())
+		return err
+	}
+	a.emitLog(name, "Installer ejected.")
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	return nil
+}
+
+func (a *App) DeleteVM(name string, keepFiles bool) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
+	if err := c.Delete(context.Background(), name, keepFiles, io.Discard, io.Discard); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	delete(a.pendingChanges, name)
+	delete(a.transitions, name)
+	a.mu.Unlock()
+	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	return nil
+}
+
+// OpenVMFolder shows the VM's directory in File Explorer.
+func (a *App) OpenVMFolder(name string) error {
+	d, err := a.GetVMDetail(name)
+	if err != nil {
+		return err
+	}
+	if d.Directory == "" {
+		return fmt.Errorf("VM %s has no directory", name)
+	}
+	return host.OpenFolder(d.Directory)
+}
+
+func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
+	c, err := a.client()
+	if err != nil {
+		return "", err
+	}
+	return c.ReadLogs(context.Background(), name, serial)
+}

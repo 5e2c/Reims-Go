@@ -31,13 +31,14 @@ flowchart LR
 
 **目标**：先用纯 Go 打通所有底层能力与单元测试，确保 CLI 单独就能跑完整个生命周期。
 
-- [ ] **M1.1**：`internal/config` + `internal/i18n` — 实现配置持久化（`locale: zh-CN | en-US`、`data_root`）与双语消息字典；`internal/host` 实现 Windows 原生体检（`*_windows.go`）与非 Windows 桩（`*_other.go`，确保 macOS 开发环境可直接 `go test ./...`）。
+- [ ] **M1.1**：`internal/config` + `internal/i18n` — 实现配置持久化（`locale: zh-CN | en-US`、`data_root`）与双语消息字典；`internal/host` 实现 Windows 原生体检（`*_windows.go`：含 WHPX、**物理内存与可用提交内存 `FreeVirtualMemory` 安全档位推荐**、Vulkan ICD、P/E 核拓扑）与非 Windows 桩（`*_other.go`，确保 macOS 开发环境可直接 `go test ./...`）。
 - [ ] **M1.2**：`internal/runtime` — 实现便携运行时导入（本地 `.tar.zst` 与 HTTP 下载）、SHA256 校验、原子解压、版本切换与子进程环境变量构造（`XDG_*` + `REIMS_CTL_QEMU`）。
-- [ ] **M1.3**：`internal/driver/reims` — 封装 `reims-ctl` 的 `list --json`、`show`、`create`、`start`、`stop`、`set`、`eject`、`delete`、`logs`，带 Fake CLI 单元测试。
-- [ ] **M1.4**：`cmd/reims-go` — 提供 `doctor`、`runtime install/list/use`、`vm list/create/start/stop/eject/logs` 子命令，支持 `--lang zh|en` 与中英双语输出。
+- [ ] **M1.3**：`internal/installer` — 封装 `reims-util offline-installer list --json`、`reims-util offline-installer <ver> -o <DataRoot>\data\reims-ctl\installers --json` 与 `reims-ctl downloads`：实现结构化 JSON 进度流解析、取消/断点续传与缓存清理。
+- [ ] **M1.4**：`internal/driver/reims` — 封装 `reims-ctl` 的 `list --json`、`show`、`create`、`start`、`stop`、`set`、`eject`、`delete`、`logs`、`downloads`，带 Fake CLI 单元测试。
+- [ ] **M1.5**：`cmd/reims-go` — 提供 `doctor`、`runtime install/list/use`、`installer list/download/delete`、`vm list/create/start/stop/eject/logs` 子命令，支持 `--lang zh|en` 与中英双语输出。
 
 **DoD**：
-- 在一个从未 dot-source `reims-env.ps1` 的全新 PowerShell 中，仅运行 `reims-go` CLI 即可完成体检、导入运行时、启动/查看 VM；
+- 在一个从未 dot-source `reims-env.ps1` 的全新 PowerShell 中，仅运行 `reims-go` CLI 即可完成体检、导入运行时、断点续传下载离线包、启动/查看 VM；
 - `go test ./...` 全通过。
 
 ---
@@ -46,18 +47,18 @@ flowchart LR
 
 **目标**：做成真正给普通开发者/自己点几下就能用的轻量桌面应用。
 
-- [ ] **M2.1**：**首次启动向导（中英双语实时切换）** — 自动识别系统语言（支持顶部一键切换 `中文 / English`）；展示环境体检卡片（WHPX、显卡、内存、磁盘）；WHPX 未开时提供「一键提权启用并重启」按钮；引导选择非 C 盘数据目录并一键安装/导入便携运行时。
-- [ ] **M2.2**：**VM 主面板** — 实例列表、实时状态、一键启停、实时输出下载进度与串口/图形日志抽屉。
-- [ ] **M2.3**：**创建与装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 选版本（macOS Tahoe）、存放目录、核数、内存、磁盘上限、目标 GPU（默认锁定独显 ICD），安装完毕后突出提示一键 **弹出安装盘（Eject）**。
+- [ ] **M2.1**：**首次启动向导（中英双语实时切换）** — 自动识别系统语言（支持顶部一键切换 `中文 / English`）；展示环境体检卡片（WHPX、**提交内存与推荐 RAM**、显卡、磁盘）；WHPX 未开时提供「一键提权启用并重启」按钮；引导选择非 C 盘数据目录并一键安装/导入便携运行时。
+- [ ] **M2.2**：**离线安装包下载管理器（核心体验）** — 调用 `reims-util --json` 展示可选 macOS Tahoe 精确版本，在 GUI 内直接触发宿主机直连下载、实时显示进度条 / 速率 / 已下体积 / 自动重试状态、支持「暂停/取消」与「断点续传」，并可视化管理 `<DataRoot>\data\reims-ctl\installers` 缓存。
+- [ ] **M2.3**：**VM 主面板与创建/装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 实例列表、实时状态、一键启停与串口/图形日志抽屉；新建默认推荐复用本地离线包（附 `--network false`，启动前校验提交内存），装机侧边栏展示离线安装 3 步引导（抹盘 APFS → `sh /Volumes/Installer/install-macos.sh` → 一键 **弹出安装盘并恢复网络**）。
 - [ ] **M2.4**：打包为单文件 `reims-go.exe`（验证体积与冷启动速度）。
-- [ ] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 第 3 节的类别分页（平台、引导、CPU、内存、存储、网络、图形与显示器、音频、键盘与指针、串口与日志、高级）；VM 运行中也能打开、能改，每个字段标出生效时机；保存前先在 Go 里校验，再调用 `reims-ctl set` 写入；平台类字段只读且脱敏。
+- [ ] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 第 3 节的类别分页（平台、引导、CPU、内存、存储、网络、图形与显示器、音频、键盘与指针、串口与日志、高级）；VM 运行中也能打开、能改，每个字段标出生效时机；保存前先在 Go 里校验（含提交内存与 ICD 检查），再调用 `reims-ctl set` 写入；平台类字段只读且脱敏。
 - [ ] **M2.6**：**待生效修改** — 详情页列出「已保存、下次启动才生效」的修改（例如 `cpus 8→12`），提供「重启以应用」按钮；状态模型按 `shell-design.md` 第 4 节实现。
 - [ ] **M2.7**：**主窗口结构** — 侧边栏 + 详情 + 工具栏，新建用分步助手，最后一步显示将执行的 `reims-ctl create` 命令（`shell-design.md` 第 5 节）。
 
 **DoD**：
-- 双击 `reims-go.exe` 即可走完「体检 → 导入运行时 → 创建/启动 VM → 查看日志 → 弹出安装盘」全流程，无需打开命令行。
-- VM 运行中修改 CPU / 内存 / 显示器数量并保存，重启后 `reims-ctl show` 显示新值；非法输入（如内存超过宿主物理内存、ICD 文件不存在）在保存前被拦下。
-- **可测量的时间目标**：从首次双击到出现 macOS 安装界面 ≤ 10 分钟。不计入：开启 WHPX 后的重启、运行时下载、从 Apple 下载恢复镜像。macOS 图形安装本身的耗时单独实测记录（**待验证**，预计几十分钟），不作为 DoD。
+- 双击 `reims-go.exe` 即可走完「体检 → 导入运行时 → GUI 断点续传下载离线安装包 → 创建/启动 VM → 离线装完并弹出安装盘」全流程，无需打开命令行。
+- VM 运行中修改 CPU / 内存 / 显示器数量并保存，重启后 `reims-ctl show` 显示新值；非法输入（如内存超过宿主可用提交内存、ICD 文件不存在）在保存前被拦下。
+- **可测量的时间目标**：从首次双击到出现 macOS 安装界面 ≤ 10 分钟。不计入：开启 WHPX 后的重启、运行时下载、从 Apple 下载离线安装包。macOS 离线安装本身的耗时单独实测记录（**待验证**），不作为 DoD。
 
 ---
 
@@ -65,8 +66,8 @@ flowchart LR
 
 **目标**：补齐现有社区 GUI 的空白，对接 `macos-vm-lab` 的工程化需求。
 
-- [ ] **M3.1**：**P-Core 自动绑核** — 启动 VM 后自动定位对应 `qemu-system-x86_64.exe` PID 并应用 P-Core 亲和性掩码，界面显示当前绑核状态。
-- [ ] **M3.2**：**QMP 与优雅关机** — 通过 `--extra-args` 接入 QMP，实现运行态监控、优雅关机与截屏（实测验证不与上游内置参数冲突）。
+- [ ] **M3.1**：**P-Core 自动绑核与 Win10 `kernel-irqchip=on` 验证** — 启动 VM 后自动定位对应 `qemu-system-x86_64.exe` PID 并应用 P-Core 亲和性掩码，界面显示当前绑核状态；实测 Win10 下强制开启 `kernel-irqchip=on` 的稳定性与 I/O CPU 收益（稳定则优先向上游提 PR）。
+- [ ] **M3.2**：**独立 QMP 与优雅关机** — 通过 `--extra-args` 接入独立 TCP QMP 通道（不抢占 `reims-ctl` 自带的 `qmp.sock`），实现运行态监控、优雅关机与截屏（实测验证不与上游内置参数冲突）。
 - [ ] **M3.3**：**Golden Image 与 CoW 秒级派生** — 支持将已装好系统的 VM 标记为模板，用 `qemu-img` 秒级派生临时测试实例，销毁后模板哈希不变。
 - [ ] **M3.4**：**一键打包排障日志** — 收集体检报告、QEMU/串口日志（自动脱敏序列号/MAC/OSK），一键导出 `.zip`。
 

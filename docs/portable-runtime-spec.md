@@ -22,7 +22,7 @@
 
 **结论**：`reims-vgpu` 的 Windows 运行时在二进制层面**已经自包含，可以脱离 MSYS2 与编译环境独立运行**。
 
-**限定条件**：这次实测的 `qemu/` 带着第 5 节的 Win10 补丁。纯上游构建在 Win10 上能否启动 VM，没有单独测过（**待验证**）。所以运行时包必须说明自己带了哪些补丁，不能写成「纯上游 `3731afd`」。
+**限定条件**：这次实测的 `qemu/` 带着第 5 节的 Win10 补丁。纯上游构建在 Win10 19045 上已于 2026-11-28 实测必现两处崩溃（见第 5 节证据）。所以运行时包必须说明自己带了哪些补丁，不能写成「纯上游 `3731afd`」。
 
 ## 2. 上游源码关键发现（`3731afd`）
 
@@ -98,7 +98,16 @@ reims-runtime-<commit>/
 
 | 补丁 | 作用对象 | 解决的问题 | 状态 |
 | :--- | :--- | :--- | :--- |
-| `qemu-whpx-win10-compat.patch` | `vendor/qemu` 的 `target/i386/whpx/whpx-all.c` | ① `WHvResetPartition` 在 Win10 上不存在时跳过调用；② `whpx_tsc_deadline_refused()` 改在一个临时分区上探测。原实现在真实分区上建、删 vCPU 0，Win10 19045 上之后再建 vCPU 0 会返回 `E_INVALIDARG`（`0x80070057`） | 本机已用，未提交上游。提 PR 由人来做 |
+| `qemu-whpx-win10-compat.patch` | `vendor/qemu` 的 `target/i386/whpx/whpx-all.c` | ① `whpx_tsc_deadline_refused()`（`3210-3230`）原实现在真实分区上建、删 vCPU 0，Win10 19045 上随后 `whpx_init_vcpu()` 再次创建 vCPU 0 时必现 `WHvCreateVirtualProcessor` 返回 `E_INVALIDARG`（`hr=80070057`），改为独立临时探测分区；② `whpx_set_registers()`（`534`）直接调用 `WHvResetPartition` 未判空，Win10 19045 的 `WinHvPlatform.dll` 不导出该接口导致重置阶段必现 `0xc0000005 at 0x0` 崩溃（已核对导出表，10 个 supplemental API 中仅此一处漏判空） | 2026-11-28 实测复现并修复，待提交上游 PR（由人操作） |
+
+### 5.1 本机实测排障与待验证优化沉淀（2026-11-28，Win10 19045）
+1. **Win10 下默认关闭 `kernel-irqchip` 导致高 CPU 开销（待验证优化）**：
+   - Win10 19045 因缺少 `WHvCapabilityCodeProcessorPerfmonFeatures`（`hr=80370300`）进入 `whpx_is_legacy_os()` 分支（`whpx-all.c:3347-3397`），默认关闭 `kernel-irqchip`，导致上游专为 WHPX 实现的无锁 MSI-X（`whpx_send_msi_direct`）和无 BQL 运行（`whpx_vcpu_pre_run`，见上游 `docs/qemu.md:135-136`）全部失效；实测在 Guest 内以 6.7–10 MB/s 写入磁盘时 QEMU 消耗达 1.7–2.7 个满核 CPU 与 ~15,530 ops/s。
+   - 本机 `WinHvPlatform.dll` 导出表已确认包含 `WHvSetVirtualProcessorInterruptControllerState2` 与 `WHvRequestInterrupt`，后续在 M3.1 实测强制 `-accel whpx,kernel-irqchip=on` 的稳定性；若稳定则优先向上游提 PR。
+2. **Windows 提交内存（Commit Limit）硬拦截**：
+   - 32 GB 物理内存宿主在开启常见软件后，实测可用提交内存（`FreeVirtualMemory`）仅 `14.7 GiB`（即使空闲物理内存仍有 `17.3 GiB`）；QEMU 启动时一次性 `CreateFileMapping` 提交全部 Guest RAM，分配 `16G` 直接退出报 `Cannot set up guest memory 'ram': 系统资源不足`。`reims-go` 必须在体检与启动前检测提交内存并动态限位（详见 [`architecture.md`](architecture.md) 3.1 节）。
+3. **在线 Recovery 拉取 17 GB 极易因 Apple CDN 断流失败**：
+   - 实测拉取 961 MB 恢复镜像期间 Apple CDN 即出现 6 次 `Peer disconnected`；在 Recovery 内经 QEMU 用户态 NAT（`slirp`）拉取 ~17 GB 系统包时，`OSISDownloadOperation` 抗断流能力差，易在接近完成（实测 `disk.qcow2` 已达 `16.95 GiB`）时失败。因此 `reims-go` GUI 默认改为宿主机调用 `reims-util offline-installer --json` 断点续传下载离线安装包（详见 [`architecture.md`](architecture.md) 3.3 节）。
 
 规则：
 1. 补丁原文的权威副本放在 `reims-go/patches/`。macos-vm-lab 的那份是研究时的原始记录。

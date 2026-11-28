@@ -1,0 +1,86 @@
+import {
+  AppState,
+  CreateOpts,
+  InstalledRuntime,
+  LogEntry,
+  SetOpts,
+  ValidationIssue,
+  VMDetail,
+} from './types'
+
+declare global {
+  interface Window {
+    go?: {
+      main?: {
+        App?: {
+          GetState(): Promise<AppState>
+          GetVMDetail(name: string): Promise<VMDetail>
+          SetLocale(locale: string): Promise<void>
+          SetAutoPinPCores(enabled: boolean): Promise<void>
+          SetDataRoot(dir: string): Promise<void>
+          PickDirectory(title: string): Promise<string>
+          PickFile(title: string, pattern: string): Promise<string>
+          EnableWHPX(): Promise<void>
+          InstallRuntimeArchive(path: string): Promise<InstalledRuntime>
+          UseRuntime(commit: string): Promise<void>
+          ValidateCreate(opts: CreateOpts): Promise<ValidationIssue[]>
+          PreviewCreate(opts: CreateOpts): Promise<string>
+          CreateVM(opts: CreateOpts): Promise<void>
+          ValidateSet(opts: SetOpts): Promise<ValidationIssue[]>
+          ApplyVMSettings(opts: SetOpts): Promise<void>
+          StartVM(name: string): Promise<void>
+          StopVM(name: string, force: boolean): Promise<void>
+          RestartVM(name: string): Promise<void>
+          EjectInstaller(name: string): Promise<void>
+          DeleteVM(name: string, keepFiles: boolean): Promise<void>
+          ReadVMLogs(name: string, serial: boolean): Promise<string>
+          OpenVMFolder(name: string): Promise<void>
+        }
+      }
+    }
+    runtime?: {
+      EventsOn(event: string, cb: (...args: any[]) => void): () => void
+      WindowMinimise(): void
+      WindowToggleMaximise(): void
+      Quit(): void
+    }
+  }
+}
+
+function app() {
+  const api = window.go?.main?.App
+  if (!api) {
+    throw new Error('Wails backend not attached')
+  }
+  return api
+}
+
+export const backend = {
+  getState: () => app().GetState(),
+  getVMDetail: (name: string) => app().GetVMDetail(name),
+  setLocale: (locale: string) => app().SetLocale(locale),
+  setAutoPinPCores: (enabled: boolean) => app().SetAutoPinPCores(enabled),
+  setDataRoot: (dir: string) => app().SetDataRoot(dir),
+  pickDirectory: (title: string) => app().PickDirectory(title),
+  pickFile: (title: string, pattern: string) => app().PickFile(title, pattern),
+  enableWHPX: () => app().EnableWHPX(),
+  installRuntimeArchive: (path: string) => app().InstallRuntimeArchive(path),
+  useRuntime: (commit: string) => app().UseRuntime(commit),
+  validateCreate: (opts: CreateOpts) => app().ValidateCreate(opts),
+  previewCreate: (opts: CreateOpts) => app().PreviewCreate(opts),
+  createVM: (opts: CreateOpts) => app().CreateVM(opts),
+  validateSet: (opts: SetOpts) => app().ValidateSet(opts),
+  applyVMSettings: (opts: SetOpts) => app().ApplyVMSettings(opts),
+  startVM: (name: string) => app().StartVM(name),
+  stopVM: (name: string, force: boolean) => app().StopVM(name, force),
+  restartVM: (name: string) => app().RestartVM(name),
+  ejectInstaller: (name: string) => app().EjectInstaller(name),
+  deleteVM: (name: string, keepFiles: boolean) => app().DeleteVM(name, keepFiles),
+  readVMLogs: (name: string, serial: boolean) => app().ReadVMLogs(name, serial),
+  openVMFolder: (name: string) => app().OpenVMFolder(name),
+  onStateChanged: (cb: () => void) => window.runtime?.EventsOn('reims:state-changed', cb) ?? (() => {}),
+  onLog: (cb: (entry: LogEntry) => void) => window.runtime?.EventsOn('reims:log', cb) ?? (() => {}),
+  winMinimise: () => window.runtime?.WindowMinimise(),
+  winToggleMaximise: () => window.runtime?.WindowToggleMaximise(),
+  winQuit: () => window.runtime?.Quit(),
+}

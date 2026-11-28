@@ -305,6 +305,7 @@ func extractTarZst(archivePath, destDir string) error {
 	// Windows 10/11 built-in bsdtar supports .tar.zst natively on modern builds;
 	// fall back to zstd -dc | tar -xf if needed.
 	cmd := exec.Command("tar", "-xf", archivePath, "-C", destDir)
+	configureCmd(cmd)
 	if out, err := cmd.CombinedOutput(); err == nil {
 		return nil
 	} else {
@@ -314,6 +315,8 @@ func extractTarZst(archivePath, destDir string) error {
 		}
 		z := exec.Command(zstdBin, "-dc", archivePath)
 		t := exec.Command("tar", "-xf", "-", "-C", destDir)
+		configureCmd(z)
+		configureCmd(t)
 		pipe, err := z.StdoutPipe()
 		if err != nil {
 			return err

@@ -1,0 +1,164 @@
+export type Locale = 'zh-CN' | 'en-US'
+
+export interface Config {
+  data_root: string
+  locale: Locale
+  active_runtime?: string
+  auto_pin_pcores: boolean
+  default_gpu?: string
+}
+
+export interface GPUInfo {
+  name: string
+  vulkan_icd: string
+  kind: 'discrete' | 'integrated' | 'virtual' | 'unknown'
+}
+
+export interface HostReport {
+  os: string
+  arch: string
+  logical_cpus: number
+  physical_cores: number
+  has_hybrid_cores: boolean
+  p_core_count: number
+  e_core_count: number
+  p_core_mask: number
+  p_core_mask_hex: string
+  p_core_logical_cpus?: number[]
+  e_core_logical_cpus?: number[]
+  total_ram_gb: number
+  avail_ram_gb: number
+  data_root: string
+  free_disk_gb: number
+  whpx: 'ready' | 'no_hypervisor' | 'missing' | 'unsupported'
+  gpus: GPUInfo[]
+  recommended_gpu?: GPUInfo
+}
+
+export interface RuntimeManifest {
+  commit: string
+  full_commit: string
+  qemu_version: string
+  util_version: string
+  built_at: string
+  file_count: number
+  dll_count: number
+  raw_bytes: number
+}
+
+export interface InstalledRuntime {
+  commit: string
+  dir: string
+  active: boolean
+  manifest: RuntimeManifest
+}
+
+export interface VMListItem {
+  name: string
+  dir: string
+  pid: number | null
+  state: 'running' | 'stopped' | 'broken'
+}
+
+export interface PendingChange {
+  field: string
+  from: string
+  to: string
+}
+
+export interface AppState {
+  config: Config
+  host: HostReport
+  runtimes: InstalledRuntime[] | null
+  active_runtime?: InstalledRuntime
+  vms: VMListItem[] | null
+  transitions: Record<string, string>
+  pending_changes: Record<string, PendingChange[]>
+}
+
+export interface VMDetail {
+  name: string
+  state: string
+  kind: string
+  directory: string
+  cpus: number
+  memory: string
+  disk: string
+  disk_controller: string
+  graphics: string
+  display: string
+  displays: number
+  resolution: string
+  gpu: string
+  has_opencore: boolean
+  has_installer: boolean
+  installer_path?: string
+  cpu_model: string
+  audio: boolean
+  audio_raw: string
+  network: boolean
+  network_summary: string
+  ssh_port: number
+  logs: boolean
+  log_level: string
+  stop_timeout: number
+  capture: boolean
+  borderless: boolean
+  extra_args: string
+}
+
+export interface ValidationIssue {
+  field: string
+  code: string
+  message: string
+}
+
+export interface CreateOpts {
+  name: string
+  dir?: string
+  source_mode?: 'apple' | 'installer' | 'disk'
+  macos?: string
+  installer?: string
+  cpus: number
+  memory: string
+  disk_size?: string
+  disk?: string
+  disk_mode?: 'copy' | 'in-place'
+  graphics: 'reims-vgpu' | 'vmware-svga'
+  gpu: string
+  resolution: string
+  displays: number
+  borderless?: boolean
+  audio?: boolean
+  network?: boolean
+  ssh_port?: number
+  logs?: boolean
+  start?: boolean
+}
+
+export interface SetOpts {
+  name: string
+  cpus?: number
+  memory?: string
+  graphics?: string
+  displays?: number
+  disk_controller?: string
+  resolution?: string
+  borderless?: boolean
+  capture?: boolean
+  gpu?: string
+  logs?: boolean
+  log_level?: string
+  audio?: boolean
+  audio_backend?: string
+  network?: boolean
+  ssh_port?: number
+  stop_timeout?: number
+  extra_args?: string
+}
+
+export interface LogEntry {
+  ts: string
+  source: string
+  line: string
+}

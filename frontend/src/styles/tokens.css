@@ -1,0 +1,85 @@
+/* Design tokens. Components reference these only — no raw colours, sizes or
+   spacing in component CSS or inline styles. See docs/ui-redesign.md §4.1. */
+:root {
+  color-scheme: dark;
+
+  /* Type */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --fs-12: 12px;  /* captions, badges, log text */
+  --fs-13: 13px;  /* secondary text, controls */
+  --fs-14: 14px;  /* body */
+  --fs-16: 16px;  /* subtitles */
+  --fs-20: 20px;  /* page titles */
+  --fs-24: 24px;  /* empty-state titles */
+  --fw-regular: 400;
+  --fw-strong: 600;
+
+  /* Spacing (4px grid) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Radius */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+
+  /* Surfaces */
+  --surface-0: #1c1c1f;        /* window */
+  --surface-sidebar: #171719;
+  --surface-chrome: #141416;   /* title bar, log bar */
+  --surface-1: rgba(255, 255, 255, 0.04);  /* cards */
+  --surface-2: #26262b;        /* menus, dialogs, tooltips */
+  --surface-input: rgba(0, 0, 0, 0.25);
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-active: rgba(255, 255, 255, 0.10);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --scrim: rgba(0, 0, 0, 0.55);
+
+  /* Text */
+  --text: #f2f2f4;
+  --text-2: #a8a8b0;
+  --text-3: #74747e;
+  --text-code: #c9ccd6;
+
+  /* Semantics */
+  --accent: #3b8cf6;
+  --accent-hover: #5299f7;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(59, 140, 246, 0.18);
+  --accent-soft-text: #8dbcfb;
+  --focus-ring: 0 0 0 2px rgba(59, 140, 246, 0.55);
+
+  --status-running: #3fb950;
+  --status-busy: #d4a72c;
+  --status-error: #f0625a;
+  --status-idle: #74747e;
+
+  --danger: #f0625a;
+  --danger-soft: rgba(240, 98, 90, 0.14);
+  --notice-soft: rgba(212, 167, 44, 0.10);
+  --notice-border: rgba(212, 167, 44, 0.32);
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur: 200ms;
+
+  /* Layout */
+  --titlebar-h: 40px;
+  --logbar-h: 32px;
+  --sidebar-w: 232px;
+  --page-max: 960px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+  }
+}

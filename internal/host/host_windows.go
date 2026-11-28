@@ -21,10 +21,13 @@ var (
 	procSetProcessAffinityMask            = kernel32.NewProc("SetProcessAffinityMask")
 	procCloseHandle                       = kernel32.NewProc("CloseHandle")
 
-	advapi32            = syscall.NewLazyDLL("advapi32.dll")
-	procRegOpenKeyExW   = advapi32.NewProc("RegOpenKeyExW")
+	advapi32             = syscall.NewLazyDLL("advapi32.dll")
+	procRegOpenKeyExW    = advapi32.NewProc("RegOpenKeyExW")
 	procRegQueryValueExW = advapi32.NewProc("RegQueryValueExW")
-	procRegCloseKey     = advapi32.NewProc("RegCloseKey")
+	procRegCloseKey      = advapi32.NewProc("RegCloseKey")
+
+	shell32           = syscall.NewLazyDLL("shell32.dll")
+	procShellExecuteW = shell32.NewProc("ShellExecuteW")
 )
 
 const (
@@ -94,6 +97,25 @@ func PinProcessToPCores(pid uint32, mask uint64) error {
 	r, _, err := procSetProcessAffinityMask.Call(h, uintptr(mask))
 	if r == 0 {
 		return fmt.Errorf("SetProcessAffinityMask(%d, 0x%X): %w", pid, mask, err)
+	}
+	return nil
+}
+
+// EnableWHPXElevated invokes a standard Windows UAC prompt to enable Windows Hypervisor Platform.
+func EnableWHPXElevated() error {
+	verb, _ := syscall.UTF16PtrFromString("runas")
+	file, _ := syscall.UTF16PtrFromString("powershell.exe")
+	params, _ := syscall.UTF16PtrFromString(`-NoProfile -Command "Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart; Write-Host 'Done. Please restart Windows.'; Start-Sleep -Seconds 3"`)
+	r, _, err := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)),
+		uintptr(unsafe.Pointer(params)),
+		0,
+		1, // SW_SHOWNORMAL
+	)
+	if r <= 32 {
+		return fmt.Errorf("ShellExecuteW runas failed (code %d): %w", r, err)
 	}
 	return nil
 }

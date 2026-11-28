@@ -1,0 +1,304 @@
+import { Minus, Square, X } from 'lucide-react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { CreateWizard } from './components/CreateWizard'
+import { DeleteDialog } from './components/DeleteDialog'
+import { HostView } from './components/HostView'
+import { LogPanel, LogTab } from './components/LogPanel'
+import { SettingsModal } from './components/SettingsModal'
+import { HOST_ID, Sidebar } from './components/Sidebar'
+import { VMAction, VMPage } from './components/VMPage'
+import { I18nKey, t } from './i18n'
+import { LogLine, appendLog } from './lib/logs'
+import { AppState, Locale, VMDetail } from './types'
+import { TooltipProvider } from './ui/controls'
+import { Toaster, useToasts } from './ui/toast'
+import { backend } from './wails'
+
+const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
+
+const failKey: Record<VMAction, I18nKey> = {
+  start: 'failStart',
+  stop: 'failStop',
+  forceStop: 'failStop',
+  restart: 'failRestart',
+  eject: 'failEject',
+  delete: 'failDelete',
+  openFolder: 'failOpenFolder',
+}
+
+export const App: React.FC = () => {
+  const [state, setState] = useState<AppState | null>(null)
+  const [selected, setSelected] = useState<string>(HOST_ID)
+  const [detail, setDetail] = useState<VMDetail | null>(null)
+  const [showWizard, setShowWizard] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [busy, setBusy] = useState<Record<string, VMAction>>({})
+  const [loadError, setLoadError] = useState('')
+
+  const [logsOpen, setLogsOpen] = useState(false)
+  const [logTab, setLogTab] = useState<LogTab>('app')
+  const [logLines, setLogLines] = useState<LogLine[]>([])
+  const [serialLog, setSerialLog] = useState('')
+  const [unseenErrors, setUnseenErrors] = useState(0)
+  const logsOpenRef = useRef(logsOpen)
+  logsOpenRef.current = logsOpen
+
+  const toasts = useToasts()
+
+  const refresh = useCallback(async () => {
+    try {
+      const s = await backend.getState()
+      setState(s)
+      setLoadError('')
+      setSelected((cur) => {
+        if (cur === HOST_ID) return cur
+        if ((s.vms ?? []).some((v) => v.name === cur)) return cur
+        return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
+      })
+    } catch (e) {
+      setLoadError(errText(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    const offState = backend.onStateChanged(() => { refresh() })
+    // Logs never pop the panel open (docs/ui-redesign.md §5.2); errors only bump a badge.
+    const offLog = backend.onLog((entry) => {
+      setLogLines((prev) => {
+        const next = appendLog(prev, entry)
+        const last = next[next.length - 1]
+        if (!logsOpenRef.current && last.level === 'error' && last !== prev[prev.length - 1]) {
+          setUnseenErrors((n) => n + 1)
+        }
+        return next
+      })
+    })
+    return () => { offState(); offLog() }
+  }, [refresh])
+
+  const vms = state?.vms ?? []
+  const selectedVM = selected !== HOST_ID ? vms.find((v) => v.name === selected) : undefined
+
+  useEffect(() => {
+    if (!selectedVM) { setDetail(null); return }
+    backend.getVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
+  }, [selectedVM?.name, state])
+
+  const locale: Locale = state?.config.locale ?? 'zh-CN'
+  const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
+  const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
+  const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
+
+  const openLogs = (tab: LogTab = 'app') => {
+    setLogTab(tab)
+    setLogsOpen(true)
+    setUnseenErrors(0)
+  }
+
+  const toggleLogs = () => {
+    setLogsOpen((o) => !o)
+    setUnseenErrors(0)
+  }
+
+  const loadSerial = async (name = selectedVM?.name) => {
+    if (!name) return
+    try {
+      setSerialLog(await backend.readVMLogs(name, true))
+    } catch (e) {
+      setSerialLog(errText(e))
+    }
+  }
+
+  const fail = (title: string, e: unknown) =>
+    toasts.push({ kind: 'error', title, description: errText(e), action: { label: tr('viewLogs'), onClick: () => openLogs('app') } })
+
+  const runVMAction = async (name: string, action: VMAction, fn: () => Promise<void>, okTitle?: string) => {
+    setBusy((b) => ({ ...b, [name]: action }))
+    try {
+      await fn()
+      if (okTitle) toasts.push({ kind: 'ok', title: okTitle })
+      await refresh()
+    } catch (e) {
+      fail(tr(failKey[action]), e)
+    } finally {
+      setBusy((b) => {
+        const { [name]: _, ...rest } = b
+        return rest
+      })
+    }
+  }
+
+  const onVMAction = (action: VMAction) => {
+    if (!selectedVM) return
+    const name = selectedVM.name
+    switch (action) {
+      case 'start': return runVMAction(name, action, () => backend.startVM(name))
+      case 'stop': return runVMAction(name, action, () => backend.stopVM(name, false), tr('toastStopped', { name }))
+      case 'forceStop': return runVMAction(name, action, () => backend.stopVM(name, true), tr('toastStopped', { name }))
+      case 'restart': return runVMAction(name, action, () => backend.restartVM(name))
+      case 'eject': return runVMAction(name, action, () => backend.ejectInstaller(name), tr('toastEjected'))
+      case 'openFolder':
+        return backend.openVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
+      case 'delete': return setDeleteTarget(name)
+    }
+  }
+
+  const confirmDelete = (keepFiles: boolean) => {
+    const name = deleteTarget
+    setDeleteTarget(null)
+    if (name) runVMAction(name, 'delete', () => backend.deleteVM(name, keepFiles), tr('toastDeleted', { name }))
+  }
+
+  const openWizard = () => {
+    if (!state?.active_runtime) {
+      setSelected(HOST_ID)
+      toasts.push({ kind: 'error', title: tr('noRuntimeAlert') })
+      return
+    }
+    setShowWizard(true)
+  }
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toasts.push({ kind: 'ok', title: tr('toastCopied') })
+    } catch (e) {
+      fail(tr('failGeneric'), e)
+    }
+  }
+
+  const setLang = async (l: Locale) => {
+    await backend.setLocale(l)
+    refresh()
+  }
+
+  // Global shortcuts (docs/ui-redesign.md §7.3). Dialogs own the keyboard while open.
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  shortcutRef.current = (e: KeyboardEvent) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return
+    if (showWizard || showSettings || deleteTarget) return
+    const k = e.key.toLowerCase()
+    if (k === 'n') { e.preventDefault(); openWizard() }
+    else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
+    else if (k === 'l') { e.preventDefault(); toggleLogs() }
+  }
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => shortcutRef.current(e)
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [])
+
+  return (
+    <TooltipProvider>
+      <div className="app-shell">
+        <header className="titlebar" onDoubleClick={() => backend.winToggleMaximise()}>
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">R</span>
+            reims-go
+          </div>
+          <div className="win-controls" onDoubleClick={(e) => e.stopPropagation()}>
+            <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => backend.winMinimise()}><Minus size={14} /></button>
+            <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => backend.winToggleMaximise()}><Square size={12} /></button>
+            <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => backend.winQuit()}><X size={15} /></button>
+          </div>
+        </header>
+
+        <div className="workspace">
+          <Sidebar
+            locale={locale}
+            vms={vms}
+            transitions={state?.transitions ?? {}}
+            selected={selected}
+            hostReady={hostReady}
+            onSelect={setSelected}
+            onNew={openWizard}
+          />
+
+          <main className="main">
+            <div className="scroll">
+              {!state ? (
+                <div className="page">
+                  {loadError ? <div className="notice notice-error">{loadError}</div> : <span className="muted">…</span>}
+                </div>
+              ) : selectedVM ? (
+                <VMPage
+                  locale={locale}
+                  name={selectedVM.name}
+                  state={effectiveState}
+                  detail={detail}
+                  host={state.host}
+                  pending={pending}
+                  busyAction={busy[selectedVM.name]}
+                  onAction={onVMAction}
+                  onSettings={() => setShowSettings(true)}
+                  onDelete={() => setDeleteTarget(selectedVM.name)}
+                  onViewLogs={() => { openLogs('serial'); loadSerial() }}
+                  onCopy={copy}
+                />
+              ) : (
+                <HostView
+                  state={state}
+                  locale={locale}
+                  onRefresh={refresh}
+                  onError={fail}
+                  onSetLocale={setLang}
+                />
+              )}
+            </div>
+
+            <LogPanel
+              locale={locale}
+              open={logsOpen}
+              onToggle={toggleLogs}
+              tab={selectedVM ? logTab : 'app'}
+              onTab={(tab) => { setLogTab(tab); if (tab === 'serial') loadSerial() }}
+              lines={logLines}
+              unseenErrors={unseenErrors}
+              onClear={() => setLogLines([])}
+              serialText={serialLog}
+              showSerial={!!selectedVM}
+              onRefreshSerial={() => loadSerial()}
+            />
+          </main>
+        </div>
+
+        {showWizard && state && (
+          <CreateWizard
+            locale={locale}
+            host={state.host}
+            onClose={() => setShowWizard(false)}
+            onCreated={(name) => {
+              setShowWizard(false)
+              setSelected(name)
+              refresh()
+            }}
+          />
+        )}
+
+        {showSettings && state && detail && (
+          <SettingsModal
+            locale={locale}
+            detail={detail}
+            host={state.host}
+            running={effectiveState === 'running'}
+            onClose={() => setShowSettings(false)}
+            onSaved={() => {
+              setShowSettings(false)
+              toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
+              refresh()
+            }}
+          />
+        )}
+
+        {deleteTarget && (
+          <DeleteDialog locale={locale} name={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
+        )}
+
+        <Toaster items={toasts.items} onRemove={toasts.remove} closeLabel={tr('close')} />
+      </div>
+    </TooltipProvider>
+  )
+}

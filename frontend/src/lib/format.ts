@@ -1,0 +1,65 @@
+import { t } from '../i18n'
+import { GPUInfo, HostReport, Locale, VMDetail } from '../types'
+
+// Human-readable values for the main view (docs/ui-redesign.md §4.3).
+// Raw values stay available under "Technical details".
+
+/** "16G" / "16384M" / "16GiB" → "16 GB". Unknown shapes pass through. */
+export function formatMemory(raw: string): string {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([KMGT])?(?:i?B)?\s*$/i.exec(raw ?? '')
+  if (!m) return raw
+  const n = Number(m[1])
+  const unit = (m[2] ?? 'M').toUpperCase()
+  const gb = unit === 'T' ? n * 1024 : unit === 'G' ? n : unit === 'M' ? n / 1024 : n / 1024 / 1024
+  const rounded = gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10
+  return `${rounded} GB`
+}
+
+export function controllerLabel(raw: string): string {
+  switch ((raw ?? '').toLowerCase()) {
+    case 'ahci': case 'sata': return 'SATA'
+    case 'nvme': return 'NVMe'
+    case 'virtio': return 'VirtIO'
+    default: return raw ? raw.toUpperCase() : '—'
+  }
+}
+
+function findGPU(host: HostReport, icd: string): GPUInfo | undefined {
+  const norm = (s: string) => s.replace(/\//g, '\\').toLowerCase()
+  return (host.gpus ?? []).find((g) => norm(g.vulkan_icd) === norm(icd))
+}
+
+/** Drop vendor boilerplate: "NVIDIA GeForce RTX 4070 Ti" → "RTX 4070 Ti". */
+export function shortGPUName(name: string): string {
+  return name
+    .replace(/^NVIDIA\s+(GeForce\s+)?/i, '')
+    .replace(/^AMD\s+(Radeon\s+)?(?=RX|Pro)/i, 'Radeon ')
+    .replace(/^Intel\(R\)\s+/i, 'Intel ')
+    .trim()
+}
+
+/** "1920x1080" → "1080p"; non-16:9 sizes keep "W×H". */
+export function resolutionLabel(raw: string): string {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(raw ?? '')
+  if (!m) return raw
+  const w = Number(m[1]), h = Number(m[2])
+  return Math.abs(w / h - 16 / 9) < 0.01 ? `${h}p` : `${w}×${h}`
+}
+
+export function graphicsLabel(locale: Locale, d: VMDetail, host: HostReport): string {
+  if (d.graphics && d.graphics !== 'reims-vgpu') return t(locale, 'softwareGraphics')
+  let gpu: string
+  if (!d.gpu || d.gpu === 'auto') {
+    gpu = host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : t(locale, 'gpuAuto')
+  } else {
+    const found = findGPU(host, d.gpu)
+    gpu = found ? shortGPUName(found.name) : t(locale, 'gpuAuto')
+  }
+  const res = resolutionLabel(d.resolution)
+  const screens = d.displays > 1 ? `${d.displays} × ${res}` : res
+  return res ? `${gpu} · ${screens}` : gpu
+}
+
+export function sshCommand(port: number): string {
+  return `ssh -p ${port} 127.0.0.1`
+}

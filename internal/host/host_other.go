@@ -21,3 +21,7 @@ func Inspect(dataRoot string) Report {
 func PinProcessToPCores(pid uint32, mask uint64) error {
 	return fmt.Errorf("P-core affinity pinning is only supported on Windows (current OS: %s)", runtime.GOOS)
 }
+
+func EnableWHPXElevated() error {
+	return fmt.Errorf("WHPX elevation is only supported on Windows (current OS: %s)", runtime.GOOS)
+}
