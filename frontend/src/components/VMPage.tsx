@@ -134,10 +134,17 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
-      {detail?.has_installer && (
+      {detail?.has_installer && (() => {
+        const isOffline = /offline-installer/i.test(detail.installer_path ?? '')
+        return (
         <section className="card" aria-labelledby="guide-title">
-          <h2 className="card-title" id="guide-title">{tr('guideTitle')}</h2>
-          {/offline-installer/i.test(detail.installer_path ?? '') ? (
+          <h2 className="card-title" id="guide-title">
+            {tr('guideTitle')}{' '}
+            <span className={`badge ${isOffline ? 'badge-ok' : ''}`}>
+              {tr(isOffline ? 'guideKindOffline' : 'guideKindOnline')}
+            </span>
+          </h2>
+          {isOffline ? (
             <>
               <ol className="steps">
                 <li>{tr('guideOffline1')}</li>
@@ -171,17 +178,18 @@ export const VMPage: React.FC<Props> = ({
               <div className="card-foot">
                 <Button
                   variant={running ? 'primary' : 'secondary'}
-                  busy={busyAction === 'eject'}
+                  busy={busyAction === 'finishInstall'}
                   disabled={busy}
-                  onClick={() => onAction('eject')}
+                  onClick={() => onAction('finishInstall')}
                 >
-                  {tr('eject')}
+                  {tr('finishInstall')}
                 </Button>
               </div>
             </>
           )}
         </section>
-      )}
+        )
+      })()}
 
       {detail && detail.ssh_port > 0 && (
         <div className="cmd-line">

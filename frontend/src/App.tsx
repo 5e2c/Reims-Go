@@ -10,9 +10,10 @@ import { HOST_ID, INSTALLERS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
+import { recommendedMemoryGB } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { currentTask, upsertTask } from './lib/tasks'
-import { AppState, CreateOpts, Locale, Task, VMDetail } from './types'
+import { AppState, CachedInstaller, CreateOpts, Locale, Task, VMDetail } from './types'
 import { TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { backend } from './wails'
@@ -230,6 +231,47 @@ export const App: React.FC = () => {
       toasts.push({ kind: 'error', title: tr('noRuntimeAlert') })
       return
     }
+    setWizardDraft(null)
+    setShowWizard(true)
+  }
+
+  const openWizardWithInstaller = (item: CachedInstaller) => {
+    if (!state?.active_runtime) {
+      setSelected(HOST_ID)
+      toasts.push({ kind: 'error', title: tr('noRuntimeAlert') })
+      return
+    }
+    const existing = new Set((state.vms ?? []).map((v) => v.name.toLowerCase()))
+    let defaultName = 'macos-tahoe'
+    for (let i = 2; existing.has(defaultName.toLowerCase()); i++) {
+      defaultName = `macos-tahoe-${i}`
+    }
+    const isOffline = item.kind === 'offline' && !!item.version
+    setWizardDraft({
+      step: 1,
+      opts: {
+        name: defaultName,
+        dir: '',
+        source_mode: isOffline ? 'offline' : 'installer',
+        macos: isOffline ? item.version : '',
+        offline: isOffline,
+        installer: isOffline ? '' : item.path,
+        cpus: state.host.logical_cpus >= 12 ? 8 : 4,
+        memory: `${recommendedMemoryGB(state.host)}G`,
+        disk_size: '128G',
+        disk_mode: 'copy',
+        graphics: 'reims-vgpu',
+        gpu: state.host.recommended_gpu?.vulkan_icd ?? 'auto',
+        resolution: '1920x1080',
+        displays: 1,
+        borderless: false,
+        audio: true,
+        network: !isOffline,
+        ssh_port: 0,
+        logs: true,
+        start: true,
+      },
+    })
     setShowWizard(true)
   }
 
@@ -351,6 +393,7 @@ export const App: React.FC = () => {
                   locale={locale}
                   host={state.host}
                   tasks={Object.values(taskMap)}
+                  onCreateWithInstaller={openWizardWithInstaller}
                   onError={fail}
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
                 />

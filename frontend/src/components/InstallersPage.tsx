@@ -1,4 +1,4 @@
-import { Download, LoaderCircle, Pause, RefreshCw, Trash } from 'lucide-react'
+import { Download, LoaderCircle, Pause, Plus, RefreshCw, Trash } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
@@ -10,6 +10,7 @@ interface Props {
   locale: Locale
   host: HostReport
   tasks: Task[]
+  onCreateWithInstaller: (item: CachedInstaller) => void
   onError: (title: string, e: unknown) => void
   onToast: (title: string) => void
 }
@@ -21,7 +22,7 @@ const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max
 const needBytes = (r: Release) => r.size * 1.1
 
 /** Offline installers (roadmap M2.2): what is downloaded, and Apple's releases to download. */
-export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onError, onToast }) => {
+export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateWithInstaller, onError, onToast }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [cached, setCached] = useState<CachedInstaller[] | null>(null)
   const [releases, setReleases] = useState<Release[] | null>(null)
@@ -94,6 +95,8 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onError, 
                   <div className="row-title">
                     {c.title ?? c.name} {c.version}
                     {c.build && <span className="muted">({c.build})</span>}
+                    {c.kind === 'offline' && !c.partial && <span className="badge badge-ok">{tr('installersKindOffline')}</span>}
+                    {c.kind === 'online' && !c.partial && <span className="badge">{tr('installersKindOnline')}</span>}
                     {c.partial && !task && <span className="badge badge-warn">{tr('installersPartial')}</span>}
                   </div>
                   {task ? progress(task) : <div className="row-sub mono">{c.name} · {gb(c.bytes)}</div>}
@@ -103,6 +106,11 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onError, 
                     <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => backend.cancelTask(task.id)} />
                   ) : (
                     <>
+                      {!c.partial && (c.kind === 'offline' || c.kind === 'online') && (
+                        <Button variant={c.kind === 'offline' ? 'primary' : 'secondary'} icon={<Plus size={14} />} onClick={() => onCreateWithInstaller(c)}>
+                          {tr('installersCreateVM')}
+                        </Button>
+                      )}
                       {c.partial && c.kind === 'offline' && c.version && (
                         <Button icon={<Download size={14} />} onClick={() => download(c.version!)}>{tr('installersResume')}</Button>
                       )}
