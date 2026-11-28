@@ -142,6 +142,9 @@ reims-runtime-<commit>/
 2026-11-28 的做法（`runtime-3731afd`）：
 - **源码包内容**：四个上游仓库在对应 commit 的原始源码树（用 `git archive` 导出），加上构建时下载的 QEMU meson 子项目、`patches/` 里的补丁原文和重建说明。补丁不预先打在源码树上，由使用者按说明自行应用；已实测两个补丁都能直接打到这份源码上。
 - **DLL**：71 个 DLL 全部来自 55 个 MSYS2 包，`MSYS2-PACKAGES.txt` 按 DLL 列出所属包和版本，并给出源码下载地址（`repo.msys2.org/mingw/sources/` 和 MINGW-packages）。
-- **待人确认**：对 LGPL/GPL 的 DLL，只给出精确版本和源码获取地址，没有把源码一并打进 Release，这是否足够需要由人判断。如果不够，就把对应的 `.src.tar.zst` 一起放进源码包，预计会增加几百 MB。
+- **MSYS2 包的源码（2026-11-28 决定单独打包）**：只给下载地址不够稳妥，因为 MSYS2 删掉旧版本后链接就会失效。所以许可证要求提供源码的包，其源码作为同一个 Release 的第四个附件 `reims-runtime-msys2-src-<commit>.tar.zst` 发布。这满足 GPLv2 §3 和 LGPL-2.1 §6「在同一处提供源码」的要求。由 `scripts/pack-msys2-sources.ps1` 生成，`pack-runtime.ps1` 会自动调用它。
+  - **筛选规则**：从本机 pacman 数据库读取每个包的 `%BASE%` 和 `%LICENSE%`。只要有一项许可证的所有可选项都含 GPL、LGPL 或 MPL，就需要附源码。如果有可选的宽松许可证（例如 freetype 可选 FTL，zstd 可选 BSD），就不附。只适用于文档的条目（`documentation:`）不算。
+  - **内容**：`repo.msys2.org/mingw/sources/` 上原样的 `<base>-<version>.src.tar.zst`，内含 PKGBUILD、上游源码和 MSYS2 的补丁。每个都附 `.sig` 签名文件；打包时用 `gpgv` 和 MSYS2 密钥逐个校验，校验不过就停止。同时附一份 README，列出全部 55 个包的许可证，以及哪些附了源码。
+  - **`runtime-3731afd` 的结果**：22 个源码包，110 MB，签名全部通过。下载的源码缓存在 `D:\Data\reims-go\releases\msys2-sources-cache`，下次打包会复用。
 
 `reims-go` 外壳用 MIT，前提是它和这些组件只通过独立进程交互，不链接它们。

@@ -4,13 +4,15 @@
     package, and SHA256SUMS.txt, ready to publish as a GitHub Release.
 
 .DESCRIPTION
-    Outputs, in -OutDir:
+    Outputs, in -OutDir (all four are assets of one GitHub Release):
       reims-runtime-win-x64-<commit>.tar.zst   runtime (bin/, qemu/, manifest.json,
                                                NOTICE.md, licenses/, patches/,
                                                MSYS2-PACKAGES.txt)
       reims-runtime-src-<commit>.tar.zst       corresponding source: pristine upstream
                                                trees at the built commits + patches/
-      SHA256SUMS.txt                           both archives
+      reims-runtime-msys2-src-<commit>.tar.zst sources of the copyleft MSYS2 packages
+                                               whose DLLs are bundled (pack-msys2-sources.ps1)
+      SHA256SUMS.txt                           all three archives
 
     manifest.json (schema 2) states what the package was really built from:
     upstream commit, vendor/qemu commit, reims-util and metal2vulkan commits,
@@ -173,7 +175,9 @@ $msysText = @"
 # DLLs bundled in qemu/bin and the MSYS2 CLANG64 packages they come from
 # (pacman -Qo on the build machine, $(Get-Date -Format 'yyyy-MM-dd')).
 #
-# Sources for each package version:
+# Sources: every package whose licence requires source (GPL / LGPL / MPL) is in
+# reims-runtime-msys2-src-$commit.tar.zst, published beside this runtime.
+# The same files are also at:
 #   https://repo.msys2.org/mingw/sources/   (<package>-<version>.src.tar.zst, by pkgbase)
 #   https://github.com/msys2/MINGW-packages (build recipes)
 # Licenses: see each package's /clang64/share/licenses/<package>/ in MSYS2.
@@ -280,6 +284,9 @@ $rtHash  = Get-Sha256 $runtimeArchive
 $srcHash = Get-Sha256 $srcArchive
 Write-Utf8 "$runtimeArchive.sha256" "$rtHash  $bundleName.tar.zst`n"
 Write-Utf8 (Join-Path $OutDir 'SHA256SUMS.txt') "$rtHash  $bundleName.tar.zst`n$srcHash  $srcName.tar.zst`n"
+
+# Sources of the copyleft MSYS2 packages, as their own asset (adds a line to SHA256SUMS.txt).
+& (Join-Path $PSScriptRoot 'pack-msys2-sources.ps1') -PackagesFile (Join-Path $bundleDir 'MSYS2-PACKAGES.txt') -Commit $commit -OutDir $OutDir -Msys2 $Msys2 -TempRoot $TempRoot
 
 Remove-Item -Recurse -Force -LiteralPath $stageRoot
 
