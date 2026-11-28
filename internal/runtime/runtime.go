@@ -158,11 +158,19 @@ func ResolveActive(cfg *config.Config) (*Installed, error) {
 // BuildChildEnv returns a clean, D-drive-isolated environment for invoking reims-ctl.
 func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	binDir := filepath.Join(rt.Dir, "bin")
+	tmpDir := cfg.TempDir()
+	_ = os.MkdirAll(tmpDir, 0o755)
+	// Redirect TEMP/TMP/TMPDIR into DataRoot so QEMU's snapshot=on temporary
+	// overlay does not write into C:\Users\<non-ASCII>\AppData\Local\Temp
+	// (MinGW QEMU's open() fails with ENOENT on non-ASCII Windows usernames).
 	overrides := map[string]string{
 		"XDG_CONFIG_HOME": cfg.XDGConfigDir(),
 		"XDG_DATA_HOME":   cfg.XDGDataDir(),
 		"XDG_CACHE_HOME":  cfg.XDGCacheDir(),
 		"REIMS_CTL_QEMU":  rt.QemuPath(),
+		"TEMP":            tmpDir,
+		"TMP":             tmpDir,
+		"TMPDIR":          tmpDir,
 	}
 	env := os.Environ()
 	out := make([]string, 0, len(env)+len(overrides))
