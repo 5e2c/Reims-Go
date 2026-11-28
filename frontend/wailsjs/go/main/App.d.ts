@@ -20,6 +20,8 @@ export function CheckDataRoot(arg1:string):Promise<main.DataRootCheck>;
 
 export function CloneVMCoW(arg1:string,arg2:string):Promise<void>;
 
+export function CompactVMDisk(arg1:string):Promise<reims.DiskCompactResult>;
+
 export function CompleteSetup(arg1:string):Promise<void>;
 
 export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
@@ -56,6 +58,8 @@ export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function GetVMStats(arg1:string):Promise<main.VMStats>;
 
+export function GetVMThumbnail(arg1:string):Promise<main.VMThumbnail>;
+
 export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
 
 export function InstallRuntimeOnline(arg1:string):Promise<string>;
@@ -83,6 +87,8 @@ export function QuitApp():Promise<void>;
 export function ReadVMLogs(arg1:string,arg2:boolean):Promise<string>;
 
 export function RequestClose():Promise<void>;
+
+export function ResizeVMDisk(arg1:string,arg2:string):Promise<reims.DiskResizeResult>;
 
 export function RestartVM(arg1:string):Promise<void>;
 

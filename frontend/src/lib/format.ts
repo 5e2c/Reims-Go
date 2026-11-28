@@ -153,3 +153,37 @@ export function recommendedResolution(host: HostReport): string {
   return rec?.resolution ?? '1920x1080'
 }
 
+export interface GuestLangPreset {
+  value: string
+  zh: string
+  en: string
+}
+
+export const GUEST_LANG_PRESETS: GuestLangPreset[] = [
+  { value: 'zh-Hans:0', zh: '简体中文（美式键盘，推荐）', en: 'Simplified Chinese (US Keyboard)' },
+  { value: 'zh-Hans:252', zh: '简体中文（拼音键盘）', en: 'Simplified Chinese (Pinyin)' },
+  { value: 'zh-Hant:0', zh: '繁體中文（美式键盘）', en: 'Traditional Chinese (US Keyboard)' },
+  { value: 'en-US:0', zh: 'English (US)', en: 'English (US)' },
+  { value: 'ja-JP:0', zh: '日本語（美式键盘）', en: 'Japanese (US Keyboard)' },
+  { value: 'ko-KR:0', zh: '한국어（美式键盘）', en: 'Korean (US Keyboard)' },
+]
+
+export function defaultGuestLang(locale: Locale): string {
+  return locale === 'en-US' ? 'en-US:0' : 'zh-Hans:0'
+}
+
+export function guestLangLabel(locale: Locale, code: string | undefined): string {
+  if (!code) return defaultGuestLang(locale)
+  const hit = GUEST_LANG_PRESETS.find((p) => p.value === code)
+  if (hit) return locale === 'zh-CN' ? hit.zh : hit.en
+  return code
+}
+
+/**
+ * Split "简体中文（美式键盘，推荐）" / "Simplified Chinese (US Keyboard)" into a
+ * pop-up label and its grey detail, so the menu reads like macOS.
+ */
+export function splitLangLabel(value: string, text: string): { value: string; label: string; detail?: string } {
+  const m = /^(.*?)\s*[（(](.*)[）)]\s*$/.exec(text)
+  return m ? { value, label: m[1], detail: m[2] } : { value, label: text }
+}

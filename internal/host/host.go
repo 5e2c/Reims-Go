@@ -71,6 +71,7 @@ type Report struct {
 	PrimaryDisplay            *DisplayInfo     `json:"primary_display,omitempty"`
 	RecommendedResolution     string           `json:"recommended_resolution,omitempty"`
 	DisplayPresets            []DisplayPreset  `json:"display_presets,omitempty"`
+	Audio                     AudioInfo        `json:"audio"`
 }
 
 // ClassifyGPU distinguishes discrete, integrated, and virtual display adapters.

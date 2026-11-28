@@ -1,8 +1,11 @@
-import { CircleAlert, Cpu, HardDrive, Info, Keyboard, LucideIcon, Monitor, Wrench } from 'lucide-react'
+import { CircleAlert, Copy, Cpu, HardDrive, Info, Keyboard, LucideIcon, Monitor, Wrench } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import {
+  GUEST_LANG_PRESETS,
+  splitLangLabel,
   MEMORY_MARKS,
+  formatBytes,
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
@@ -19,10 +22,10 @@ import {
   optStatusLabel,
   parseKernelIrqchip,
 } from '../lib/optimizations'
-import { HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMDetail } from '../types'
-import { Button } from '../ui/controls'
+import { DiskCompactResult, DiskResizeResult, HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMDetail, VMStats } from '../types'
+import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
-import { NumberField, OptionCards, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
+import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
 import { backend } from '../wails'
 
 // VM settings (docs/shell-design.md §4): edits are staged here and written in
@@ -41,9 +44,10 @@ const CATS: { id: Cat; label: I18nKey; icon: LucideIcon }[] = [
   { id: 'advanced', label: 'catAdvanced', icon: Wrench },
 ]
 
-type Field = Exclude<keyof SetOpts, 'name' | 'audio_backend'>
+type Field = Exclude<keyof SetOpts, 'name'>
 
 const FIELD_CAT: Record<Field, Cat> = {
+  guest_lang: 'general',
   cpus: 'compute',
   memory: 'compute',
   graphics: 'display',
@@ -56,6 +60,7 @@ const FIELD_CAT: Record<Field, Cat> = {
   ssh_port: 'storage',
   capture: 'input',
   audio: 'input',
+  audio_backend: 'input',
   logs: 'advanced',
   log_level: 'advanced',
   stop_timeout: 'advanced',
@@ -78,6 +83,8 @@ function same(field: Field, a: SetOpts[Field], b: SetOpts[Field]): boolean {
     case 'resolution': return normRes(a as string) === normRes(b as string)
     case 'log_level':
     case 'extra_args':
+    case 'audio_backend':
+    case 'guest_lang': return String(a ?? '').trim() === String(b ?? '').trim()
     default: return a === b
   }
 }
@@ -99,24 +106,29 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     logs: detail.logs,
     log_level: detail.log_level,
     audio: detail.audio,
+    audio_backend: detail.audio_backend || 'auto',
     network: detail.network,
     ssh_port: detail.ssh_port,
     stop_timeout: detail.stop_timeout,
     extra_args: detail.extra_args,
+    guest_lang: detail.guest_lang || 'en-US:0',
   }
 }
 
 interface Props {
   locale: Locale
   detail: VMDetail
+  stats?: VMStats | null
   host: HostReport
   optimizations?: Optimization[]
   running: boolean
+  onCopy?: (text: string) => void
+  onDiskChanged?: () => void
   onClose: () => void
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizations, running, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -126,6 +138,10 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [err, setErr] = useState('')
   const [form, setForm] = useState<SetOpts>(base)
+  const [resizeInput, setResizeInput] = useState('+64G')
+  const [diskOpBusy, setDiskOpBusy] = useState<'resize' | 'compact' | ''>('')
+  const [resizeResult, setResizeResult] = useState<DiskResizeResult | null>(null)
+  const [compactResult, setCompactResult] = useState<DiskCompactResult | null>(null)
   const pane = useRef<HTMLDivElement>(null)
 
   const presets = recommendedDisplayPresets(host)
@@ -220,6 +236,26 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
 
   const general = (
     <>
+      <SetGroup title={tr('groupMacOS')}>
+        <SetRow
+          {...rowProps('guest_lang')}
+          title={tr('guestLangShort')}
+          desc={tr('guestLangSettingsHint')}
+          control={
+            <PopupSelect
+              label={tr('guestLangShort')}
+              value={form.guest_lang || 'en-US:0'}
+              onChange={(guest_lang) => set({ guest_lang })}
+              options={[
+                ...GUEST_LANG_PRESETS.map((p) => splitLangLabel(p.value, locale === 'zh-CN' ? p.zh : p.en)),
+                ...(form.guest_lang && !GUEST_LANG_PRESETS.some((p) => p.value === form.guest_lang)
+                  ? [{ value: form.guest_lang, label: form.guest_lang }]
+                  : []),
+              ]}
+            />
+          }
+        />
+      </SetGroup>
       <SetGroup note={tr('platformReadonly')}>
         <SetValue title={tr('vmName')} value={detail.name} />
         <SetValue title={tr('fieldKind')} value={detail.kind || '—'} />
@@ -401,16 +437,63 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
     </>
   )
 
+  const handleResizeDisk = async () => {
+    if (running || diskOpBusy || !resizeInput.trim()) return
+    setErr('')
+    setDiskOpBusy('resize')
+    try {
+      const res = await backend.resizeVMDisk(detail.name, resizeInput.trim())
+      setResizeResult(res)
+      onDiskChanged?.()
+    } catch (e) {
+      setErr(String(e).replace(/^Error:\s*/, ''))
+    } finally {
+      setDiskOpBusy('')
+    }
+  }
+
+  const handleCompactDisk = async () => {
+    if (running || diskOpBusy) return
+    setErr('')
+    setDiskOpBusy('compact')
+    try {
+      const res = await backend.compactVMDisk(detail.name)
+      setCompactResult(res)
+      onDiskChanged?.()
+    } catch (e) {
+      setErr(String(e).replace(/^Error:\s*/, ''))
+    } finally {
+      setDiskOpBusy('')
+    }
+  }
+
+  const isQcow2 = !stats?.disk_format || stats.disk_format === 'qcow2'
+  const diskControllerDesc = detail.has_installer
+    ? tr('diskControllerInstallHint')
+    : form.disk_controller === 'virtio'
+      ? tr('diskControllerVirtioHint')
+      : form.disk_controller === 'nvme'
+        ? tr('diskControllerNvmeReadyHint')
+        : tr('diskControllerNvmeHint')
+
   const storage = (
     <>
       <SetGroup title={tr('catStorage')}>
         <SetValue title={tr('fieldDisk')} value={detail.disk} mono />
+        {stats && stats.disk_virtual_bytes > 0 && (
+          <SetValue
+            title={tr('factDisk')}
+            value={tr('diskUsageSummary', {
+              actual: formatBytes(stats.disk_actual_bytes),
+              virtual: formatBytes(stats.disk_virtual_bytes),
+              format: (stats.disk_format || 'qcow2').toUpperCase(),
+            })}
+          />
+        )}
         <SetRow
           {...rowProps('disk_controller')}
           title={tr('diskController')}
-          desc={detail.has_installer
-            ? tr('diskControllerInstallHint')
-            : form.disk_controller === 'ahci' ? tr('diskControllerNvmeHint') : undefined}
+          desc={diskControllerDesc}
           disabled={detail.has_installer}
           reason={tr('diskControllerWarn')}
           control={
@@ -426,11 +509,94 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
             />
           }
         />
+        <SetRow
+          title={tr('diskResizeTitle')}
+          desc={tr('diskResizeDesc')}
+          disabled={running}
+          reason={tr('stopBeforeDiskOp')}
+          block={
+            <div className="stack-2">
+              <div className="hstack">
+                <div className="presets">
+                  {['+32G', '+64G', '+128G', '256G', '512G'].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className="preset"
+                      aria-pressed={resizeInput === v}
+                      disabled={running || !!diskOpBusy}
+                      onClick={() => setResizeInput(v)}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="hstack">
+                <input
+                  className="input mono"
+                  style={{ maxWidth: 140 }}
+                  aria-label={tr('diskResizeTitle')}
+                  value={resizeInput}
+                  disabled={running || !!diskOpBusy}
+                  onChange={(e) => setResizeInput(e.target.value)}
+                  placeholder="+64G / 256G"
+                />
+                <Button
+                  variant="secondary"
+                  busy={diskOpBusy === 'resize'}
+                  disabled={running || !!diskOpBusy || !resizeInput.trim()}
+                  onClick={handleResizeDisk}
+                >
+                  {tr('diskResizeAction')}
+                </Button>
+              </div>
+              {resizeResult && (
+                <div className="notice">
+                  <div>{tr('diskResizeDone', { size: formatBytes(resizeResult.new_virtual_bytes) })}</div>
+                  <div className="cmd-line" style={{ marginTop: 6 }}>
+                    <code>{resizeResult.guest_expand_cmd}</code>
+                    {onCopy && (
+                      <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(resizeResult.guest_expand_cmd)} />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          }
+        />
+        <SetRow
+          title={tr('diskCompactTitle')}
+          desc={compactResult
+            ? compactResult.reclaimed_bytes > 0
+              ? tr('diskCompactDone', {
+                before: formatBytes(compactResult.before_bytes),
+                after: formatBytes(compactResult.after_bytes),
+                reclaimed: formatBytes(compactResult.reclaimed_bytes),
+              })
+              : tr('diskCompactNoGain', {
+                before: formatBytes(compactResult.before_bytes),
+                after: formatBytes(compactResult.after_bytes),
+              })
+            : tr('diskCompactDesc')}
+          disabled={running || !isQcow2}
+          reason={running ? tr('stopBeforeDiskOp') : tr('diskCompactQcow2Only')}
+          control={
+            <Button
+              variant="secondary"
+              busy={diskOpBusy === 'compact'}
+              disabled={running || !isQcow2 || !!diskOpBusy}
+              onClick={handleCompactDisk}
+            >
+              {tr('diskCompactAction')}
+            </Button>
+          }
+        />
       </SetGroup>
       <SetGroup title={tr('catNetwork')}>
         <SetRow
           {...rowProps('network')}
-          title={tr('enableNetwork')}
+          title={tr('networkTitle')}
           desc={tr('networkDesc')}
           control={<Switch label={tr('enableNetwork')} checked={!!form.network} onChange={(network) => set({ network })} />}
         />
@@ -457,6 +623,18 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
     </>
   )
 
+  const hostAudio = host.audio
+  const audioOutSummary = hostAudio
+    ? hostAudio.output_count > 0
+      ? `${hostAudio.output_count}${hostAudio.output_devices?.length ? ` · ${hostAudio.output_devices.slice(0, 2).join(', ')}` : ''}`
+      : tr('hostAudioMissingOut')
+    : '—'
+  const audioInSummary = hostAudio
+    ? hostAudio.input_count > 0
+      ? `${hostAudio.input_count}${hostAudio.input_devices?.length ? ` · ${hostAudio.input_devices.slice(0, 2).join(', ')}` : ''}`
+      : tr('hostAudioMissingIn')
+    : '—'
+
   const input = (
     <>
       <SetGroup title={tr('catInput')} note={tr('macKeymapHint')}>
@@ -467,13 +645,38 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
           control={<Switch label={tr('captureInput')} checked={!!form.capture} onChange={(capture) => set({ capture })} />}
         />
       </SetGroup>
-      <SetGroup title={tr('catAudio')}>
+      <SetGroup title={tr('catAudio')} note={tr('audioTroubleshootNote')}>
         <SetRow
           {...rowProps('audio')}
           title={tr('enableAudio')}
           desc={tr('audioDesc')}
           control={<Switch label={tr('enableAudio')} checked={!!form.audio} onChange={(audio) => set({ audio })} />}
         />
+        <SetRow
+          {...rowProps('audio_backend')}
+          title={tr('audioBackendTitle')}
+          desc={tr('audioBackendDesc')}
+          disabled={!form.audio}
+          reason={tr('audioDisabledReason')}
+          control={
+            <Segmented
+              label={tr('audioBackendTitle')}
+              value={form.audio_backend || 'auto'}
+              onChange={(audio_backend) => set({ audio_backend })}
+              options={[
+                { value: 'auto', label: tr('audioBackendAuto') },
+                { value: 'dsound', label: tr('audioBackendDsound') },
+                { value: 'none', label: tr('audioBackendNone') },
+              ]}
+            />
+          }
+        />
+        {hostAudio && (
+          <>
+            <SetValue title={tr('hostAudioOutput')} value={audioOutSummary} />
+            <SetValue title={tr('hostAudioInput')} value={audioInSummary} />
+          </>
+        )}
       </SetGroup>
     </>
   )
@@ -490,6 +693,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
         <SetRow
           {...rowProps('log_level')}
           title={tr('logLevel')}
+          desc={tr('logLevelDesc')}
           block={
             <div className="stack-2">
               <Segmented
@@ -549,7 +753,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
           {...rowProps('stop_timeout')}
           title={tr('stopTimeout')}
           desc={tr('stopTimeoutHint')}
-          control={<NumberField label={tr('stopTimeout')} value={form.stop_timeout ?? 90} min={0} max={3600} onChange={(stop_timeout) => set({ stop_timeout })} />}
+          control={<NumberField label={tr('stopTimeout')} value={form.stop_timeout ?? 90} min={0} max={3600} unit={tr('secondsUnit')} onChange={(stop_timeout) => set({ stop_timeout })} />}
         />
         <SetRow
           {...rowProps('extra_args')}
@@ -605,7 +809,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, host, optimizat
               <ul>{strayIssues.map((i) => <li key={i.field + i.code}>{i.message}</li>)}</ul>
             </div>
           )}
-          {pages[cat]}
+          <div key={cat} className="pane-anim">{pages[cat]}</div>
         </div>
       </div>
 

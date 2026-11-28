@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/opencore"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -57,6 +58,7 @@ type VMDetail struct {
 	InstallerPath  string `json:"installer_path,omitempty"`
 	CPUModel       string `json:"cpu_model"`
 	Audio          bool   `json:"audio"`
+	AudioBackend   string `json:"audio_backend,omitempty"`
 	AudioRaw       string `json:"audio_raw"`
 	Network        bool   `json:"network"`
 	NetworkSummary string `json:"network_summary"`
@@ -75,6 +77,7 @@ type VMDetail struct {
 	GuestToolsSleepActive  bool   `json:"guest_tools_sleep_active"`
 	GuestToolsAgentVersion int    `json:"guest_tools_agent_version,omitempty"`
 	SharedDir              string `json:"shared_dir,omitempty"`
+	GuestLang              string `json:"guest_lang,omitempty"`
 }
 
 type ValidationIssue struct {
@@ -109,6 +112,7 @@ type CreateOpts struct {
 	Network    *bool  `json:"network,omitempty"`
 	SSHPort    int    `json:"ssh_port,omitempty"`
 	Logs       *bool  `json:"logs,omitempty"`
+	GuestLang  string `json:"guest_lang,omitempty"`
 	Start      bool   `json:"start,omitempty"`
 }
 
@@ -132,6 +136,7 @@ type SetOpts struct {
 	StopTimeout    *int     `json:"stop_timeout,omitempty"`
 	ExtraArgs      *string  `json:"extra_args,omitempty"`
 	Env            []string `json:"env,omitempty"`
+	GuestLang      string   `json:"guest_lang,omitempty"`
 }
 
 var (
@@ -213,6 +218,11 @@ func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
 	if o.SSHPort < 0 || o.SSHPort > 65535 {
 		issues = append(issues, ValidationIssue{Field: "ssh_port", Code: "invalid_ssh_port", Message: "SSH port must be 0..65535"})
 	}
+	if strings.TrimSpace(o.GuestLang) != "" {
+		if _, err := opencore.NormalizeGuestLang(o.GuestLang); err != nil {
+			issues = append(issues, ValidationIssue{Field: "guest_lang", Code: "invalid_guest_lang", Message: err.Error()})
+		}
+	}
 	return issues
 }
 
@@ -254,6 +264,19 @@ func ValidateSet(o SetOpts, current VMDetail, rep host.Report) []ValidationIssue
 	}
 	if o.SSHPort != nil && (*o.SSHPort < 0 || *o.SSHPort > 65535) {
 		issues = append(issues, ValidationIssue{Field: "ssh_port", Code: "invalid_ssh_port", Message: "SSH port must be 0..65535"})
+	}
+	if o.AudioBackend != "" {
+		ab := strings.ToLower(strings.TrimSpace(o.AudioBackend))
+		switch ab {
+		case "auto", "dsound", "none", "wav", "dbus", "pipewire", "pa", "alsa", "sdl", "coreaudio":
+		default:
+			issues = append(issues, ValidationIssue{Field: "audio_backend", Code: "invalid_audio_backend", Message: fmt.Sprintf("Unsupported audio backend %q", o.AudioBackend)})
+		}
+	}
+	if strings.TrimSpace(o.GuestLang) != "" {
+		if _, err := opencore.NormalizeGuestLang(o.GuestLang); err != nil {
+			issues = append(issues, ValidationIssue{Field: "guest_lang", Code: "invalid_guest_lang", Message: err.Error()})
+		}
 	}
 	return issues
 }
@@ -460,6 +483,12 @@ func BuildSetArgs(o SetOpts) ([]string, error) {
 	return args, nil
 }
 
+// HasCtlSetChanges reports whether SetOpts carries any fields handled by `reims-ctl set`.
+func HasCtlSetChanges(o SetOpts) bool {
+	args, err := BuildSetArgs(o)
+	return err == nil && len(args) > 2
+}
+
 // ParseShow parses the text output of `reims-ctl show <name>` while redacting MAC addresses.
 func ParseShow(name, text string) VMDetail {
 	d := VMDetail{
@@ -545,7 +574,13 @@ func ParseShow(name, text string) VMDetail {
 			d.CPUModel = v
 		case "audio":
 			d.AudioRaw = v
-			d.Audio = strings.HasPrefix(strings.ToLower(v), "on")
+			low := strings.ToLower(strings.TrimSpace(v))
+			d.Audio = low != "" && !strings.HasPrefix(low, "off")
+			if d.Audio && low != "on" {
+				d.AudioBackend = strings.TrimSpace(v)
+			} else {
+				d.AudioBackend = "auto"
+			}
 		case "network":
 			// Redact MAC per docs/shell-design.md §3.
 			d.NetworkSummary = strings.TrimSpace(reMac.ReplaceAllString(v, " (MAC configured)"))

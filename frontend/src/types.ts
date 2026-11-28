@@ -26,6 +26,13 @@ export interface DisplayPreset {
   recommended?: boolean
 }
 
+/** One frame of a VM's screen (thumbnail_flow.go). Empty data_url: none yet. */
+export interface VMThumbnail {
+  data_url: string
+  captured_at: number
+  live: boolean
+}
+
 export interface VMStats {
   name: string
   running: boolean
@@ -40,6 +47,28 @@ export interface VMStats {
   guest_tools_connected: boolean
   guest_tools_mount_mode?: string
   guest_tools_sleep_guard: boolean
+}
+
+export interface AudioInfo {
+  output_count: number
+  input_count: number
+  output_devices?: string[]
+  input_devices?: string[]
+  default_backend?: string
+}
+
+export interface DiskResizeResult {
+  path: string
+  old_virtual_bytes: number
+  new_virtual_bytes: number
+  guest_expand_cmd: string
+}
+
+export interface DiskCompactResult {
+  path: string
+  before_bytes: number
+  after_bytes: number
+  reclaimed_bytes: number
 }
 
 export interface GPUInfo {
@@ -100,6 +129,7 @@ export interface HostReport {
   primary_display?: DisplayInfo
   recommended_resolution?: string
   display_presets?: DisplayPreset[]
+  audio?: AudioInfo
 }
 
 export interface RuntimeManifest {
@@ -178,6 +208,7 @@ export interface VMDetail {
   installer_path?: string
   cpu_model: string
   audio: boolean
+  audio_backend?: string
   audio_raw: string
   network: boolean
   network_summary: string
@@ -196,6 +227,7 @@ export interface VMDetail {
   guest_tools_sleep_active?: boolean
   guest_tools_agent_version?: number
   shared_dir?: string
+  guest_lang?: string
 }
 
 export interface ValidationIssue {
@@ -228,6 +260,7 @@ export interface CreateOpts {
   network?: boolean
   ssh_port?: number
   logs?: boolean
+  guest_lang?: string
   start?: boolean
 }
 
@@ -250,6 +283,7 @@ export interface SetOpts {
   ssh_port?: number
   stop_timeout?: number
   extra_args?: string
+  guest_lang?: string
 }
 
 export interface LogEntry {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/Nwflower/reims-go/internal/opencore"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -99,6 +100,21 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		a.emitLog(opts.Name, fmt.Sprintf("Applying VM defaults for %s (%s)...", opts.Name, strings.Join(parts, ", ")))
 		if serr := c.Set(ctx, postSet, w, w); serr != nil {
 			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply post-create defaults (%s): %v", strings.Join(parts, ", "), serr))
+		}
+	}
+	guestLang := strings.TrimSpace(opts.GuestLang)
+	if guestLang == "" && opts.SourceMode != "disk" {
+		guestLang = opencore.DefaultGuestLang(cfgCopy.Locale)
+	}
+	if guestLang != "" {
+		vmDir := strings.TrimSpace(opts.Dir)
+		if d, serr := c.Show(ctx, opts.Name); serr == nil && d.Directory != "" {
+			vmDir = d.Directory
+		} else if vmDir == "" {
+			vmDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
+		}
+		if lerr := a.applyGuestLang(ctx, opts.Name, vmDir, guestLang, false); lerr != nil {
+			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply macOS language (%s): %v", guestLang, lerr))
 		}
 	}
 	finishTask(nil)

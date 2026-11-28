@@ -134,24 +134,25 @@ flowchart LR
   - Windows 系统托盘驻留：新增纯 Go Win32 `internal/tray`（`Shell_NotifyIconW` + 动态中英文右键菜单，含 VM 状态/快捷启停/打开共享目录/显示窗口/退出），默认关闭主窗口最小化到托盘（可在宿主页开关），保障后台 Guest Tools 桥接不断线；
   - VM 实时资源条：新增 `internal/host` 进程 CPU%/内存采样与纯 Go `.qcow2` 实际占用 vs 逻辑容量解析，在 VM 详情页每 3 秒轻量展示 QEMU CPU、宿主机内存、磁盘占比与运行时长。
 
-- [ ] **M5.5（P0 / 本仓 + 上游化）**：**系统外预设 macOS 系统语言（`prev-lang:kbd`）**
+- [x] **M5.5（P0 / 本仓 + 上游化）**：**系统外预设 macOS 系统语言（`prev-lang:kbd`）**
   - 根因：`reims-util@7867384`（`src/opencore/config.rs:216-228`）在生成 `opencore.qcow2` 时将 `NVRAM > Add/Delete > prev-lang:kbd` 硬编码为 `en-US:0`，导致每次进入恢复模式、设置助理和登录界面均强制回退为英文。
-  - 本仓实现：新建向导与 VM 设置页支持选择 macOS 系统语言（默认跟随 `reims-go` 界面语言，如简体中文 `zh-Hans:0` / 英文 `en-US:0` / 繁体中文 `zh-Hant:0` / 日文 `ja-JP:0`），在停机状态下由 Go 侧改写 `opencore.qcow2` 中 `EFI/OC/config.plist` 的 `prev-lang:kbd`，并在每次 `update-opencore` 重建引导盘后自动重放，避免被刷回英文（`zh-Hans:0` vs `zh-Hans:252` 在 Tahoe Recovery 下的键盘布局表现**待验证**）。
+  - 本仓已实现：新增纯 Go `internal/opencore`（直读/原地改写 `opencore.qcow2` / `opencore.img` 的 GPT+FAT32 `EFI/OC/config.plist` 中 `NVRAM > Add/Delete > prev-lang:kbd`，必要时自动回退 `qemu-img` 原子转换）；新建向导、VM 设置「通用」页、VM 详情页与 CLI（`--guest-lang`）均已支持预设（默认跟随界面语言，如 `zh-Hans:0` / `zh-Hans:252` / `zh-Hant:0` / `en-US:0` / `ja-JP:0` / `ko-KR:0`），偏好持久化到 `.reims-go-guest-lang` 并在 `update-opencore`、显卡切换、CoW 克隆与 `StartVM` 前自动重放（`zh-Hans:0` vs `zh-Hans:252` 在 Tahoe Recovery 下的真机键盘布局表现**待验证**）。
   - 长期上游化：向 `reims-util` / `reims-ctl` 提议支持 `opencore --lang` 并在 `update-opencore` 重建时保留原有 `prev-lang:kbd`（登记在 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md)）。
 
 ### P1 — `v0.2.3+` 高频开发提效与长期运维
 
-- [ ] **M5.6（P1 / 本仓）**：**磁盘 I/O 进阶调优与空间生命周期管理**
-  - 在已装 macOS 26 真机上对比实测 `nvme` 与 `virtio-blk`（上游 `cli.rs:569`）的随机/顺序读写与编译耗时，提供已装机 VM 的一键控制器切换建议（**待验证**）；
-  - 磁盘扩容与空间回收：封装 `qemu-img resize`（配 macOS `diskutil apfs resizeContainer` 引导）与停机「回收未用空间」（重写稀疏 `.qcow2`），解决长期使用只增不减的问题。
+- [x] **M5.6（P1 / 本仓）**：**磁盘 I/O 进阶调优与空间生命周期管理**
+  - 已实现：封装 `qemu-img resize` 停机扩容（支持 `+32G`/`+64G`/`+128G`/`256G` 等增量与绝对目标，防误缩容，完成后自动生成不依赖盘符序号的 macOS `diskutil repairDisk` + `apfs resizeContainer` 一键扩展命令）；封装停机「回收未用空间」（校验非 CoW overlay 与剩余空间后重写稀疏 `.qcow2` 并通过 `qemu-img check` 完整性校验再原子替换）；补齐 `NVMe` / `VirtIO-blk` / `SATA` 控制器说明并接入设置页「存储与网络」与 CLI（`vm resize` / `vm compact`）；
+  - 待验证：已装 macOS 26 真机下 `nvme` vs `virtio-blk` 实际编译/读写基准对比。
 - [ ] **M5.7（P1 / 本仓）**：**可视化停机快照与一键回滚**
   - 基于 M3.7 已落地的 CoW / Golden Image 基础设施，提供命名停机检查点（如「升级 macOS 26.8 前」）、历史列表与一键回滚，确保日常环境改坏或 OTA 失败可秒级恢复。
 - [ ] **M5.8（P1 / 本仓）**：**多端口转发与开发者工作流直连**
   - 网络设置页支持自定义多条宿客 TCP 端口转发（如 `3000→3000`、`8080→8080`，安全合并至 `--extra-args` 或跟进上游多 `hostfwd`）；
   - 详情页提供「打开 SSH 终端」、一键写入 `~/.ssh/config`（`Host reims-<vm>`）与 VS Code / Cursor Remote-SSH 直连入口；
   - Guest Tools 提供可选「宿主机代理快捷配置」（经 `10.0.2.2:<port>` 显式开启/一键清除，方便 Homebrew / Xcode / npm 下载）。
-- [ ] **M5.9（P1 / 本仓 + 上游验证）**：**音频延迟与麦克风链路打磨**
-  - 实测 Windows 下 `virtio-snd` / `dsound` 的播放延迟、防爆音与麦克风录音链路，在设置页补充音频后端选项与排查引导（**待验证**）。
+- [x] **M5.9（P1 / 本仓 + 上游验证）**：**音频延迟与麦克风链路打磨**
+  - 已实现：`internal/host` 接入原生 Win32 `winmm.dll`（`waveOutGetNumDevs` / `waveInGetNumDevs` + 设备名枚举，与上游 `reims-ctl` `sound_devices()` 探测一致）；修复 `ParseShow` 在指定显式 `--audio-backend`（如 `dsound`/`none`）时误判音频关闭的 Bug；设置页「输入与音频」与 CLI（`vm set --audio-backend`）支持切换音频后端（`自动(dsound)` / `DirectSound` / `静音设备`），实时展示宿主播放与录音设备状态（无输出/无麦克风时明确提示上游 `reims-ctl` 路由到 `none` 的行为）及 48 kHz / P-Core / 麦克风权限排查指引；
+  - 待验证：真实 macOS 桌面下 DirectSound 播放延迟与麦克风会议录音实测记录。
 
 ### P2 — 按需进阶（低优先级 / 严控复杂度）
 

@@ -30,6 +30,10 @@ export function CloneVMCoW(arg1, arg2) {
   return window['go']['main']['App']['CloneVMCoW'](arg1, arg2);
 }
 
+export function CompactVMDisk(arg1) {
+  return window['go']['main']['App']['CompactVMDisk'](arg1);
+}
+
 export function CompleteSetup(arg1) {
   return window['go']['main']['App']['CompleteSetup'](arg1);
 }
@@ -102,6 +106,10 @@ export function GetVMStats(arg1) {
   return window['go']['main']['App']['GetVMStats'](arg1);
 }
 
+export function GetVMThumbnail(arg1) {
+  return window['go']['main']['App']['GetVMThumbnail'](arg1);
+}
+
 export function InstallRuntimeArchive(arg1) {
   return window['go']['main']['App']['InstallRuntimeArchive'](arg1);
 }
@@ -156,6 +164,10 @@ export function ReadVMLogs(arg1, arg2) {
 
 export function RequestClose() {
   return window['go']['main']['App']['RequestClose']();
+}
+
+export function ResizeVMDisk(arg1, arg2) {
+  return window['go']['main']['App']['ResizeVMDisk'](arg1, arg2);
 }
 
 export function RestartVM(arg1) {

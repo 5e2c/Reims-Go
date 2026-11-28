@@ -12,7 +12,7 @@ import { HOST_ID, INSTALLERS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
-import { recommendedMemoryGB, recommendedResolution } from './lib/format'
+import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { currentTask, upsertTask } from './lib/tasks'
 import { AppState, CachedInstaller, CreateOpts, Locale, Task, VMDetail, VMStats } from './types'
@@ -390,6 +390,7 @@ export const App: React.FC = () => {
         network: !isOffline,
         ssh_port: 0,
         logs: true,
+        guest_lang: defaultGuestLang(locale),
         start: true,
       },
     })
@@ -609,9 +610,12 @@ export const App: React.FC = () => {
           <SettingsModal
             locale={locale}
             detail={detail}
+            stats={vmStats}
             host={state.host}
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
+            onCopy={copy}
+            onDiskChanged={refresh}
             onClose={() => setShowSettings(false)}
             onSaved={() => {
               setShowSettings(false)

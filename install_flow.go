@@ -168,6 +168,7 @@ func (a *App) syncRecoveryBootPicker(c *reims.Client, name string, cur *reims.VM
 			return
 		}
 		writeRecoveryPickerMarker(cur.Directory, "on")
+		a.replaySavedGuestLang(ctx, name, cur.Directory)
 	case "restore":
 		a.emitLog(name, "Restoring OpenCore direct boot after exiting recovery mode...")
 		if err := c.UpdateOpenCore(ctx, name, false, w, w); err != nil {
@@ -175,6 +176,7 @@ func (a *App) syncRecoveryBootPicker(c *reims.Client, name string, cur *reims.VM
 			return
 		}
 		writeRecoveryPickerMarker(cur.Directory, "")
+		a.replaySavedGuestLang(ctx, name, cur.Directory)
 	}
 }
 
@@ -254,6 +256,7 @@ func (a *App) EnterRecovery(name string) error {
 			return err
 		}
 		writeRecoveryPickerMarker(d.Directory, "on")
+		a.replaySavedGuestLang(ctx, name, d.Directory)
 		a.emitLog(name, "Recovery mode enabled for "+name+" (pick Recovery in OpenCore boot menu)")
 	}
 	if a.ctx != nil {
@@ -452,6 +455,7 @@ func (a *App) FinishInstall(name string) error {
 				a.emitLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
 			} else {
 				writeRecoveryPickerMarker(d.Directory, "")
+				a.replaySavedGuestLang(ctx, name, d.Directory)
 			}
 		} else if marker != "" {
 			writeRecoveryPickerMarker(d.Directory, "")

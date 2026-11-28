@@ -351,6 +351,7 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	}
 	d.RecoveryMode = isRecoveryModeActive(d)
 	a.populateGuestToolsDetail(&d)
+	a.populateGuestLangDetail(&d)
 	return d, nil
 }
 
@@ -576,9 +577,21 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		return err
 	}
 	w := &logWriter{emit: func(line string) { a.emitLog(opts.Name, line) }}
-	if err := c.Set(context.Background(), opts, w, w); err != nil {
-		a.emitLog(opts.Name, "Set error: "+err.Error())
-		return err
+	if reims.HasCtlSetChanges(opts) {
+		if err := c.Set(context.Background(), opts, w, w); err != nil {
+			a.emitLog(opts.Name, "Set error: "+err.Error())
+			return err
+		}
+	}
+	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
+	if guestLangChanged {
+		if err := a.applyGuestLang(context.Background(), opts.Name, cur.Directory, opts.GuestLang, cur.State == "running"); err != nil {
+			a.emitLog(opts.Name, "Guest language error: "+err.Error())
+			return err
+		}
+	} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
+		// Switching graphics rebuilds opencore.qcow2; replay any saved prev-lang:kbd.
+		a.replaySavedGuestLang(context.Background(), opts.Name, cur.Directory)
 	}
 	if cur.State == "running" {
 		var diffs []PendingChange
@@ -599,6 +612,23 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		}
 		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
 			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
+		}
+		if opts.Audio != nil && *opts.Audio != cur.Audio {
+			diffs = append(diffs, PendingChange{Field: "audio", From: fmt.Sprintf("%v", cur.Audio), To: fmt.Sprintf("%v", *opts.Audio)})
+		}
+		if opts.AudioBackend != "" && opts.AudioBackend != cur.AudioBackend {
+			from := cur.AudioBackend
+			if from == "" {
+				from = "auto"
+			}
+			diffs = append(diffs, PendingChange{Field: "audio_backend", From: from, To: opts.AudioBackend})
+		}
+		if guestLangChanged {
+			from := cur.GuestLang
+			if from == "" {
+				from = "en-US:0"
+			}
+			diffs = append(diffs, PendingChange{Field: "guest_lang", From: from, To: strings.TrimSpace(opts.GuestLang)})
 		}
 		if len(diffs) > 0 {
 			a.mu.Lock()
@@ -727,6 +757,7 @@ func (a *App) StartVM(name string) error {
 	a.syncOfflineHelper(c, name, &curDetail)
 	a.syncGuestTools(c, name, &curDetail)
 	a.syncRecoveryBootPicker(c, name, &curDetail)
+	a.replaySavedGuestLang(context.Background(), name, curDetail.Directory)
 	a.applyProbedWHPXCompat(c, name, rep, &curDetail)
 	var qmpAddr string
 	if rep.NeedsColdRebootWorkaround {

@@ -103,6 +103,7 @@ func Inspect(dataRoot string) Report {
 	rep.Displays = probeDisplays()
 	rep.PrimaryDisplay = PrimaryDisplayOf(rep.Displays)
 	rep.DisplayPresets, rep.RecommendedResolution = RecommendDisplayPresets(rep.PrimaryDisplay)
+	rep.Audio = ProbeAudio()
 	return rep
 }
 

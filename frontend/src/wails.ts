@@ -4,6 +4,8 @@ import {
   CachedInstaller,
   DataRootCheck,
   DataRootChoice,
+  DiskCompactResult,
+  DiskResizeResult,
   RemoteRuntime,
   Release,
   Task,
@@ -14,6 +16,7 @@ import {
   ValidationIssue,
   VMDetail,
   VMStats,
+  VMThumbnail,
 } from './types'
 
 declare global {
@@ -57,8 +60,11 @@ declare global {
           SetGuestPreventSleep(name: string, enabled: boolean): Promise<void>
           DeliverFileToGuest(name: string): Promise<string>
           GetVMStats(name: string): Promise<VMStats>
+          GetVMThumbnail(name: string): Promise<VMThumbnail>
           ToggleBorderless(name: string, enabled: boolean): Promise<void>
           UpgradeDiskToNVMe(name: string): Promise<void>
+          ResizeVMDisk(name: string, newSize: string): Promise<DiskResizeResult>
+          CompactVMDisk(name: string): Promise<DiskCompactResult>
           ExportDiagnostics(name: string): Promise<string>
           CloneVMCoW(sourceName: string, cloneName: string): Promise<void>
           TypeText(name: string, text: string): Promise<number>
@@ -135,8 +141,11 @@ export const backend = {
   setGuestPreventSleep: (name: string, enabled: boolean) => app().SetGuestPreventSleep(name, enabled),
   deliverFileToGuest: (name: string) => app().DeliverFileToGuest(name),
   getVMStats: (name: string) => app().GetVMStats(name),
+  getVMThumbnail: (name: string) => app().GetVMThumbnail(name),
   toggleBorderless: (name: string, enabled: boolean) => app().ToggleBorderless(name, enabled),
   upgradeDiskToNVMe: (name: string) => app().UpgradeDiskToNVMe(name),
+  resizeVMDisk: (name: string, newSize: string) => app().ResizeVMDisk(name, newSize),
+  compactVMDisk: (name: string) => app().CompactVMDisk(name),
   exportDiagnostics: (name: string) => app().ExportDiagnostics(name),
   cloneVMCoW: (sourceName: string, cloneName: string) => app().CloneVMCoW(sourceName, cloneName),
   typeText: (name: string, text: string) => app().TypeText(name, text),

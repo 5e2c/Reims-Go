@@ -15,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/Nwflower/reims-go/internal/opencore"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
@@ -92,6 +93,8 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  vm list                    列出已创建的虚拟机")
 		fmt.Println("  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）")
 		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
+		fmt.Println("  vm resize <name> <大小>    停机扩容虚拟磁盘（如 256G 或 +64G）")
+		fmt.Println("  vm compact <name>          停机回收 .qcow2 磁盘未用空间")
 		fmt.Println("  vm start|stop|eject <name> 启动 / 停止 / 弹出安装盘")
 		fmt.Println("  vm type <name> [文本]      把文本按美式键盘敲进运行中的虚拟机（不给文本则读标准输入）")
 		fmt.Println("  installer list             列出 Apple 提供的离线安装包版本（需联网）")
@@ -114,6 +117,8 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  vm list                    List virtual machines")
 	fmt.Println("  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)")
 	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
+	fmt.Println("  vm resize <name> <size>    Expand stopped VM disk (e.g. 256G or +64G)")
+	fmt.Println("  vm compact <name>          Compact stopped .qcow2 disk to reclaim unused space")
 	fmt.Println("  vm start|stop|eject <name> Start / stop / eject installer")
 	fmt.Println("  vm type <name> [text]      Type text into a running VM as US-keyboard keys (stdin if no text)")
 	fmt.Println("  installer list             List offline macOS installers Apple offers (needs network)")
@@ -287,6 +292,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
 		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
+		guestLang := fs.String("guest-lang", opencore.DefaultGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 		start := fs.Bool("start", false, "Start VM immediately after creation")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -297,16 +303,17 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		name := fs.Arg(0)
 		startAfterCreate := *start
 		opts := reims.CreateOpts{
-			Name:     name,
-			Dir:      *dir,
-			MacOS:    *macos,
-			CPUs:     *cpus,
-			Memory:   *mem,
-			DiskSize: *diskSize,
-			GPU:      *gpu,
-			Capture:  capture,
-			Logs:     logs,
-			Start:    false,
+			Name:      name,
+			Dir:       *dir,
+			MacOS:     *macos,
+			CPUs:      *cpus,
+			Memory:    *mem,
+			DiskSize:  *diskSize,
+			GPU:       *gpu,
+			Capture:   capture,
+			Logs:      logs,
+			GuestLang: strings.TrimSpace(*guestLang),
+			Start:     false,
 		}
 		existingVMs, _ := client.List(ctx)
 		if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr == nil && removed != "" {
@@ -323,6 +330,21 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if postSet, ok := reims.PostCreateSetOpts(opts); ok {
 			if serr := client.Set(ctx, postSet, os.Stdout, os.Stderr); serr != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not apply post-create defaults: %v\n", serr)
+			}
+		}
+		if opts.GuestLang != "" {
+			vmDir := opts.Dir
+			if d, serr := client.Show(ctx, name); serr == nil && d.Directory != "" {
+				vmDir = d.Directory
+			} else if vmDir == "" {
+				vmDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", name)
+			}
+			if werr := opencore.WriteSavedGuestLang(vmDir, opts.GuestLang); werr != nil {
+				fmt.Fprintf(os.Stderr, "Warning: could not save macOS language preference: %v\n", werr)
+			} else if ocPath := opencore.ResolveOpenCorePath(vmDir); ocPath != "" {
+				if _, perr := opencore.PatchImagePrevLang(ctx, ocPath, opts.GuestLang, active.QemuImgPath(), client.Env); perr != nil {
+					fmt.Fprintf(os.Stderr, "Warning: could not apply macOS language (%s) to OpenCore: %v\n", opts.GuestLang, perr)
+				}
 			}
 		}
 		if startAfterCreate {
@@ -343,22 +365,62 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		mem := fs.String("memory", "", "RAM size")
 		gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
 		res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
+		audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
+		guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() < 1 {
 			return fmt.Errorf("usage: reims-go vm set [flags] <name>")
 		}
-		return client.Set(ctx, reims.SetOpts{
-			Name:       fs.Arg(0),
-			CPUs:       *cpus,
-			Memory:     *mem,
-			GPU:        *gpu,
-			Resolution: *res,
-		}, os.Stdout, os.Stderr)
+		setOpts := reims.SetOpts{
+			Name:         fs.Arg(0),
+			CPUs:         *cpus,
+			Memory:       *mem,
+			GPU:          *gpu,
+			Resolution:   *res,
+			AudioBackend: strings.TrimSpace(*audioBackend),
+			GuestLang:    strings.TrimSpace(*guestLang),
+		}
+		if reims.HasCtlSetChanges(setOpts) {
+			if err := client.Set(ctx, setOpts, os.Stdout, os.Stderr); err != nil {
+				return err
+			}
+		}
+		if setOpts.GuestLang != "" {
+			norm, err := opencore.NormalizeGuestLang(setOpts.GuestLang)
+			if err != nil {
+				return err
+			}
+			d, err := client.Show(ctx, setOpts.Name)
+			if err != nil {
+				return err
+			}
+			if err := opencore.WriteSavedGuestLang(d.Directory, norm); err != nil {
+				return err
+			}
+			if d.State == "running" {
+				fmt.Printf("%s: macOS language (%s) saved; applies on next start\n", setOpts.Name, norm)
+			} else if ocPath := opencore.ResolveOpenCorePath(d.Directory); ocPath != "" {
+				if _, err := opencore.PatchImagePrevLang(ctx, ocPath, norm, active.QemuImgPath(), client.Env); err != nil {
+					return err
+				}
+				fmt.Printf("%s: macOS language set to %s\n", setOpts.Name, norm)
+			}
+		}
+		return nil
 	case "start":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm start <name>")
+		}
+		if d, serr := client.Show(ctx, args[1]); serr == nil && d.Directory != "" {
+			if saved := opencore.ReadSavedGuestLang(d.Directory); saved != "" {
+				if ocPath := opencore.ResolveOpenCorePath(d.Directory); ocPath != "" {
+					if _, perr := opencore.PatchImagePrevLang(ctx, ocPath, saved, active.QemuImgPath(), client.Env); perr != nil {
+						fmt.Fprintf(os.Stderr, "Warning: could not apply macOS language (%s) to OpenCore: %v\n", saved, perr)
+					}
+				}
+			}
 		}
 		return client.StartWithCompat(ctx, args[1], os.Stdout, os.Stderr, func(msg string) {
 			fmt.Fprintln(os.Stderr, msg)
@@ -396,7 +458,64 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		fmt.Println(i18n.T(loc, "vm.typed", n))
 		return nil
+	case "resize":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: reims-go vm resize <name> <size>  (e.g. 256G or +64G)")
+		}
+		d, err := client.Show(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		if d.State == "running" {
+			return fmt.Errorf("stop %s before resizing its disk", args[1])
+		}
+		diskPath := resolveCLIDiskPath(d)
+		res, err := reims.ResizeDisk(ctx, active.QemuImgPath(), client.Env, diskPath, args[2], os.Stdout, os.Stderr)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: expanded disk %.0f GB -> %.0f GB\nRun inside macOS Terminal to expand APFS:\n  %s\n",
+			args[1], float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30), res.GuestExpandCmd)
+		return nil
+	case "compact":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm compact <name>")
+		}
+		d, err := client.Show(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		if d.State == "running" {
+			return fmt.Errorf("stop %s before compacting its disk", args[1])
+		}
+		diskPath := resolveCLIDiskPath(d)
+		res, err := reims.CompactDisk(ctx, active.QemuImgPath(), client.Env, diskPath, os.Stdout, os.Stderr)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: compacted disk %.2f GB -> %.2f GB (reclaimed %.2f GB)\n",
+			args[1], float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30), float64(res.ReclaimedBytes)/float64(1<<30))
+		return nil
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
 	}
+}
+
+func resolveCLIDiskPath(d reims.VMDetail) string {
+	raw := strings.TrimSpace(d.Disk)
+	if idx := strings.Index(raw, " ("); idx > 0 {
+		raw = strings.TrimSpace(raw[:idx])
+	}
+	if raw != "" {
+		if filepath.IsAbs(raw) {
+			return raw
+		}
+		if d.Directory != "" {
+			return filepath.Join(d.Directory, raw)
+		}
+	}
+	if d.Directory != "" {
+		return filepath.Join(d.Directory, "disk.qcow2")
+	}
+	return ""
 }

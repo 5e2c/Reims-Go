@@ -115,6 +115,13 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 			a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone settings: %v", serr))
 		}
 	}
+	if src.GuestLang != "" {
+		if cloned, serr := c.Show(ctx, cloneName); serr == nil && cloned.Directory != "" {
+			if lerr := a.applyGuestLang(ctx, cloneName, cloned.Directory, src.GuestLang, false); lerr != nil {
+				a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone language (%s): %v", src.GuestLang, lerr))
+			}
+		}
+	}
 	a.emitLog(cloneName, fmt.Sprintf("CoW clone %s ready (backing image %s untouched)", cloneName, srcDisk))
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)

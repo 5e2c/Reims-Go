@@ -18,6 +18,7 @@ func Inspect(dataRoot string) Report {
 		WHPX:                  WHPXUnsupported,
 		RecommendedResolution: rec,
 		DisplayPresets:        presets,
+		Audio:                 ProbeAudio(),
 	}
 }
 

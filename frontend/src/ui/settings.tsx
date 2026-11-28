@@ -1,4 +1,5 @@
-import { CircleAlert, Lock, RotateCcw } from 'lucide-react'
+import * as Menu from '@radix-ui/react-dropdown-menu'
+import { Check, ChevronsUpDown, CircleAlert, Lock, RotateCcw } from 'lucide-react'
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from './controls'
 
@@ -339,6 +340,58 @@ export function OptionCards<V extends string>({ options, value, onChange, label,
         </label>
       ))}
     </div>
+  )
+}
+
+export interface PopupOption<V> {
+  value: V
+  label: string
+  /** Secondary text drawn after the label in grey, e.g. a build number. */
+  detail?: string
+  disabled?: boolean
+}
+
+/**
+ * Pop-up button (HIG pop-up-buttons.md): shows the current choice with ⌃⌄
+ * and opens a menu where the current item carries a checkmark. Replaces the
+ * native <select>, whose Windows list ignores the app's theme.
+ */
+export function PopupSelect<V extends string>({ value, options, onChange, label, placeholder, wide, id }: {
+  value: V | undefined
+  options: PopupOption<V>[]
+  onChange: (v: V) => void
+  label: string
+  placeholder?: string
+  /** Fill the container's width instead of sizing to the label. */
+  wide?: boolean
+  id?: string
+}) {
+  const cur = options.find((o) => o.value === value)
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger asChild>
+        <button type="button" id={id} className={`popup-btn${wide ? ' popup-wide' : ''}`} aria-label={label}>
+          <span className="popup-value">
+            {cur ? cur.label : <span className="muted">{placeholder ?? value ?? ''}</span>}
+            {cur?.detail && <span className="popup-detail">{cur.detail}</span>}
+          </span>
+          <ChevronsUpDown size={13} aria-hidden="true" className="popup-chevron" />
+        </button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content className="menu popup-menu" align="start" sideOffset={4} collisionPadding={8}>
+          <Menu.RadioGroup value={value ?? ''} onValueChange={(v) => onChange(v as V)}>
+            {options.map((o) => (
+              <Menu.RadioItem key={o.value} value={o.value} disabled={o.disabled} className="menu-item popup-item">
+                <Menu.ItemIndicator className="popup-check"><Check size={13} /></Menu.ItemIndicator>
+                <span className="popup-item-label">{o.label}</span>
+                {o.detail && <span className="popup-detail">{o.detail}</span>}
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }
 

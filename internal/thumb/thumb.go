@@ -1,0 +1,160 @@
+// Package thumb turns a QEMU screendump into a small JPEG for the VM page.
+package thumb
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"os"
+	"strconv"
+)
+
+// Load decodes a screendump written as "png" or "ppm" (binary P6).
+func Load(path, format string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if format == "png" {
+		return png.Decode(bufio.NewReader(f))
+	}
+	return decodePPM(bufio.NewReader(f))
+}
+
+// decodePPM reads a binary PPM (P6, maxval ≤ 255), the format QEMU's
+// screendump writes when no format is given.
+func decodePPM(r *bufio.Reader) (image.Image, error) {
+	tok := func() (string, error) {
+		var b []byte
+		for {
+			c, err := r.ReadByte()
+			if err != nil {
+				return "", err
+			}
+			switch {
+			case c == '#':
+				if _, err := r.ReadString('\n'); err != nil {
+					return "", err
+				}
+			case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+				if len(b) > 0 {
+					return string(b), nil
+				}
+			default:
+				b = append(b, c)
+			}
+		}
+	}
+	magic, err := tok()
+	if err != nil {
+		return nil, err
+	}
+	if magic != "P6" {
+		return nil, fmt.Errorf("ppm: unsupported magic %q", magic)
+	}
+	var dims [3]int
+	for i := range dims {
+		s, err := tok()
+		if err != nil {
+			return nil, err
+		}
+		if dims[i], err = strconv.Atoi(s); err != nil {
+			return nil, fmt.Errorf("ppm: bad header: %w", err)
+		}
+	}
+	w, h, maxv := dims[0], dims[1], dims[2]
+	if w <= 0 || h <= 0 || w > 16384 || h > 16384 || maxv <= 0 || maxv > 255 {
+		return nil, errors.New("ppm: unsupported size or depth")
+	}
+	px := make([]byte, w*h*3)
+	if _, err := io.ReadFull(r, px); err != nil {
+		return nil, fmt.Errorf("ppm: %w", err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i, j := 0, 0; i < len(px); i, j = i+3, j+4 {
+		img.Pix[j], img.Pix[j+1], img.Pix[j+2], img.Pix[j+3] = px[i], px[i+1], px[i+2], 255
+	}
+	return img, nil
+}
+
+// Scale shrinks img to at most maxW pixels wide by averaging each source
+// block (box filter), which keeps text and UI edges readable at small sizes.
+func Scale(img image.Image, maxW int) image.Image {
+	b := img.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw <= maxW || sw == 0 {
+		return img
+	}
+	dw := maxW
+	dh := sh * dw / sw
+	if dh < 1 {
+		dh = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	for y := 0; y < dh; y++ {
+		y0, y1 := y*sh/dh, (y+1)*sh/dh
+		for x := 0; x < dw; x++ {
+			x0, x1 := x*sw/dw, (x+1)*sw/dw
+			var r, g, bl, n uint32
+			for sy := y0; sy < y1; sy++ {
+				for sx := x0; sx < x1; sx++ {
+					cr, cg, cb, _ := img.At(b.Min.X+sx, b.Min.Y+sy).RGBA()
+					r, g, bl, n = r+cr>>8, g+cg>>8, bl+cb>>8, n+1
+				}
+			}
+			if n == 0 {
+				n = 1
+			}
+			dst.SetRGBA(x, y, color.RGBA{uint8(r / n), uint8(g / n), uint8(bl / n), 255})
+		}
+	}
+	return dst
+}
+
+// Blank reports whether a frame is (almost) one flat colour — a powered-off
+// or not-yet-drawn console — so the UI can keep its placeholder instead.
+func Blank(img image.Image) bool {
+	b := img.Bounds()
+	step := max(1, b.Dx()/64)
+	var first color.RGBA
+	firstSet := false
+	diff := 0
+	total := 0
+	for y := b.Min.Y; y < b.Max.Y; y += step {
+		for x := b.Min.X; x < b.Max.X; x += step {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			c := color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), 255}
+			if !firstSet {
+				first, firstSet = c, true
+			}
+			if absDiff(c.R, first.R)+absDiff(c.G, first.G)+absDiff(c.B, first.B) > 24 {
+				diff++
+			}
+			total++
+		}
+	}
+	return total == 0 || diff*100 < total // under 1% of samples differ
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
+}
+
+// JPEG encodes img at the given quality.
+func JPEG(img image.Image, quality int) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

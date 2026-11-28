@@ -1,9 +1,26 @@
-import { ChevronRight, CircleAlert, CircleCheck, Check, Copy } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, HardDrive, LucideIcon, Package } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { formatMemory, gpuLabel, recommendedCPUs, recommendedDisplayPresets, recommendedMemoryGB, recommendedResolution, shortGPUName } from '../lib/format'
+import {
+  GUEST_LANG_PRESETS,
+  MEMORY_MARKS,
+  defaultGuestLang,
+  formatMemory,
+  gpuLabel,
+  guestLangLabel,
+  memorySafeLimitGB,
+  parseMemoryGB,
+  recommendedCPUs,
+  recommendedDisplayPresets,
+  recommendedMemoryGB,
+  recommendedResolution,
+  shortGPUName,
+  splitLangLabel,
+  sshCommand,
+} from '../lib/format'
 import { CachedInstaller, CreateOpts, HostReport, Locale, Release, ValidationIssue } from '../types'
 import { Button, IconButton } from '../ui/controls'
+import { NumberField, PopupSelect, RangeField, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
 import { Modal } from '../ui/dialog'
 import { backend } from '../wails'
 
@@ -26,12 +43,20 @@ const REVIEW_STEP = 5
 
 // Which wizard step owns each ValidationIssue.field (internal/driver/reims/reims.go ValidateCreate).
 const STEP_OF_FIELD: Record<string, number> = {
-  name: 1, installer: 1, disk: 1, macos: 1,
+  installer: 1, disk: 1, macos: 1, guest_lang: 1,
   cpus: 2, memory: 2,
   disk_size: 3, disk_controller: 3,
   graphics: 4, gpu: 4, resolution: 4, displays: 4, ssh_port: 4,
 }
 const stepOfIssue = (i: ValidationIssue) => STEP_OF_FIELD[i.field] ?? REVIEW_STEP
+
+// Step ① as large cards, one per way to get macOS (Parallels / UTM style).
+const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideIcon; title: I18nKey; sub: I18nKey }[] = [
+  { mode: 'offline', icon: Package, title: 'srcOfflineTitle', sub: 'srcOfflineSub' },
+  { mode: 'apple', icon: CloudDownload, title: 'srcAppleTitle', sub: 'srcAppleSub' },
+  { mode: 'installer', icon: Disc3, title: 'srcInstallerTitle', sub: 'srcInstallerSub' },
+  { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
+]
 
 export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, onSubmit }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -68,6 +93,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     network: false,
     ssh_port: 0,
     logs: true,
+    guest_lang: defaultGuestLang(locale),
     start: true,
   })
   const set = (patch: Partial<CreateOpts>) => setOpts((o) => ({ ...o, ...patch }))
@@ -150,17 +176,14 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   const issueSteps = new Set(reviewed ? issues.map(stepOfIssue) : [])
 
   const realGPUs = (host.gpus ?? []).filter((g) => g.kind !== 'virtual')
+  const threads = Math.max(host.logical_cpus || 0, 1)
+  const cpuRec = recommendedCPUs(host)
+  const memRec = recommendedMemoryGB(host)
+  const memSafe = memorySafeLimitGB(host)
+  const memMax = Math.max(Math.floor((host.total_ram_gb || 16) * 0.85), memRec, 4)
+  const memGB = Math.round(parseMemoryGB(opts.memory) ?? memRec)
   const steps: I18nKey[] = ['step1', 'step2', 'step3', 'step4', 'step5']
 
-  const presets = <T extends string | number>(values: T[], current: T | undefined, label: (v: T) => string, pick: (v: T) => void) => (
-    <div className="presets">
-      {values.map((v) => (
-        <button key={v} type="button" className="preset" aria-pressed={current === v} onClick={() => pick(v)}>
-          {label(v)}
-        </button>
-      ))}
-    </div>
-  )
 
   return (
     <Modal title={tr('wizardTitle')} closeLabel={tr('close')} onClose={onClose}>
@@ -187,260 +210,315 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
       <div className="dialog-body">
         {err && <div className="notice notice-error">{err}</div>}
 
+        <div key={step} className="step-anim">
         {step === 1 && (
           <>
-            <div className="field">
-              <label className="field-label" htmlFor="vm-name">{tr('vmName')}</label>
-              <input id="vm-name" className="input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />
+            <div className="source-cards" role="radiogroup" aria-label={tr('step1')}>
+              {SOURCES.map((s) => {
+                const Icon = s.icon
+                const on = opts.source_mode === s.mode
+                return (
+                  <label key={s.mode} className="source-card" data-selected={on || undefined}>
+                    <input
+                      type="radio"
+                      name="source"
+                      checked={on}
+                      onChange={() => set({
+                        source_mode: s.mode,
+                        network: s.mode !== 'offline',
+                        ...(s.mode === 'apple' ? { macos: 'tahoe' } : {}),
+                        ...(s.mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
+                      })}
+                    />
+                    <span className={`source-icon source-icon-${s.mode}`} aria-hidden="true"><Icon size={20} /></span>
+                    <span className="source-title">
+                      {tr(s.title)}
+                      {s.mode === 'offline' && <span className="badge badge-accent">{tr('recommendedBadge')}</span>}
+                    </span>
+                    <span className="source-sub">{tr(s.sub)}</span>
+                  </label>
+                )
+              })}
             </div>
 
-            <div className="field">
-              <label className="field-label" htmlFor="vm-dir">{tr('vmDir')}</label>
-              <div className="input-group">
-                <input id="vm-dir" className="input mono" value={opts.dir ?? ''} onChange={(e) => set({ dir: e.target.value })} />
-                <Button onClick={pickDir}>{tr('choose')}</Button>
-              </div>
-              <span className="hint">{tr('vmDirHint')}</span>
-            </div>
-
-            <fieldset className="field choices fieldset">
-              <legend className="field-label">{tr('step1')}</legend>
-              {(['offline', 'apple', 'installer', 'disk'] as const).map((mode) => (
-                <label key={mode} className="choice">
-                  <input
-                    type="radio"
-                    name="source"
-                    checked={opts.source_mode === mode}
-                    onChange={() => set({
-                      source_mode: mode,
-                      network: mode !== 'offline',
-                      ...(mode === 'apple' ? { macos: 'tahoe' } : {}),
-                      ...(mode === 'offline' ? { macos: releases?.[0]?.version ?? '' } : {}),
-                    })}
+            <SetGroup>
+              {opts.source_mode === 'apple' && (
+                <SetRow
+                  title={tr('macosVersion')}
+                  control={<PopupSelect id="vm-macos" label={tr('macosVersion')} value={opts.macos} onChange={(macos) => set({ macos })} options={[{ value: 'tahoe', label: 'macOS Tahoe' }]} />}
+                />
+              )}
+              {opts.source_mode === 'offline' && (
+                <SetRow
+                  title={tr('macosVersion')}
+                  desc={releasesErr
+                    ? <span className="warn-text">{tr('offlineListFailed')}：{releasesErr}</span>
+                    : needGB > 0 && host.free_disk_gb > 0 && host.free_disk_gb < needGB + 10
+                      ? <span className="warn-text">{tr('offlineSpaceWarn', { free: host.free_disk_gb.toFixed(0), need: needGB })}</span>
+                      : tr('offlineHint')}
+                  control={!releases
+                    ? <span className="muted">{releasesErr ? '—' : tr('offlineLoading')}</span>
+                    : (
+                      <PopupSelect
+                        id="vm-release"
+                        label={tr('macosVersion')}
+                        value={opts.macos}
+                        onChange={(macos) => set({ macos })}
+                        options={releases.map((r) => ({
+                          value: r.version,
+                          label: `macOS ${r.version}`,
+                          detail: `${(r.size / 1e9).toFixed(1)} GB${isCached(r.version) ? ` · ${tr('offlineCached')}` : ''}`,
+                        }))}
+                      />
+                    )}
+                />
+              )}
+              {(opts.source_mode === 'installer' || opts.source_mode === 'disk') && (() => {
+                const isInstaller = opts.source_mode === 'installer'
+                const file = (isInstaller ? opts.installer : opts.disk) ?? ''
+                return (
+                  <SetRow
+                    title={tr(isInstaller ? 'srcInstallerTitle' : 'srcDiskTitle')}
+                    desc={file ? <span className="mono path-text" title={file}>{file}</span> : tr('wizNoFile')}
+                    control={
+                      <Button onClick={() => (isInstaller
+                        ? pickFile('installer', '*.img;*.dmg')
+                        : pickFile('disk', '*.qcow2;*.img;*.vmdk;*.raw'))}
+                      >
+                        {tr('wizChooseFile')}
+                      </Button>
+                    }
                   />
-                  {tr(mode === 'offline' ? 'sourceOffline' : mode === 'apple' ? 'sourceApple' : mode === 'installer' ? 'sourceInstaller' : 'sourceDisk')}
-                </label>
-              ))}
-            </fieldset>
-
-            {opts.source_mode === 'apple' && (
-              <div className="field">
-                <label className="field-label" htmlFor="vm-macos">{tr('macosVersion')}</label>
-                <select id="vm-macos" className="select" value={opts.macos} onChange={(e) => set({ macos: e.target.value })}>
-                  <option value="tahoe">{tr('macosTahoe')}</option>
-                </select>
-              </div>
-            )}
-
-            {opts.source_mode === 'offline' && (
-              <div className="field">
-                <label className="field-label" htmlFor="vm-release">{tr('macosVersion')}</label>
-                {releasesErr ? (
-                  <div className="notice notice-error">{tr('offlineListFailed')}：{releasesErr}</div>
-                ) : !releases ? (
-                  <span className="hint">{tr('offlineLoading')}</span>
-                ) : (
-                  <select id="vm-release" className="select" value={opts.macos} onChange={(e) => set({ macos: e.target.value })}>
-                    {releases.map((r) => (
-                      <option key={r.product} value={r.version}>
-                        {r.title} {r.version} ({r.build}) · {(r.size / 1e9).toFixed(1)} GB{isCached(r.version) ? ` · ${tr('offlineCached')}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <span className="hint">{tr('offlineHint')}</span>
-                {needGB > 0 && host.free_disk_gb > 0 && host.free_disk_gb < needGB + 10 && (
-                  <span className="hint warn">{tr('offlineSpaceWarn', { free: host.free_disk_gb.toFixed(0), need: needGB })}</span>
-                )}
-              </div>
-            )}
-
-            {(opts.source_mode === 'installer' || opts.source_mode === 'disk') && (
-              <div className="field">
-                <label className="field-label" htmlFor="vm-src">
-                  {tr(opts.source_mode === 'installer' ? 'sourceInstaller' : 'sourceDisk')}
-                </label>
-                <div className="input-group">
-                  <input
-                    id="vm-src"
-                    className="input mono"
-                    value={(opts.source_mode === 'installer' ? opts.installer : opts.disk) ?? ''}
-                    onChange={(e) => set(opts.source_mode === 'installer' ? { installer: e.target.value } : { disk: e.target.value })}
+                )
+              })()}
+              <SetRow
+                title={tr('guestLangShort')}
+                desc={tr('guestLangHint')}
+                control={
+                  <PopupSelect
+                    id="vm-guest-lang"
+                    label={tr('guestLangShort')}
+                    value={opts.guest_lang || defaultGuestLang(locale)}
+                    onChange={(guest_lang) => set({ guest_lang })}
+                    options={GUEST_LANG_PRESETS.map((p) => splitLangLabel(p.value, locale === 'zh-CN' ? p.zh : p.en))}
                   />
-                  <Button
-                    onClick={() => (opts.source_mode === 'installer'
-                      ? pickFile('installer', '*.img;*.dmg')
-                      : pickFile('disk', '*.qcow2;*.img;*.vmdk;*.raw'))}
-                  >
-                    {tr('choose')}
-                  </Button>
-                </div>
-              </div>
-            )}
+                }
+              />
+            </SetGroup>
           </>
         )}
 
         {step === 2 && (
-          <>
-            <div className="field">
-              <span className="field-label">{tr('factCPU')} · {tr('hostThreads', { n: host.logical_cpus })}</span>
-              {presets(
-                [4, 6, 8, 12].filter((n) => n <= Math.max(host.logical_cpus, 4)),
-                opts.cpus,
-                (n) => tr('cores', { n }),
-                (cpus) => set({ cpus }),
-              )}
-              <span className="hint">{tr('cpuHint')}</span>
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="vm-mem">{tr('factMemory')} · {tr('hostMemory', { n: host.total_ram_gb.toFixed(0) })}</label>
-              {presets(['4G', '8G', '12G', '16G', '24G'], opts.memory, (m) => m, (memory) => set({ memory }))}
-              <input id="vm-mem" className="input" value={opts.memory} onChange={(e) => set({ memory: e.target.value })} />
-              <span className="hint">
-                {host.commit_avail_gb > 0
-                  ? tr('memCommitHint', { avail: host.commit_avail_gb.toFixed(1), rec: recommendedMemoryGB(host) })
-                  : tr('memHint')}
-              </span>
-            </div>
-          </>
+          <SetGroup>
+            <SetRow
+              title={tr('vcpus')}
+              desc={(opts.cpus ?? 0) > threads - 2 && threads > 2
+                ? <span className="warn-text">{tr('cpuOverHint')}</span>
+                : tr('cpuRecHint', { rec: cpuRec, n: threads })}
+              block={
+                <RangeField
+                  label={tr('vcpus')}
+                  value={opts.cpus ?? cpuRec}
+                  min={1}
+                  max={threads}
+                  unit={tr('coresUnit')}
+                  onChange={(cpus) => set({ cpus })}
+                  recommend={[Math.min(4, cpuRec), cpuRec]}
+                  warnFrom={threads > 2 ? threads - 1 : undefined}
+                  marks={[1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64].concat(threads).map((n) => ({ value: n, label: String(n) }))}
+                />
+              }
+            />
+            <SetRow
+              title={tr('guestMemory')}
+              desc={memGB > memSafe
+                ? <span className="warn-text">{tr('memOverHint')}</span>
+                : host.commit_avail_gb > 0
+                  ? tr('memCommitHint', { avail: host.commit_avail_gb.toFixed(1), rec: memRec })
+                  : tr('memRecHint', { rec: memRec, n: host.total_ram_gb.toFixed(0) })}
+              block={
+                <RangeField
+                  label={tr('guestMemory')}
+                  value={memGB}
+                  min={2}
+                  max={memMax}
+                  unit="GB"
+                  onChange={(gb) => set({ memory: `${gb}G` })}
+                  recommend={[Math.min(4, memRec), memRec]}
+                  warnFrom={memSafe + 1}
+                  marks={MEMORY_MARKS.concat(memMax).map((n) => ({ value: n, label: String(n) }))}
+                />
+              }
+            />
+          </SetGroup>
         )}
 
         {step === 3 && (
-          <>
+          <SetGroup>
             {opts.source_mode !== 'disk' ? (
-              <div className="field">
-                <label className="field-label" htmlFor="vm-disk">{tr('diskSize')}</label>
-                {presets(['64G', '128G', '256G', '512G'], opts.disk_size, (s) => s, (disk_size) => set({ disk_size }))}
-                <input id="vm-disk" className="input" value={opts.disk_size ?? ''} onChange={(e) => set({ disk_size: e.target.value })} />
-                <span className="hint">{tr('diskSizeHint')}</span>
-              </div>
+              <SetRow
+                title={tr('diskSize')}
+                desc={tr('diskSizeHint')}
+                control={
+                  <Segmented
+                    label={tr('diskSize')}
+                    value={opts.disk_size}
+                    onChange={(disk_size) => set({ disk_size })}
+                    options={Array.from(new Set(['64G', '128G', '256G', '512G', opts.disk_size ?? '128G'])).map((v) => ({ value: v, label: formatMemory(v) }))}
+                  />
+                }
+              />
             ) : (
-              <div className="field">
-                <label className="field-label" htmlFor="vm-diskmode">{tr('diskMode')}</label>
-                <select
-                  id="vm-diskmode"
-                  className="select"
-                  value={opts.disk_mode}
-                  onChange={(e) => set({ disk_mode: e.target.value as 'copy' | 'in-place' })}
-                >
-                  <option value="copy">{tr('diskModeCopy')}</option>
-                  <option value="in-place">{tr('diskModeInPlace')}</option>
-                </select>
-              </div>
+              <SetRow
+                title={tr('diskMode')}
+                control={
+                  <Segmented
+                    label={tr('diskMode')}
+                    value={opts.disk_mode}
+                    onChange={(disk_mode) => set({ disk_mode })}
+                    options={[
+                      { value: 'copy' as const, label: tr('diskModeCopy') },
+                      { value: 'in-place' as const, label: tr('diskModeInPlace') },
+                    ]}
+                  />
+                }
+              />
             )}
-            <div className="field">
-              <label className="field-label" htmlFor="vm-diskctl">{tr('diskController')}</label>
-              <select
-                id="vm-diskctl"
-                className="select"
-                value={opts.disk_controller ?? 'nvme'}
-                onChange={(e) => set({ disk_controller: e.target.value as 'nvme' | 'ahci' | 'virtio' })}
-              >
-                <option value="nvme">NVMe ({locale === 'zh-CN' ? '推荐' : 'Recommended'})</option>
-                <option value="ahci">SATA (AHCI)</option>
-                {opts.source_mode === 'disk' && <option value="virtio">VirtIO</option>}
-              </select>
-              <span className="hint">{tr('diskControllerNvmeHint')}</span>
-            </div>
-          </>
+            <SetRow
+              title={tr('diskController')}
+              desc={tr('diskControllerNvmeHint')}
+              control={
+                <Segmented
+                  label={tr('diskController')}
+                  value={opts.disk_controller ?? 'nvme'}
+                  onChange={(disk_controller) => set({ disk_controller })}
+                  options={[
+                    { value: 'nvme' as const, label: 'NVMe' },
+                    { value: 'ahci' as const, label: 'SATA' },
+                    ...(opts.source_mode === 'disk' ? [{ value: 'virtio' as const, label: 'VirtIO' }] : []),
+                  ]}
+                />
+              }
+            />
+          </SetGroup>
         )}
 
         {step === 4 && (
           <>
-            <div className="field">
-              <label className="field-label" htmlFor="vm-gfx">{tr('graphicsBackend')}</label>
-              <select
-                id="vm-gfx"
-                className="select"
-                value={opts.graphics}
-                onChange={(e) => set({ graphics: e.target.value as 'reims-vgpu' | 'vmware-svga' })}
-              >
-                <option value="reims-vgpu">{tr('graphicsReims')}</option>
-                <option value="vmware-svga">{tr('graphicsSvga')}</option>
-              </select>
-            </div>
-
-            {opts.graphics === 'reims-vgpu' && (
-              <>
-                <div className="field">
-                  <label className="field-label" htmlFor="vm-gpu">{tr('gpuSelect')}</label>
-                  <select id="vm-gpu" className="select" value={opts.gpu} onChange={(e) => set({ gpu: e.target.value })}>
-                    <option value="auto">{tr('gpuAutoOption')}</option>
-                    {realGPUs.map((g) => (
-                      <option key={g.vulkan_icd} value={g.vulkan_icd}>{shortGPUName(g.name)}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field-row">
-                  <div className="field">
-                    <label className="field-label" htmlFor="vm-res">{tr('resolution')}</label>
-                    <select id="vm-res" className="select" value={opts.resolution} onChange={(e) => set({ resolution: e.target.value })}>
-                      {recommendedDisplayPresets(host).map((p) => (
-                        <option key={p.resolution} value={p.resolution}>
-                          {p.label}
-                          {p.hidpi ? ` ${tr('hidpiPresetBadge')}` : ''}
-                          {p.recommended ? ` (${tr('recommendedBadge')})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label className="field-label" htmlFor="vm-displays">{tr('displays')}</label>
-                    <select id="vm-displays" className="select" value={opts.displays} onChange={(e) => set({ displays: Number(e.target.value) })}>
-                      {[1, 2, 3, 4].map((d) => <option key={d} value={d}>{d}</option>)}
-                    </select>
-                  </div>
-                </div>
-                {host.primary_display && (
-                  <span className="hint">
-                    {tr('hostDisplayHint', {
-                      w: host.primary_display.width,
-                      h: host.primary_display.height,
-                      scale: host.primary_display.scale_pct || 100,
-                      rec: host.recommended_resolution || '1920x1080',
-                    })}
-                  </span>
-                )}
-              </>
-            )}
-
-            <div className="field">
-              <label className="field-label" htmlFor="vm-ssh">{tr('sshPort')}</label>
-              <input
-                id="vm-ssh"
-                className="input"
-                type="number"
-                min={0}
-                max={65535}
-                value={opts.ssh_port ?? 0}
-                onChange={(e) => set({ ssh_port: Number(e.target.value) })}
-              />
-              <span className="hint">{tr('sshPortHint')}</span>
-            </div>
-
-            <div className="choices">
-              {([
-                ['borderless', 'fullscreenLaunch'],
-                ['audio', 'enableAudio'],
-                ['network', 'enableNetwork'],
-                ['capture', 'captureInput'],
-                ['logs', 'enableLogs'],
-                ['start', 'startAfterCreate'],
-              ] as const).map(([key, label]) => (
-                <label key={key} className="choice">
-                  <input
-                    type="checkbox"
-                    checked={!!opts[key]}
-                    onChange={(e) => set({ [key]: e.target.checked })}
+            <SetGroup title={tr('groupGraphics')}>
+              <SetRow
+                title={tr('graphicsBackend')}
+                desc={opts.graphics === 'vmware-svga' ? tr('graphicsSvgaDesc') : tr('graphicsReimsDesc')}
+                control={
+                  <Segmented
+                    label={tr('graphicsBackend')}
+                    value={opts.graphics}
+                    onChange={(graphics) => set({ graphics })}
+                    options={[
+                      { value: 'reims-vgpu' as const, label: tr('graphicsReimsShort') },
+                      { value: 'vmware-svga' as const, label: tr('graphicsSvgaShort') },
+                    ]}
                   />
-                  {tr(label)}
-                </label>
-              ))}
-            </div>
-            <span className="hint">{tr('captureInputHint')}</span>
-            {opts.source_mode === 'offline' && <span className="hint">{tr('networkOfflineHint')}</span>}
+                }
+              />
+              <SetRow
+                title={tr('gpuSelect')}
+                disabled={opts.graphics !== 'reims-vgpu'}
+                reason={tr('gpuSvgaReason')}
+                desc={realGPUs.length === 0 ? <span className="warn-text">{tr('gpuUnavailableHint')}</span> : undefined}
+                control={
+                  <PopupSelect
+                    id="vm-gpu"
+                    label={tr('gpuSelect')}
+                    value={opts.gpu}
+                    onChange={(gpu) => set({ gpu })}
+                    options={[
+                      { value: 'auto', label: tr('gpuAutoTitle'), detail: host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : undefined },
+                      ...realGPUs.map((g) => ({ value: g.vulkan_icd, label: shortGPUName(g.name) })),
+                    ]}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('resolution')}
+                disabled={opts.graphics !== 'reims-vgpu'}
+                reason={tr('gpuSvgaReason')}
+                desc={host.primary_display
+                  ? tr('hostDisplayHint', {
+                    w: host.primary_display.width,
+                    h: host.primary_display.height,
+                    scale: host.primary_display.scale_pct || 100,
+                    rec: host.recommended_resolution || '1920x1080',
+                  })
+                  : undefined}
+                control={
+                  <PopupSelect
+                    id="vm-res"
+                    label={tr('resolution')}
+                    value={opts.resolution}
+                    onChange={(resolution) => set({ resolution })}
+                    options={recommendedDisplayPresets(host).map((p) => ({
+                      value: p.resolution,
+                      label: p.label,
+                      detail: [p.hidpi ? tr('hidpiPresetBadge') : '', p.recommended ? tr('recommendedBadge') : ''].filter(Boolean).join(' · ') || undefined,
+                    }))}
+                  />
+                }
+              />
+              <SetRow
+                title={tr('displays')}
+                disabled={opts.graphics !== 'reims-vgpu'}
+                reason={tr('gpuSvgaReason')}
+                control={
+                  <Segmented
+                    label={tr('displays')}
+                    value={opts.displays}
+                    onChange={(displays) => set({ displays })}
+                    options={[1, 2, 3, 4].map((d) => ({ value: d, label: String(d) }))}
+                  />
+                }
+              />
+            </SetGroup>
+
+            <SetGroup title={tr('wizOptions')}>
+              <SetRow
+                title={tr('networkTitle')}
+                desc={opts.source_mode === 'offline' ? tr('networkOfflineHint') : tr('networkDesc')}
+                control={<Switch label={tr('networkTitle')} checked={!!opts.network} onChange={(network) => set({ network })} />}
+              />
+              <SetRow
+                title={tr('sshForward')}
+                desc={(opts.ssh_port ?? 0) > 0 ? <code className="inline-code">{sshCommand(opts.ssh_port ?? 0)}</code> : tr('sshOffDesc')}
+                disabled={!opts.network}
+                reason={tr('sshNeedsNetwork')}
+                control={
+                  <div className="hstack">
+                    {(opts.ssh_port ?? 0) > 0 && (
+                      <NumberField label={tr('sshPort')} value={opts.ssh_port ?? 0} min={1} max={65535} onChange={(ssh_port) => set({ ssh_port })} />
+                    )}
+                    <Switch label={tr('sshForward')} checked={(opts.ssh_port ?? 0) > 0} onChange={(on) => set({ ssh_port: on ? 2222 : 0 })} />
+                  </div>
+                }
+              />
+              <SetRow
+                title={tr('enableAudio')}
+                control={<Switch label={tr('enableAudio')} checked={!!opts.audio} onChange={(audio) => set({ audio })} />}
+              />
+              <SetRow
+                title={tr('captureInput')}
+                desc={tr('captureInputHint')}
+                control={<Switch label={tr('captureInput')} checked={!!opts.capture} onChange={(capture) => set({ capture })} />}
+              />
+              <SetRow
+                title={tr('fullscreenLaunch')}
+                desc={tr('fullscreenLaunchHint')}
+                control={<Switch label={tr('fullscreenLaunch')} checked={!!opts.borderless} onChange={(borderless) => set({ borderless })} />}
+              />
+              <SetRow
+                title={tr('enableLogs')}
+                control={<Switch label={tr('enableLogs')} checked={!!opts.logs} onChange={(logs) => set({ logs })} />}
+              />
+            </SetGroup>
           </>
         )}
 
@@ -453,8 +531,12 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
             checking={checking}
             command={cmdPreview}
             onEdit={setStep}
+            onName={(name) => set({ name })}
+            onPickDir={pickDir}
+            onDir={(dir) => set({ dir })}
           />
         )}
+        </div>
       </div>
 
       <div className="dialog-foot">
@@ -484,6 +566,9 @@ interface ReviewProps {
   checking: boolean
   command: string
   onEdit: (step: number) => void
+  onName: (name: string) => void
+  onDir: (dir: string) => void
+  onPickDir: () => void
 }
 
 type Row = { label: string; value: string; mono?: boolean }
@@ -491,7 +576,7 @@ type Row = { label: string; value: string; mono?: boolean }
 const fileName = (p?: string) => (p ?? '').split(/[\\/]/).pop() || (p ?? '')
 
 /** Step ⑤: what will be created, grouped by the step that set it, with the CLI equivalent folded away. */
-const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, command, onEdit }) => {
+const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, command, onEdit, onName, onDir, onPickDir }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [copied, setCopied] = useState(false)
   const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
@@ -517,9 +602,8 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
       step: 1,
       title: 'step1',
       rows: [
-        { label: tr('vmName'), value: opts.name },
         { label: tr('summarySource'), value: source },
-        { label: tr('vmDir'), value: opts.dir || tr('summaryDefaultDir'), mono: !!opts.dir },
+        { label: tr('guestLangShort'), value: guestLangLabel(locale, opts.guest_lang) },
       ],
     },
     {
@@ -555,7 +639,8 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
     },
   ]
 
-  const general = issues.filter((i) => stepOfIssue(i) === REVIEW_STEP)
+  const nameIssue = issues.find((i) => i.field === 'name')?.message
+  const general = issues.filter((i) => stepOfIssue(i) === REVIEW_STEP && i.field !== 'name')
 
   const copy = async () => {
     try {
@@ -567,6 +652,24 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
 
   return (
     <>
+      <SetGroup>
+        <SetRow
+          title={tr('vmName')}
+          error={nameIssue}
+          control={<input className="input name-input" aria-label={tr('vmName')} value={opts.name} onChange={(e) => onName(e.target.value)} spellCheck={false} />}
+        />
+        <SetRow
+          title={tr('vmDir')}
+          desc={opts.dir ? <span className="mono path-text" title={opts.dir}>{opts.dir}</span> : tr('summaryDefaultDir')}
+          control={
+            <div className="hstack">
+              {opts.dir && <Button variant="ghost" onClick={() => onDir('')}>{tr('useDefault')}</Button>}
+              <Button onClick={onPickDir}>{tr('wizChooseFile')}</Button>
+            </div>
+          }
+        />
+      </SetGroup>
+
       {checking && issues.length === 0 ? (
         <div className="review-status">{tr('validationChecking')}</div>
       ) : issues.length > 0 ? (

@@ -29,6 +29,26 @@ export namespace config {
 
 export namespace host {
 	
+	export class AudioInfo {
+	    output_count: number;
+	    input_count: number;
+	    output_devices?: string[];
+	    input_devices?: string[];
+	    default_backend?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AudioInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.output_count = source["output_count"];
+	        this.input_count = source["input_count"];
+	        this.output_devices = source["output_devices"];
+	        this.input_devices = source["input_devices"];
+	        this.default_backend = source["default_backend"];
+	    }
+	}
 	export class DisplayInfo {
 	    name?: string;
 	    width: number;
@@ -158,6 +178,7 @@ export namespace host {
 	    primary_display?: DisplayInfo;
 	    recommended_resolution?: string;
 	    display_presets?: DisplayPreset[];
+	    audio: AudioInfo;
 	
 	    static createFrom(source: any = {}) {
 	        return new Report(source);
@@ -197,6 +218,7 @@ export namespace host {
 	        this.primary_display = this.convertValues(source["primary_display"], DisplayInfo);
 	        this.recommended_resolution = source["recommended_resolution"];
 	        this.display_presets = this.convertValues(source["display_presets"], DisplayPreset);
+	        this.audio = this.convertValues(source["audio"], AudioInfo);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -457,6 +479,22 @@ export namespace main {
 	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
 	    }
 	}
+	export class VMThumbnail {
+	    data_url: string;
+	    captured_at: number;
+	    live: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMThumbnail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.data_url = source["data_url"];
+	        this.captured_at = source["captured_at"];
+	        this.live = source["live"];
+	    }
+	}
 
 }
 
@@ -485,6 +523,7 @@ export namespace reims {
 	    network?: boolean;
 	    ssh_port?: number;
 	    logs?: boolean;
+	    guest_lang?: string;
 	    start?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -515,7 +554,44 @@ export namespace reims {
 	        this.network = source["network"];
 	        this.ssh_port = source["ssh_port"];
 	        this.logs = source["logs"];
+	        this.guest_lang = source["guest_lang"];
 	        this.start = source["start"];
+	    }
+	}
+	export class DiskCompactResult {
+	    path: string;
+	    before_bytes: number;
+	    after_bytes: number;
+	    reclaimed_bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiskCompactResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.before_bytes = source["before_bytes"];
+	        this.after_bytes = source["after_bytes"];
+	        this.reclaimed_bytes = source["reclaimed_bytes"];
+	    }
+	}
+	export class DiskResizeResult {
+	    path: string;
+	    old_virtual_bytes: number;
+	    new_virtual_bytes: number;
+	    guest_expand_cmd: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiskResizeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.old_virtual_bytes = source["old_virtual_bytes"];
+	        this.new_virtual_bytes = source["new_virtual_bytes"];
+	        this.guest_expand_cmd = source["guest_expand_cmd"];
 	    }
 	}
 	export class SetOpts {
@@ -538,6 +614,7 @@ export namespace reims {
 	    stop_timeout?: number;
 	    extra_args?: string;
 	    env?: string[];
+	    guest_lang?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SetOpts(source);
@@ -564,6 +641,7 @@ export namespace reims {
 	        this.stop_timeout = source["stop_timeout"];
 	        this.extra_args = source["extra_args"];
 	        this.env = source["env"];
+	        this.guest_lang = source["guest_lang"];
 	    }
 	}
 	export class VMDetail {
@@ -586,6 +664,7 @@ export namespace reims {
 	    installer_path?: string;
 	    cpu_model: string;
 	    audio: boolean;
+	    audio_backend?: string;
 	    audio_raw: string;
 	    network: boolean;
 	    network_summary: string;
@@ -604,6 +683,7 @@ export namespace reims {
 	    guest_tools_sleep_active: boolean;
 	    guest_tools_agent_version?: number;
 	    shared_dir?: string;
+	    guest_lang?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VMDetail(source);
@@ -630,6 +710,7 @@ export namespace reims {
 	        this.installer_path = source["installer_path"];
 	        this.cpu_model = source["cpu_model"];
 	        this.audio = source["audio"];
+	        this.audio_backend = source["audio_backend"];
 	        this.audio_raw = source["audio_raw"];
 	        this.network = source["network"];
 	        this.network_summary = source["network_summary"];
@@ -648,6 +729,7 @@ export namespace reims {
 	        this.guest_tools_sleep_active = source["guest_tools_sleep_active"];
 	        this.guest_tools_agent_version = source["guest_tools_agent_version"];
 	        this.shared_dir = source["shared_dir"];
+	        this.guest_lang = source["guest_lang"];
 	    }
 	}
 	export class VMListItem {
