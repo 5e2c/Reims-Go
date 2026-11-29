@@ -132,7 +132,7 @@ jobs:
           git -C $work submodule update --init --depth 1 vendor/qemu
           if ($LASTEXITCODE) { git -C $work submodule update --init vendor/qemu }
           if ($LASTEXITCODE) { throw 'vendor/qemu submodule failed' }
-          $short = (git -C $work rev-parse --short HEAD).Trim()
+          $short = (git -C $work rev-parse --short=7 HEAD).Trim()
           $releaseId = "$short${{ needs.resolve.outputs.suffix }}"
           "short=$short" >> $env:GITHUB_OUTPUT
           "release_id=$releaseId" >> $env:GITHUB_OUTPUT
