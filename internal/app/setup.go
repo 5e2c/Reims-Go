@@ -13,6 +13,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -72,9 +73,12 @@ func (a *App) SuggestDataRoots() []DataRootChoice {
 
 // CheckDataRoot reports free space and whether dir already holds reims-go data.
 func (a *App) CheckDataRoot(dir string) DataRootCheck {
+	a.mu.Lock()
+	loc := a.cfg.Locale
+	a.mu.Unlock()
 	dir = strings.TrimSpace(dir)
 	c := DataRootCheck{Path: dir}
-	if err := validateDataRoot(dir); err != nil {
+	if err := validateDataRoot(dir, loc); err != nil {
 		c.Error = err.Error()
 		return c
 	}
@@ -96,13 +100,13 @@ func (a *App) CheckDataRoot(dir string) DataRootCheck {
 // existing reims-go config there (its runtimes and VMs), records the choice for
 // the next launch and leaves first-launch setup.
 func (a *App) CompleteSetup(dir string) error {
-	dir = filepath.Clean(strings.TrimSpace(dir))
-	if err := validateDataRoot(dir); err != nil {
-		return err
-	}
 	a.mu.Lock()
 	locale := a.cfg.Locale
 	a.mu.Unlock()
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	if err := validateDataRoot(dir, locale); err != nil {
+		return err
+	}
 
 	cfgPath := filepath.Join(dir, "reims-go.json")
 	cfg, err := config.Load(cfgPath)
@@ -135,23 +139,23 @@ func (a *App) CompleteSetup(dir string) error {
 	return nil
 }
 
-func validateDataRoot(dir string) error {
+func validateDataRoot(dir string, loc i18n.Locale) error {
 	if dir == "" {
-		return errors.New("choose a folder")
+		return errors.New(i18n.T(loc, "setup.err.empty"))
 	}
 	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("%s is not a full path", dir)
+		return errors.New(i18n.T(loc, "setup.err.not_abs", dir))
 	}
 	if filepath.Clean(dir) == filepath.VolumeName(dir)+string(filepath.Separator) || filepath.Dir(dir) == dir {
-		return errors.New("choose a folder, not a whole drive")
+		return errors.New(i18n.T(loc, "setup.err.whole_drive"))
 	}
 	if strings.ContainsAny(dir, ",") {
 		// reims-ctl passes kext paths to reims-util as "PATH,MIN,MAX" and refuses ','
 		// (upstream 3731afd reims_util.rs:308-317); the data folder holds them.
-		return errors.New("the folder path can't contain ','")
+		return errors.New(i18n.T(loc, "setup.err.comma"))
 	}
 	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
-		return fmt.Errorf("%s is a file", dir)
+		return errors.New(i18n.T(loc, "setup.err.is_file", dir))
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -59,7 +60,7 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 
 	// Validate clone name and check for name collisions.
 	rep := host.Inspect(cfgCopy.DataRoot)
-	nameCheck := reims.ValidateCreate(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep)
+	nameCheck := reims.ValidateCreateLocalized(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, cfgCopy.Locale)
 	for _, iss := range nameCheck {
 		if iss.Field == "name" {
 			return fmt.Errorf("%s", iss.Message)
@@ -68,7 +69,7 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 	if existing, err := c.List(ctx); err == nil {
 		for _, vm := range existing {
 			if strings.EqualFold(vm.Name, cloneName) {
-				return fmt.Errorf("VM %q already exists", cloneName)
+				return fmt.Errorf("%s", i18n.T(cfgCopy.Locale, "validate.name_taken", cloneName))
 			}
 		}
 	}

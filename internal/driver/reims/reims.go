@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/opencore"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
@@ -167,59 +168,64 @@ func ParseSizeGB(raw string) (float64, bool) {
 
 // ValidateCreate performs pre-save validation aligned with VZVirtualMachineConfiguration.validate().
 func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
+	return ValidateCreateLocalized(o, rep, i18n.EnUS)
+}
+
+// ValidateCreateLocalized performs pre-save validation with localized issue messages.
+func ValidateCreateLocalized(o CreateOpts, rep host.Report, loc i18n.Locale) []ValidationIssue {
 	var issues []ValidationIssue
 	name := strings.TrimSpace(o.Name)
 	if !reVMName.MatchString(name) {
-		issues = append(issues, ValidationIssue{Field: "name", Code: "invalid_name", Message: "VM name must start with a letter/digit and use only A-Z, 0-9, ., _, -"})
+		issues = append(issues, ValidationIssue{Field: "name", Code: "invalid_name", Message: i18n.T(loc, "validate.invalid_name")})
 	}
 	if o.CPUs < 1 || (rep.LogicalCPUs > 0 && o.CPUs > rep.LogicalCPUs) {
-		issues = append(issues, ValidationIssue{Field: "cpus", Code: "invalid_cpus", Message: fmt.Sprintf("vCPUs must be between 1 and %d", max(rep.LogicalCPUs, 1))})
+		issues = append(issues, ValidationIssue{Field: "cpus", Code: "invalid_cpus", Message: i18n.T(loc, "validate.invalid_cpus", max(rep.LogicalCPUs, 1))})
 	}
 	if o.Memory != "" {
 		memGB, ok := ParseSizeGB(o.Memory)
 		if !ok || memGB < 2 {
-			issues = append(issues, ValidationIssue{Field: "memory", Code: "invalid_memory", Message: "Memory must be at least 2G (e.g. 8G, 16G)"})
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "invalid_memory", Message: i18n.T(loc, "validate.invalid_memory")})
 		} else if rep.TotalRAMGB > 0 && memGB > rep.TotalRAMGB*0.85 {
-			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_host", Message: fmt.Sprintf("Memory %.0fG exceeds safe host limit (host total %.1f GB)", memGB, rep.TotalRAMGB)})
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_host", Message: i18n.T(loc, "validate.memory_exceeds_host", memGB, rep.TotalRAMGB)})
 		} else if rep.CommitLimitGB > 0 && memGB+host.StartMarginGB > rep.CommitLimitGB-2 {
-			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_commit", Message: fmt.Sprintf("Memory %.0fG can't fit in Windows' commit limit (%.1f GB including the page file); choose %.0fG or less", memGB, rep.CommitLimitGB, host.RecommendedMemoryGB(rep))})
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_commit", Message: i18n.T(loc, "validate.memory_exceeds_commit", memGB, rep.CommitLimitGB, host.RecommendedMemoryGB(rep))})
 		}
 	}
 	if o.Offline && strings.TrimSpace(o.MacOS) == "" {
-		issues = append(issues, ValidationIssue{Field: "macos", Code: "missing_release", Message: "Choose the macOS release to install offline"})
+		issues = append(issues, ValidationIssue{Field: "macos", Code: "missing_release", Message: i18n.T(loc, "validate.missing_release")})
 	}
 	if o.Disk == "" && o.DiskSize != "" {
 		diskGB, ok := ParseSizeGB(o.DiskSize)
 		if !ok || diskGB < 32 {
-			issues = append(issues, ValidationIssue{Field: "disk_size", Code: "invalid_disk_size", Message: "New disk size must be at least 32G (recommended 128G)"})
+			issues = append(issues, ValidationIssue{Field: "disk_size", Code: "invalid_disk_size", Message: i18n.T(loc, "validate.invalid_disk_size")})
 		}
 	}
 	if o.Disk != "" {
 		if _, err := os.Stat(o.Disk); err != nil {
-			issues = append(issues, ValidationIssue{Field: "disk", Code: "disk_not_found", Message: "Selected disk image file does not exist"})
+			issues = append(issues, ValidationIssue{Field: "disk", Code: "disk_not_found", Message: i18n.T(loc, "validate.disk_not_found")})
 		}
 	}
 	if dc := strings.ToLower(strings.TrimSpace(o.DiskController)); dc != "" && dc != "nvme" && dc != "ahci" && dc != "virtio" {
-		issues = append(issues, ValidationIssue{Field: "disk_controller", Code: "invalid_disk_controller", Message: "Disk controller must be nvme, ahci, or virtio"})
+		issues = append(issues, ValidationIssue{Field: "disk_controller", Code: "invalid_disk_controller", Message: i18n.T(loc, "validate.invalid_disk_controller")})
 	}
 	if o.Installer != "" {
 		if _, err := os.Stat(o.Installer); err != nil {
-			issues = append(issues, ValidationIssue{Field: "installer", Code: "installer_not_found", Message: "Selected installer image file does not exist"})
+			issues = append(issues, ValidationIssue{Field: "installer", Code: "installer_not_found", Message: i18n.T(loc, "validate.installer_not_found")})
 		}
 	}
 	if o.GPU != "" && o.GPU != "auto" && strings.HasSuffix(strings.ToLower(o.GPU), ".json") {
 		if _, err := os.Stat(o.GPU); err != nil {
-			issues = append(issues, ValidationIssue{Field: "gpu", Code: "gpu_icd_not_found", Message: "Selected Vulkan ICD JSON file does not exist"})
+			issues = append(issues, ValidationIssue{Field: "gpu", Code: "gpu_icd_not_found", Message: i18n.T(loc, "validate.gpu_icd_not_found")})
 		}
 	}
 	if o.Resolution != "" && !reRes.MatchString(strings.TrimSpace(o.Resolution)) {
-		issues = append(issues, ValidationIssue{Field: "resolution", Code: "invalid_resolution", Message: "Resolution must match WIDTHxHEIGHT (e.g. 1920x1080)"})
+		issues = append(issues, ValidationIssue{Field: "resolution", Code: "invalid_resolution", Message: i18n.T(loc, "validate.invalid_resolution")})
 	}
 	if o.Displays != 0 && (o.Displays < 1 || o.Displays > 4) {
-		issues = append(issues, ValidationIssue{Field: "displays", Code: "invalid_displays", Message: "Displays must be between 1 and 4"})
+		issues = append(issues, ValidationIssue{Field: "displays", Code: "invalid_displays", Message: i18n.T(loc, "validate.invalid_displays")})
 	}
 	if o.SSHPort < 0 || o.SSHPort > 65535 {
-		issues = append(issues, ValidationIssue{Field: "ssh_port", Code: "invalid_ssh_port", Message: "SSH port must be 0..65535"})
+		issues = append(issues, ValidationIssue{Field: "ssh_port", Code: "invalid_ssh_port", Message: i18n.T(loc, "validate.invalid_ssh_port")})
 	}
 	if strings.TrimSpace(o.GuestLang) != "" {
 		if _, err := opencore.NormalizeGuestLang(o.GuestLang); err != nil {
@@ -231,49 +237,54 @@ func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
 
 // ValidateSet validates configuration edits before invoking `reims-ctl set`.
 func ValidateSet(o SetOpts, current VMDetail, rep host.Report) []ValidationIssue {
+	return ValidateSetLocalized(o, current, rep, i18n.EnUS)
+}
+
+// ValidateSetLocalized validates configuration edits with localized issue messages.
+func ValidateSetLocalized(o SetOpts, current VMDetail, rep host.Report, loc i18n.Locale) []ValidationIssue {
 	var issues []ValidationIssue
 	if strings.TrimSpace(o.Name) == "" {
-		issues = append(issues, ValidationIssue{Field: "name", Code: "missing_name", Message: "VM name is required"})
+		issues = append(issues, ValidationIssue{Field: "name", Code: "missing_name", Message: i18n.T(loc, "validate.missing_name")})
 	}
 	if o.CPUs != 0 && (o.CPUs < 1 || (rep.LogicalCPUs > 0 && o.CPUs > rep.LogicalCPUs)) {
-		issues = append(issues, ValidationIssue{Field: "cpus", Code: "invalid_cpus", Message: fmt.Sprintf("vCPUs must be between 1 and %d", max(rep.LogicalCPUs, 1))})
+		issues = append(issues, ValidationIssue{Field: "cpus", Code: "invalid_cpus", Message: i18n.T(loc, "validate.invalid_cpus", max(rep.LogicalCPUs, 1))})
 	}
 	if o.Memory != "" {
 		memGB, ok := ParseSizeGB(o.Memory)
 		if !ok || memGB < 2 {
-			issues = append(issues, ValidationIssue{Field: "memory", Code: "invalid_memory", Message: "Memory must be at least 2G"})
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "invalid_memory", Message: i18n.T(loc, "validate.invalid_memory")})
 		} else if rep.TotalRAMGB > 0 && memGB > rep.TotalRAMGB*0.85 {
-			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_host", Message: fmt.Sprintf("Memory %.0fG exceeds safe host limit (%.1f GB total)", memGB, rep.TotalRAMGB)})
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_host", Message: i18n.T(loc, "validate.memory_exceeds_host", memGB, rep.TotalRAMGB)})
 		} else if rep.CommitLimitGB > 0 && memGB+host.StartMarginGB > rep.CommitLimitGB-2 {
-			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_commit", Message: fmt.Sprintf("Memory %.0fG can't fit in Windows' commit limit (%.1f GB including the page file); choose %.0fG or less", memGB, rep.CommitLimitGB, host.RecommendedMemoryGB(rep))})
+			issues = append(issues, ValidationIssue{Field: "memory", Code: "memory_exceeds_commit", Message: i18n.T(loc, "validate.memory_exceeds_commit", memGB, rep.CommitLimitGB, host.RecommendedMemoryGB(rep))})
 		}
 	}
 	if o.Graphics != "" && current.Graphics != "" && o.Graphics != current.Graphics && current.State == "running" {
-		issues = append(issues, ValidationIssue{Field: "graphics", Code: "graphics_requires_stop", Message: "Stop the VM before switching graphics type (OpenCore must be rebuilt)"})
+		issues = append(issues, ValidationIssue{Field: "graphics", Code: "graphics_requires_stop", Message: i18n.T(loc, "validate.graphics_requires_stop")})
 	}
 	if o.DiskController != "" && current.HasInstaller {
-		issues = append(issues, ValidationIssue{Field: "disk_controller", Code: "eject_before_controller_change", Message: "Eject the macOS installer before changing disk controller"})
+		issues = append(issues, ValidationIssue{Field: "disk_controller", Code: "eject_before_controller_change", Message: i18n.T(loc, "validate.eject_before_controller_change")})
 	}
 	if o.GPU != "" && o.GPU != "auto" && strings.HasSuffix(strings.ToLower(o.GPU), ".json") {
 		if _, err := os.Stat(o.GPU); err != nil {
-			issues = append(issues, ValidationIssue{Field: "gpu", Code: "gpu_icd_not_found", Message: "Selected Vulkan ICD JSON file does not exist"})
+			issues = append(issues, ValidationIssue{Field: "gpu", Code: "gpu_icd_not_found", Message: i18n.T(loc, "validate.gpu_icd_not_found")})
 		}
 	}
 	if o.Resolution != "" && !reRes.MatchString(strings.TrimSpace(o.Resolution)) {
-		issues = append(issues, ValidationIssue{Field: "resolution", Code: "invalid_resolution", Message: "Resolution must match WIDTHxHEIGHT"})
+		issues = append(issues, ValidationIssue{Field: "resolution", Code: "invalid_resolution", Message: i18n.T(loc, "validate.invalid_resolution")})
 	}
 	if o.Displays != 0 && (o.Displays < 1 || o.Displays > 4) {
-		issues = append(issues, ValidationIssue{Field: "displays", Code: "invalid_displays", Message: "Displays must be between 1 and 4"})
+		issues = append(issues, ValidationIssue{Field: "displays", Code: "invalid_displays", Message: i18n.T(loc, "validate.invalid_displays")})
 	}
 	if o.SSHPort != nil && (*o.SSHPort < 0 || *o.SSHPort > 65535) {
-		issues = append(issues, ValidationIssue{Field: "ssh_port", Code: "invalid_ssh_port", Message: "SSH port must be 0..65535"})
+		issues = append(issues, ValidationIssue{Field: "ssh_port", Code: "invalid_ssh_port", Message: i18n.T(loc, "validate.invalid_ssh_port")})
 	}
 	if o.AudioBackend != "" {
 		ab := strings.ToLower(strings.TrimSpace(o.AudioBackend))
 		switch ab {
 		case "auto", "dsound", "none", "wav", "dbus", "pipewire", "pa", "alsa", "sdl", "coreaudio":
 		default:
-			issues = append(issues, ValidationIssue{Field: "audio_backend", Code: "invalid_audio_backend", Message: fmt.Sprintf("Unsupported audio backend %q", o.AudioBackend)})
+			issues = append(issues, ValidationIssue{Field: "audio_backend", Code: "invalid_audio_backend", Message: i18n.T(loc, "validate.invalid_audio_backend", o.AudioBackend)})
 		}
 	}
 	if strings.TrimSpace(o.GuestLang) != "" {

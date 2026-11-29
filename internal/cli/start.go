@@ -36,7 +36,7 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	}
 	if d.State == "running" {
 		// Preparation rewrites extra-args and the OpenCore image; never under a live VM.
-		return fmt.Errorf("%s is already running", name)
+		return fmt.Errorf("%s", i18n.T(cfg.Locale, "vm.already_running", name))
 	}
 	if err := prep.CheckMemory(d.Memory, rep); err != nil {
 		return err

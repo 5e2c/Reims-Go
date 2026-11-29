@@ -17,6 +17,10 @@
   <a href="./docs/roadmap.md">路线图</a>
 </p>
 
+<p align="center">
+  <strong>简体中文</strong> · <a href="./README.en.md">English</a>
+</p>
+
 <br />
 
 <p align="center">
@@ -54,7 +58,7 @@ Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 
 - **一眼看清状态** — 页面上有屏幕预览，以及 CPU、内存、磁盘的实时占用；一键截屏并复制。
 - **常驻托盘** — 关掉窗口后剪贴板和共享照常工作，可以从托盘启动或关闭虚拟机，也可以让 macOS 保持唤醒。
 - **随时修改设置** — 虚拟机运行时也能改设置，界面会说明改动是立即生效还是下次启动生效；一键进入或退出恢复模式。
-- **浅色、深色外观，中英双语**。
+- **浅色、深色外观，中英双语** — 首次启动自动识别 Windows 系统语言。
 
 ### 性能
 
