@@ -142,7 +142,8 @@ func TestOwnedGuide(t *testing.T) {
 		t.Fatal("double click repeated the action")
 	}
 
-	// Verify body and control labels fit cleanly across locales, themes, kinds and pages.
+	// Verify body, spacing, alignment rails, non-overlap and control labels across
+	// every locale, kind and page.
 	for _, loc := range []i18n.Locale{i18n.ZhCN, i18n.EnUS} {
 		g.Locale = loc
 		g.Theme = ThemeLight
@@ -158,70 +159,150 @@ func TestOwnedGuide(t *testing.T) {
 					t.Fatal(err)
 				}
 				c := g.content(p, detail)
+				st := getPanelState(w.hwnd)
+				if st == nil {
+					t.Fatalf("missing panelState for page %s", p)
+				}
+				dpi := st.dpi
 				if p == compact {
 					if ctrl, _, _ := getItem.Call(w.hwnd, idFold); ctrl != 0 {
-						checkSingleLineFits(t, ctrl, c.right, 500, 1, 1, 22)
+						checkSingleLineFits(t, ctrl, c.right, dp(dpi, 25))
 					}
 				} else {
+					checkCardGeometry(t, w.hwnd, st, p, c)
 					if body, _, _ := getItem.Call(w.hwnd, idBody); body != 0 {
-						checkTextFits(t, body, c.body)
+						checkBodyFits(t, body, st, c.body)
 					}
 					if title, _, _ := getItem.Call(w.hwnd, idTitle); title != 0 {
-						checkSingleLineFits(t, title, c.title, 600, 6, 5, 0)
+						checkSingleLineFits(t, title, c.title, 0)
 					}
 					if right, _, _ := getItem.Call(w.hwnd, idRight); right != 0 && c.right != "" {
-						checkSingleLineFits(t, right, c.right, 600, 1, 1, 12)
+						checkSingleLineFits(t, right, c.right, dp(dpi, 20))
 					}
 					if left, _, _ := getItem.Call(w.hwnd, idLeft); left != 0 && c.left != "" {
-						checkSingleLineFits(t, left, c.left, 500, 1, 1, 12)
+						checkSingleLineFits(t, left, c.left, dp(dpi, 20))
+					}
+					if extra, _, _ := getItem.Call(w.hwnd, idExtra); extra != 0 && c.extra != "" {
+						checkSingleLineFits(t, extra, c.extra, dp(dpi, 12))
+					}
+					if fold, _, _ := getItem.Call(w.hwnd, idFold); fold != 0 && c.fold != "" {
+						checkSingleLineFits(t, fold, c.fold, dp(dpi, 12))
+					}
+					if jump, _, _ := getItem.Call(w.hwnd, idJump); jump != 0 && c.jump != "" {
+						checkSingleLineFits(t, jump, c.jump, dp(dpi, 24))
 					}
 					if hint, _, _ := getItem.Call(w.hwnd, idInputHint); hint != 0 && c.inputHint != "" {
-						checkSingleLineFits(t, hint, c.inputHint, 400, 1, 1, 0)
+						checkSingleLineFits(t, hint, c.inputHint, 0)
 					}
 				}
 				w.close()
 			}
 		}
 	}
-}
-
-func checkTextFits(t *testing.T, label uintptr, text string) {
-	t.Helper()
-	dc, _, _ := user32.NewProc("GetDC").Call(label)
-	defer user32.NewProc("ReleaseDC").Call(label, dc)
-	font, _, _ := sendMessage.Call(label, 0x0031, 0, 0) // WM_GETFONT
-	old, _, _ := selectGDI.Call(dc, font)
-	defer selectGDI.Call(dc, old)
-	var available rect
-	getClientRect.Call(label, uintptr(unsafe.Pointer(&available)))
-	needed := available
-	s, _ := syscall.UTF16FromString(text)
-	drawText.Call(dc, uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)-1), uintptr(unsafe.Pointer(&needed)), 0x410) // DT_CALCRECT | DT_WORDBREAK
-	if needed.bottom > available.bottom || needed.right > available.right {
-		t.Errorf("text needs %+v, have %+v: %s", needed, available, text)
+	panelStatesMu.RLock()
+	leaked := len(panelStates)
+	panelStatesMu.RUnlock()
+	if leaked != 0 {
+		t.Fatalf("leaked %d panelStates after close", leaked)
 	}
 }
 
-func checkSingleLineFits(t *testing.T, ctrl uintptr, text string, weight, num, den, padX int32) {
+func childRectInParent(parent, child uintptr) rect {
+	var r rect
+	getWindowRect.Call(child, uintptr(unsafe.Pointer(&r)))
+	var p rect
+	getWindowRect.Call(parent, uintptr(unsafe.Pointer(&p)))
+	return rect{left: r.left - p.left, top: r.top - p.top, right: r.right - p.left, bottom: r.bottom - p.top}
+}
+
+func checkCardGeometry(t *testing.T, hwnd uintptr, st *panelState, p page, c content) {
 	t.Helper()
-	dc, _, _ := user32.NewProc("GetDC").Call(ctrl)
-	defer user32.NewProc("ReleaseDC").Call(ctrl, dc)
-	font, _, _ := sendMessage.Call(ctrl, 0x0031, 0, 0)
-	useFont := font
-	var custom uintptr
-	if font != 0 {
-		var lf logFontW
-		if n, _, _ := getObjectW.Call(font, unsafe.Sizeof(lf), uintptr(unsafe.Pointer(&lf))); n != 0 {
-			lf.weight = weight
-			lf.height = lf.height * num / den
-			if f, _, _ := createFontIndirectW.Call(uintptr(unsafe.Pointer(&lf))); f != 0 {
-				custom = f
-				useFont = f
-				defer deleteGDI.Call(custom)
+	var card rect
+	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&card)))
+	dpi := st.dpi
+	padX := dp(dpi, 16)
+	rightRail := card.right - padX
+
+	type itemBox struct {
+		id uintptr
+		r  rect
+	}
+	var boxes []itemBox
+	ids := []uintptr{idStage, idFold, idTitle, idBody, idCode, idInputHint, idLeft, idExtra, idRight, idJump}
+	for _, id := range ids {
+		ctrl, _, _ := getDlgItem.Call(hwnd, id)
+		if ctrl == 0 {
+			continue
+		}
+		r := childRectInParent(hwnd, ctrl)
+		if r.left < 0 || r.top < 0 || r.right > card.right || r.bottom > card.bottom {
+			t.Errorf("page=%s ctrl=%d out of card %+v: %+v", p, id, card, r)
+		}
+		switch id {
+		case idStage, idTitle, idBody, idCode, idInputHint:
+			if r.left != padX {
+				t.Errorf("page=%s ctrl=%d left=%d want padX=%d", p, id, r.left, padX)
+			}
+		case idFold:
+			// Fold text right edge aligns optically with rightRail (box extends +dp(8) for symmetric hover pill).
+			if r.right-dp(dpi, 8) != rightRail {
+				t.Errorf("page=%s fold text right=%d want rightRail=%d", p, r.right-dp(dpi, 8), rightRail)
+			}
+		case idRight:
+			if r.right != rightRail {
+				t.Errorf("page=%s primary right=%d want rightRail=%d", p, r.right, rightRail)
+			}
+			if r.bottom-r.top != dp(dpi, 31) {
+				t.Errorf("page=%s primary height=%d want %d", p, r.bottom-r.top, dp(dpi, 31))
+			}
+		case idLeft:
+			if r.bottom-r.top != dp(dpi, 31) {
+				t.Errorf("page=%s secondary height=%d want %d", p, r.bottom-r.top, dp(dpi, 31))
+			}
+			if !c.isConfirm && c.right != "" && r.left != padX {
+				t.Errorf("page=%s left button x=%d want padX=%d", p, r.left, padX)
+			}
+		case idJump:
+			if r.left+dp(dpi, 8) != padX || r.right-dp(dpi, 8) != rightRail {
+				t.Errorf("page=%s jump text rails (%d,%d) want (%d,%d)", p, r.left+dp(dpi, 8), r.right-dp(dpi, 8), padX, rightRail)
+			}
+		}
+		boxes = append(boxes, itemBox{id: id, r: r})
+	}
+	for i := 0; i < len(boxes); i++ {
+		for j := i + 1; j < len(boxes); j++ {
+			a, b := boxes[i].r, boxes[j].r
+			if a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top {
+				t.Errorf("page=%s controls %d (%+v) and %d (%+v) overlap", p, boxes[i].id, a, boxes[j].id, b)
 			}
 		}
 	}
-	old, _, _ := selectGDI.Call(dc, useFont)
+}
+
+func checkBodyFits(t *testing.T, label uintptr, st *panelState, text string) {
+	t.Helper()
+	var available rect
+	getClientRect.Call(label, uintptr(unsafe.Pointer(&available)))
+	wantH := max(st.bodyLineH, int32(len(st.bodyLines))*st.bodyLineH)
+	if available.bottom != wantH {
+		t.Errorf("body height=%d want exact %d (%d lines)", available.bottom, wantH, len(st.bodyLines))
+	}
+	dc, _, _ := user32.NewProc("GetDC").Call(label)
+	defer user32.NewProc("ReleaseDC").Call(label, dc)
+	font, _, _ := sendMessage.Call(label, 0x0031, 0, 0) // WM_GETFONT
+	for _, line := range st.bodyLines {
+		if w := measureLineWidth(dc, font, line); w > available.right {
+			t.Errorf("wrapped body line %q width %d exceeds %d (full=%q)", line, w, available.right, text)
+		}
+	}
+}
+
+func checkSingleLineFits(t *testing.T, ctrl uintptr, text string, padX int32) {
+	t.Helper()
+	dc, _, _ := user32.NewProc("GetDC").Call(ctrl)
+	defer user32.NewProc("ReleaseDC").Call(ctrl, dc)
+	font, _, _ := sendMessage.Call(ctrl, 0x0031, 0, 0) // WM_GETFONT
+	old, _, _ := selectGDI.Call(dc, font)
 	defer selectGDI.Call(dc, old)
 	var available rect
 	getClientRect.Call(ctrl, uintptr(unsafe.Pointer(&available)))
@@ -308,15 +389,18 @@ func TestWinEventFollowsOwner(t *testing.T) {
 	var initial rect
 	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&initial)))
 	overlayW := initial.right - initial.left
+	dpi := windowDPI(owner)
+	marginX := dp(dpi, 16)
+	offsetY := dp(dpi, 40)
 
 	// 1. Move owner window: overlay should follow via EVENT_OBJECT_LOCATIONCHANGE with no timer.
 	newX, newY := offX+240, offY+130
 	setWindowPos.Call(owner, 0, uintptr(newX), uintptr(newY), 0, 0, 0x0015) // SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE
-	waitForOrigin(newX+1280-overlayW-12, newY+42, "after move")
+	waitForOrigin(newX+1280-overlayW-marginX, newY+offsetY, "after move")
 
 	// 2. Resize owner window: overlay should stay pinned to the new top-right corner.
 	setWindowPos.Call(owner, 0, 0, 0, 960, 600, 0x0016) // SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE
-	waitForOrigin(newX+960-overlayW-12, newY+42, "after resize")
+	waitForOrigin(newX+960-overlayW-marginX, newY+offsetY, "after resize")
 
 	// 3. Disabling owner (e.g., guest modal dialog) causes followOwner to hide the overlay.
 	enableWindow := user32.NewProc("EnableWindow")

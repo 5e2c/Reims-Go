@@ -133,8 +133,11 @@ func (w *panel) targetOrigin(hwnd uintptr) (int32, int32, bool) {
 	getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&bounds)))
 	width := bounds.right - bounds.left
 	height := bounds.bottom - bounds.top
-	x := origin.x + max(0, client.right-width-12)
-	y := origin.y + min(42, max(0, client.bottom-height))
+	dpi := windowDPI(w.owner)
+	marginX := dp(dpi, 16)
+	offsetY := dp(dpi, 40)
+	x := origin.x + max(0, client.right-width-marginX)
+	y := origin.y + min(offsetY, max(0, client.bottom-height))
 	return x, y, true
 }
 
@@ -312,6 +315,12 @@ func (w *panel) sync(fg uintptr, g Guide, p page, failure string) error {
 		}
 		if p == compact {
 			flags |= dialogCompact
+		}
+		if loc == i18n.ZhCN {
+			flags |= dialogZh
+		}
+		if c.isConfirm {
+			flags |= dialogConfirm
 		}
 		hwnd, _, err := createDialog.Call(0, uintptr(unsafe.Pointer(&template[0])), w.owner, dialogProc, flags)
 		if hwnd == 0 {
