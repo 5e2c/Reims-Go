@@ -34,10 +34,12 @@ var typing = struct {
 	busy         map[string]bool
 	lastHintAt   map[string]time.Time
 	remoteQueues map[string]chan remoteTextItem
+	closing      map[string]bool
 }{
 	busy:         map[string]bool{},
 	lastHintAt:   map[string]time.Time{},
 	remoteQueues: map[string]chan remoteTextItem{},
+	closing:      map[string]bool{},
 }
 
 // ErrNotTypeable is what the UI matches to show its own message.
@@ -184,15 +186,48 @@ func (a *App) injectRemoteText(vmName, vmDir, text string) {
 		typing.remoteQueues[vmName] = ch
 		go a.runRemoteTextQueue(vmName, ch)
 	}
-	typing.mu.Unlock()
-
+	if typing.closing[vmName] {
+		typing.mu.Unlock()
+		return
+	}
+	// releaseVMTyping closes ch under this lock. Keep the nonblocking send
+	// inside the same critical section as the closing check.
 	select {
 	case ch <- remoteTextItem{vmDir: vmDir, text: text}:
 	default:
 	}
+	typing.mu.Unlock()
+}
+
+func releaseVMTyping(vmName string) {
+	typing.mu.Lock()
+	names := []string{vmName}
+	if vmName == "" {
+		names = make([]string, 0, len(typing.remoteQueues))
+		for name := range typing.remoteQueues {
+			names = append(names, name)
+		}
+	}
+	for _, name := range names {
+		ch := typing.remoteQueues[name]
+		if ch == nil {
+			delete(typing.lastHintAt, name)
+		} else if !typing.closing[name] {
+			typing.closing[name] = true
+			close(ch)
+		}
+	}
+	typing.mu.Unlock()
 }
 
 func (a *App) runRemoteTextQueue(vmName string, ch <-chan remoteTextItem) {
+	defer func() {
+		typing.mu.Lock()
+		delete(typing.remoteQueues, vmName)
+		delete(typing.lastHintAt, vmName)
+		delete(typing.closing, vmName)
+		typing.mu.Unlock()
+	}()
 	for item := range ch {
 		dir := item.vmDir
 		combined := item.text
@@ -201,7 +236,10 @@ func (a *App) runRemoteTextQueue(vmName string, ch <-chan remoteTextItem) {
 		if !isControlOnlyText(combined) {
 			for draining := true; draining; {
 				select {
-				case next := <-ch:
+				case next, ok := <-ch:
+					if !ok {
+						return // the VM was removed while draining the queue
+					}
 					if isControlOnlyText(next.text) {
 						_, _ = a.injectTextIntoVM(vmName, dir, combined, true)
 						combined = next.text

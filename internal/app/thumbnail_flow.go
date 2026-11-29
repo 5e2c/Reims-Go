@@ -33,7 +33,10 @@ const thumbWidth = 640
 
 // thumbLocks keeps one capture per VM in flight: QMP serves a single client
 // and the page polls on a timer.
-var thumbLocks sync.Map // name → *sync.Mutex
+var thumbLocks = struct {
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}{locks: make(map[string]*sync.Mutex)}
 
 func (a *App) thumbPath(name string) string {
 	a.mu.Lock()
@@ -42,12 +45,35 @@ func (a *App) thumbPath(name string) string {
 	return filepath.Join(dir, "thumbs", name+".jpg")
 }
 
+func vmThumbLock(name string) *sync.Mutex {
+	thumbLocks.mu.Lock()
+	defer thumbLocks.mu.Unlock()
+	mu := thumbLocks.locks[name]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		thumbLocks.locks[name] = mu
+	}
+	return mu
+}
+
+// releaseVMThumbnail waits for an in-flight capture before releasing its lock,
+// so an old request cannot install a new lock after the VM has been deleted.
+func releaseVMThumbnail(name string) {
+	mu := vmThumbLock(name)
+	mu.Lock()
+	thumbLocks.mu.Lock()
+	if thumbLocks.locks[name] == mu {
+		delete(thumbLocks.locks, name)
+	}
+	thumbLocks.mu.Unlock()
+	mu.Unlock()
+}
+
 // GetVMThumbnail returns the VM's screen: a fresh frame while it runs, else
 // the last one saved. An empty DataURL means there is no frame to show.
 func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
 	path := a.thumbPath(name)
-	l, _ := thumbLocks.LoadOrStore(name, &sync.Mutex{})
-	mu := l.(*sync.Mutex)
+	mu := vmThumbLock(name)
 	if mu.TryLock() {
 		defer mu.Unlock()
 		if t, ok := a.captureThumb(name, path); ok {
@@ -77,8 +103,7 @@ func (a *App) CopyVMScreenshot(name string) error {
 	if !ok || vm.State != "running" || vm.Dir == "" {
 		return fmt.Errorf("VM %s is not running", name)
 	}
-	l, _ := thumbLocks.LoadOrStore(name, &sync.Mutex{})
-	mu := l.(*sync.Mutex)
+	mu := vmThumbLock(name)
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -144,11 +169,11 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 	if err != nil {
 		return VMThumbnail{}, false
 	}
-	img, err := thumb.Load(raw, format)
-	if err != nil || thumb.Blank(img) {
+	img, err := thumb.LoadPreview(raw, format, thumbWidth)
+	if err != nil || img == nil {
 		return VMThumbnail{}, false
 	}
-	jpg, err := thumb.JPEG(thumb.Scale(img, thumbWidth), 80)
+	jpg, err := thumb.JPEG(img, 80)
 	if err != nil {
 		return VMThumbnail{}, false
 	}

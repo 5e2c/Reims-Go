@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -29,13 +30,30 @@ type StorageBreakdown struct {
 	VMs             []VMStorageItem `json:"vms"`
 }
 
+// vmDirectory finds a VM's folder from the list pollVMs already holds, so
+// per-VM file reads (the note) don't each run `reims-ctl show`; it falls
+// back to show when the list has no entry or no folder for it.
+func (a *App) vmDirectory(name string) string {
+	if vms, err := a.polledVMs(context.Background()); err == nil {
+		for _, vm := range vms {
+			if vm.Name == name && vm.Dir != "" {
+				return vm.Dir
+			}
+		}
+	}
+	if d, err := a.GetVMDetail(name); err == nil {
+		return d.Directory
+	}
+	return ""
+}
+
 // GetVMNote returns the optional single-line note saved for a VM.
 func (a *App) GetVMNote(name string) string {
-	d, err := a.GetVMDetail(name)
-	if err != nil || d.Directory == "" {
+	dir := a.vmDirectory(name)
+	if dir == "" {
 		return ""
 	}
-	b, err := os.ReadFile(filepath.Join(d.Directory, vmNoteFileName))
+	b, err := os.ReadFile(filepath.Join(dir, vmNoteFileName))
 	if err != nil {
 		return ""
 	}
@@ -45,14 +63,11 @@ func (a *App) GetVMNote(name string) string {
 // SetVMNote stores a short single-line note next to the VM directory.
 func (a *App) SetVMNote(name, note string) error {
 	note = sanitizeVMNote(note)
-	d, err := a.GetVMDetail(name)
-	if err != nil {
-		return err
-	}
-	if d.Directory == "" {
+	dir := a.vmDirectory(name)
+	if dir == "" {
 		return fmt.Errorf("VM directory not found")
 	}
-	p := filepath.Join(d.Directory, vmNoteFileName)
+	p := filepath.Join(dir, vmNoteFileName)
 	if note == "" {
 		_ = os.Remove(p)
 		return nil

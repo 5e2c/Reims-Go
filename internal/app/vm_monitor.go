@@ -50,12 +50,15 @@ func stopAllVMMonitors() {
 }
 
 func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Time) {
-	stopVMMonitor(name)
 	if detail.Directory == "" {
+		stopVMMonitor(name)
 		return
 	}
 	ctx, cancel := context.WithCancel(a.baseCtx())
 	vmMonitors.mu.Lock()
+	if cur, ok := vmMonitors.entries[name]; ok {
+		cur.cancel()
+	}
 	vmMonitors.seq++
 	myID := vmMonitors.seq
 	vmMonitors.entries[name] = struct {
@@ -83,9 +86,8 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 		diskPath := filepath.Join(detail.Directory, "disk.qcow2")
 
 		// Only read logs belonging to this boot (ignore files last touched before StartVM).
-		serialOff := initialLogOffset(serialPath, startAt)
-		qemuOff := initialLogOffset(qemuPath, startAt)
-		var serialPartial, qemuPartial string
+		serial := logTail{offset: initialLogOffset(serialPath, startAt)}
+		qemu := logTail{offset: initialLogOffset(qemuPath, startAt)}
 		seenEvents := map[string]bool{}
 
 		lastDiskSize := fileSizeBytes(diskPath)
@@ -105,16 +107,13 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 			case <-ctx.Done():
 				return
 			case <-logTicker.C:
-				var newLines []string
-				serialOff, serialPartial, newLines = readNewLogLines(serialPath, serialOff, serialPartial)
-				for _, line := range newLines {
+				for _, line := range serial.read(serialPath) {
 					if key, msg := parseSerialMilestone(loc, line); msg != "" && !seenEvents[key] {
 						seenEvents[key] = true
 						a.emitLog(name, msg)
 					}
 				}
-				qemuOff, qemuPartial, newLines = readNewLogLines(qemuPath, qemuOff, qemuPartial)
-				for _, line := range newLines {
+				for _, line := range qemu.read(qemuPath) {
 					if key, msg := parseQemuMilestone(loc, line); msg != "" {
 						if key != "" && seenEvents[key] {
 							continue
@@ -215,44 +214,57 @@ func initialLogOffset(path string, startAt time.Time) int64 {
 	return 0
 }
 
-func readNewLogLines(path string, offset int64, partial string) (int64, string, []string) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return offset, partial, nil
-	}
-	// Log rotated or recreated (e.g., new boot overwrote serial.log / qemu.log).
-	if info.Size() < offset {
-		offset = 0
-		partial = ""
-	}
-	if info.Size() == offset {
-		return offset, partial, nil
-	}
+const maxMonitorLine = 64 << 10
+
+type logTail struct {
+	offset   int64
+	partial  string
+	skipping bool // an oversized line continues into the next read
+}
+
+func (t *logTail) read(path string) []string {
 	f, err := os.Open(path)
 	if err != nil {
-		return offset, partial, nil
+		return nil
 	}
 	defer f.Close()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return offset, partial, nil
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	// Log rotated or recreated (e.g., new boot overwrote serial.log / qemu.log).
+	if info.Size() < t.offset {
+		*t = logTail{}
+	}
+	if info.Size() == t.offset {
+		return nil
 	}
 	const maxChunk = 256 * 1024
-	data, err := io.ReadAll(io.LimitReader(f, maxChunk))
-	if err != nil || len(data) == 0 {
-		return offset, partial, nil
+	data := make([]byte, min(info.Size()-t.offset, maxChunk))
+	n, err := f.ReadAt(data, t.offset)
+	if (err != nil && err != io.EOF) || n == 0 {
+		return nil
 	}
-	offset += int64(len(data))
-	combined := partial + string(data)
-	parts := strings.Split(combined, "\n")
-	partial = parts[len(parts)-1]
-	lines := make([]string, 0, len(parts)-1)
-	for _, p := range parts[:len(parts)-1] {
-		s := strings.TrimSpace(strings.TrimRight(p, "\r"))
-		if s != "" {
+	t.offset += int64(n)
+	var lines []string
+	for rest := string(data[:n]); rest != ""; {
+		line, after, complete := strings.Cut(rest, "\n")
+		rest = after
+		if t.skipping || len(t.partial)+len(line) > maxMonitorLine {
+			t.partial = ""
+			t.skipping = !complete
+			continue
+		}
+		if !complete {
+			t.partial = strings.Clone(t.partial + line)
+			break
+		}
+		if s := strings.TrimSpace(t.partial + line); s != "" {
 			lines = append(lines, s)
 		}
+		t.partial = ""
 	}
-	return offset, partial, lines
+	return lines
 }
 
 func parseSerialMilestone(loc i18n.Locale, line string) (key, msg string) {

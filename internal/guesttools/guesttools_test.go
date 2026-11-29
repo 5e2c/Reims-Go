@@ -276,6 +276,26 @@ func TestServerAuthClipboardAndSharedFiles(t *testing.T) {
 	}
 }
 
+func TestUnregisterVMReleasesVMState(t *testing.T) {
+	srv := NewServer(&memClipboard{})
+	cfg := VMConfig{VMName: "deleted-vm", Token: strings.Repeat("a", 64), SharedDir: t.TempDir()}
+	srv.RegisterVM(cfg)
+	if _, err := srv.getOrCreateDAVHandler(cfg.VMName, cfg.SharedDir); err != nil {
+		t.Fatal(err)
+	}
+	srv.mu.Lock()
+	srv.davHandlers[cfg.VMName+"/drives/C"] = srv.davHandlers[cfg.VMName]
+	srv.davRoots[cfg.VMName+"/drives/C"] = `C:\`
+	srv.mu.Unlock()
+
+	srv.UnregisterVM(cfg.VMName)
+	srv.mu.RLock()
+	defer srv.mu.RUnlock()
+	if len(srv.vms) != 0 || len(srv.davHandlers) != 0 || len(srv.davRoots) != 0 {
+		t.Fatalf("VM state remains: vms=%d davHandlers=%d davRoots=%d", len(srv.vms), len(srv.davHandlers), len(srv.davRoots))
+	}
+}
+
 func TestServerWebDAVAuthAndOperations(t *testing.T) {
 	tmp := t.TempDir()
 	vmDir := filepath.Join(tmp, "vm")

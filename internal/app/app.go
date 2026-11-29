@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,6 +176,7 @@ func (a *App) shutdown(ctx context.Context) {
 		_ = gt.Close(shutCtx)
 		cancel()
 	}
+	releaseVMTyping("")
 }
 
 // pollVMs refreshes the VM list every pollBusy while a VM is starting or
@@ -182,7 +184,9 @@ func (a *App) shutdown(ctx context.Context) {
 // Start, stop and delete call wakePoll so their result shows up at once.
 const (
 	pollBusy   = 2 * time.Second
-	pollSteady = 5 * time.Second
+	// Exits are caught at once by watchExits and GUI actions call wakePoll, so
+	// the steady tick only has to notice VMs started or removed elsewhere (CLI).
+	pollSteady = 10 * time.Second
 	// polledMaxAge is how old lastVMs may be for polledVMs to reuse it. It sits
 	// above pollSteady so a poll that runs a little late still counts.
 	polledMaxAge = pollSteady + 3*time.Second
@@ -228,8 +232,6 @@ func (a *App) pollVMs(ctx context.Context) {
 		a.mu.Lock()
 		loc := a.cfg.Locale
 		autoPin := a.cfg.AutoPinPCores
-		a.lastVMs = append([]reims.VMListItem(nil), vms...)
-		a.lastVMsAt = time.Now()
 		tm := a.trayMgr
 		runningCount := 0
 		var b strings.Builder
@@ -261,7 +263,57 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		sig := b.String()
 		ib := a.imeBridge
+		liveVMs := make(map[string]struct{}, len(vms))
+		for _, vm := range vms {
+			liveVMs[vm.Name] = struct{}{}
+		}
+		removedVMs := make(map[string]struct{})
+		for _, vm := range a.lastVMs {
+			if _, ok := liveVMs[vm.Name]; !ok {
+				removedVMs[vm.Name] = struct{}{}
+			}
+		}
+		for name := range a.rebootWatchers {
+			if _, ok := liveVMs[name]; !ok {
+				removedVMs[name] = struct{}{}
+			}
+		}
+		for name := range a.diskPaths {
+			if _, ok := liveVMs[name]; !ok {
+				removedVMs[name] = struct{}{}
+			}
+		}
+		for name := range a.procSamples {
+			if _, ok := liveVMs[name]; !ok {
+				removedVMs[name] = struct{}{}
+			}
+		}
+		maps.DeleteFunc(a.diskPaths, func(name string, _ cachedDiskPath) bool {
+			_, ok := liveVMs[name]
+			return !ok
+		})
+		maps.DeleteFunc(a.procSamples, func(name string, _ host.ProcessSample) bool {
+			_, ok := liveVMs[name]
+			return !ok
+		})
+		gt := a.guestTools
+		a.lastVMs = append([]reims.VMListItem(nil), vms...)
+		a.lastVMsAt = time.Now()
 		a.mu.Unlock()
+		prunePinnedPIDs(pinnedPIDs, vms)
+		for name := range removedVMs {
+			a.mu.Lock()
+			delete(a.transitions, name)
+			delete(a.pendingChanges, name)
+			a.mu.Unlock()
+			stopVMMonitor(name)
+			a.cancelRebootWatcher(name)
+			releaseVMTyping(name)
+			releaseVMThumbnail(name)
+			if gt != nil {
+				gt.UnregisterVM(name)
+			}
+		}
 		if ib != nil {
 			ib.SetTargets(imeTargets)
 		}
@@ -346,6 +398,20 @@ func watchExits(ctx context.Context, vms []reims.VMListItem, watched map[int]boo
 	for pid := range watched {
 		if !running[pid] {
 			delete(watched, pid)
+		}
+	}
+}
+
+func prunePinnedPIDs(pinned map[int]bool, vms []reims.VMListItem) {
+	running := make(map[int]struct{}, len(vms))
+	for _, vm := range vms {
+		if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+			running[*vm.PID] = struct{}{}
+		}
+	}
+	for pid := range pinned {
+		if _, ok := running[pid]; !ok {
+			delete(pinned, pid)
 		}
 	}
 }
@@ -459,7 +525,9 @@ func (a *App) GetState() AppState {
 	rep := host.Inspect(cfgCopy.DataRoot)
 	runtimes, _ := rt.List(&cfgCopy)
 	active, _ := rt.ResolveActive(&cfgCopy)
-	vms, _ := a.listVMsInternal(context.Background())
+	// The poller's list (≤ polledMaxAge old, and invalidated by wakePoll after
+	// start/stop/delete) instead of another `reims-ctl list` per refresh.
+	vms, _ := a.polledVMs(context.Background())
 
 	var activePatches []string
 	if active != nil {
@@ -1090,7 +1158,14 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	delete(a.pendingChanges, name)
 	delete(a.transitions, name)
 	delete(a.diskPaths, name)
+	delete(a.procSamples, name)
+	gt := a.guestTools
 	a.mu.Unlock()
+	releaseVMTyping(name)
+	releaseVMThumbnail(name)
+	if gt != nil {
+		gt.UnregisterVM(name)
+	}
 	a.wakePoll()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil

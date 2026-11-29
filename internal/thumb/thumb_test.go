@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -39,6 +41,24 @@ func TestDecodePPM(t *testing.T) {
 func TestDecodePPMRejectsP3(t *testing.T) {
 	if _, err := decodePPM(bufio.NewReader(bytes.NewReader([]byte("P3\n1 1\n255\n0 0 0\n")))); err == nil {
 		t.Fatal("want error for ASCII PPM")
+	}
+}
+
+func TestDecodePPMRejectsTruncatedPixels(t *testing.T) {
+	data := ppm(3, 2, func(x, y int) [3]byte { return [3]byte{} })
+	if _, err := decodePPM(bufio.NewReader(bytes.NewReader(data[:len(data)-1]))); err == nil {
+		t.Fatal("want error for truncated pixel data")
+	}
+}
+
+func BenchmarkDecodePPM4K(b *testing.B) {
+	data := ppm(3840, 2160, func(x, y int) [3]byte { return [3]byte{byte(x), byte(y), 7} })
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := decodePPM(bufio.NewReader(bytes.NewReader(data))); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -76,6 +96,56 @@ func BenchmarkScale4K(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		Scale(img, 640)
+	}
+}
+
+func BenchmarkPreview4K(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "4k.ppm")
+	data := ppm(3840, 2160, func(x, y int) [3]byte { return [3]byte{byte(x), byte(y), 7} })
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		img, err := LoadPreview(path, "ppm", 640)
+		if err != nil || img == nil {
+			b.Fatalf("load preview: %v", err)
+		}
+		if _, err := JPEG(img, 80); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestPreviewMatchesFullFrame(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "screen.ppm")
+	for _, tc := range []struct{ w, h, width int }{{301, 167, 64}, {11, 3, 640}, {43, 1, 5}, {100, 99, 1}} {
+		for _, flat := range []bool{false, true} {
+			data := ppm(tc.w, tc.h, func(x, y int) [3]byte {
+				if flat {
+					return [3]byte{32, 32, 32}
+				}
+				return [3]byte{byte(x * 53), byte(y * 77), byte(x + y)}
+			})
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			full, err := Load(path, "ppm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := LoadPreview(path, "ppm", tc.width)
+			if err != nil || (got == nil) != Blank(full) {
+				t.Fatalf("preview %v: blank or decode mismatch: %v", tc, err)
+			}
+			if got != nil {
+				want := Scale(full, tc.width).(*image.RGBA)
+				if got.Bounds() != want.Bounds() || !bytes.Equal(got.(*image.RGBA).Pix, want.Pix) {
+					t.Fatalf("preview pixels differ for %v", tc)
+				}
+			}
+		}
 	}
 }
 

@@ -64,6 +64,44 @@ func TestWatchExitsTracksRunningPIDs(t *testing.T) {
 	}
 }
 
+func TestPrunePinnedPIDs(t *testing.T) {
+	runningPID, stoppedPID := 42, 43
+	pinned := map[int]bool{runningPID: true, stoppedPID: true, 44: true}
+	prunePinnedPIDs(pinned, []reims.VMListItem{
+		{Name: "running", State: "running", PID: &runningPID},
+		{Name: "stopped", State: "stopped", PID: &stoppedPID},
+	})
+	if len(pinned) != 1 || !pinned[runningPID] {
+		t.Fatalf("pinned = %v, want only running PID %d", pinned, runningPID)
+	}
+}
+
+func TestReleaseVMTypingDrainsAndRemovesQueue(t *testing.T) {
+	const name = "typing-release-test"
+	done := make(chan struct{})
+	a := &App{}
+	typing.mu.Lock()
+	ch := make(chan remoteTextItem)
+	typing.remoteQueues[name] = ch
+	typing.lastHintAt[name] = time.Now()
+	typing.mu.Unlock()
+	go func() {
+		a.runRemoteTextQueue(name, ch)
+		close(done)
+	}()
+	releaseVMTyping(name)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("remote typing worker did not exit")
+	}
+	typing.mu.Lock()
+	defer typing.mu.Unlock()
+	if len(typing.remoteQueues) != 0 || len(typing.lastHintAt) != 0 || len(typing.closing) != 0 {
+		t.Fatal("typing state remains after VM release")
+	}
+}
+
 func TestWakePollMarksStaleAndWakesOnce(t *testing.T) {
 	a := &App{pollWake: make(chan struct{}, 1)}
 	a.lastVMsAt = time.Now()

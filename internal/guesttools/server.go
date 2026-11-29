@@ -381,6 +381,22 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	s.mu.Unlock()
 }
 
+// UnregisterVM releases all host-side state owned by a deleted VM. In-flight
+// requests retain only their own snapshot and fail authentication on retry.
+func (s *Server) UnregisterVM(vmName string) {
+	s.mu.Lock()
+	delete(s.vms, vmName)
+	delete(s.davHandlers, vmName)
+	delete(s.davRoots, vmName)
+	for key := range s.davHandlers {
+		if strings.HasPrefix(key, vmName+"/") {
+			delete(s.davHandlers, key)
+			delete(s.davRoots, key)
+		}
+	}
+	s.mu.Unlock()
+}
+
 // SetHostTextHandler registers a callback invoked when a host-side window hook
 // (e.g. reims-vgpu-window WM_CHAR bridge) submits Unicode text to POST /v1/host-text.
 func (s *Server) SetHostTextHandler(fn func(vmName, text string)) {

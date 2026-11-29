@@ -1,6 +1,9 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +11,44 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/i18n"
 )
+
+func TestLogTailDiscardsOversizeLinesAndResumes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "serial.log")
+	write := func(flags int, text string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|flags, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var tail logTail
+	write(os.O_TRUNC, "boot\r\n"+strings.Repeat("x", maxMonitorLine))
+	if got := tail.read(path); !slices.Equal(got, []string{"boot"}) || len(tail.partial) != maxMonitorLine {
+		t.Fatal("expected a complete line and an unfinished line at the limit")
+	}
+	for range 12 {
+		write(os.O_APPEND, strings.Repeat("y", maxMonitorLine))
+		if got := tail.read(path); len(got) != 0 || !tail.skipping || len(tail.partial) != 0 {
+			t.Fatal("oversized line retained across polls")
+		}
+	}
+	write(os.O_APPEND, "ignored\r\nnext\r\npar")
+	if got := tail.read(path); !slices.Equal(got, []string{"next"}) {
+		t.Fatalf("after discarded line: %q", got)
+	}
+	write(os.O_APPEND, "tial\n"+strings.Repeat("z", maxMonitorLine+1))
+	if got := tail.read(path); !slices.Equal(got, []string{"partial"}) || !tail.skipping {
+		t.Fatalf("after split line: %q", got)
+	}
+	write(os.O_TRUNC, "new boot\n")
+	if got := tail.read(path); !slices.Equal(got, []string{"new boot"}) {
+		t.Fatalf("after truncation: %q", got)
+	}
+}
 
 func TestParseSerialAndQemuMilestones(t *testing.T) {
 	k, msg := parseSerialMilestone(i18n.ZhCN, `BdsDxe: starting Boot0002 "UEFI QEMU HARDDISK"`)
