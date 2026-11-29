@@ -56,6 +56,8 @@ export function GetTasks():Promise<Array<main.Task>>;
 
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
+export function GetVMDriveShareSettings(arg1:string):Promise<main.DriveShareSettings>;
+
 export function GetVMStats(arg1:string):Promise<main.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<main.VMThumbnail>;
@@ -103,6 +105,8 @@ export function SetLocale(arg1:string):Promise<void>;
 export function SetMinimizeToTray(arg1:boolean):Promise<void>;
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
+
+export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<main.DriveShareSettings>;
 
 export function ShowMainWindow():Promise<void>;
 

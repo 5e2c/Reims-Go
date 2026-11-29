@@ -13,18 +13,20 @@ import (
 )
 
 var (
-	procGetLogicalDrives = kernel32.NewProc("GetLogicalDrives")
-	procGetDriveTypeW    = kernel32.NewProc("GetDriveTypeW")
+	procGetLogicalDrives                  = kernel32.NewProc("GetLogicalDrives")
+	procGetDriveTypeW                     = kernel32.NewProc("GetDriveTypeW")
+	procGetVolumeNameForVolumeMountPointW = kernel32.NewProc("GetVolumeNameForVolumeMountPointW")
 )
 
 const driveFixed = 3 // DRIVE_FIXED
 
 // Drive is a local fixed disk a data folder could go on.
 type Drive struct {
-	Root     string  `json:"root"`     // `D:\`
-	FreeGB   float64 `json:"free_gb"`  // bytes available to this user
-	System   bool    `json:"system"`   // holds Windows
-	External bool    `json:"external"` // on a USB bus (Windows still calls USB disks "fixed")
+	Root       string  `json:"root"`                  // `D:\`
+	FreeGB     float64 `json:"free_gb"`               // bytes available to this user
+	System     bool    `json:"system"`                // holds Windows
+	External   bool    `json:"external"`              // on a USB bus (Windows still calls USB disks "fixed")
+	VolumeGUID string  `json:"volume_guid,omitempty"` // stable volume identity; letters can be reassigned
 }
 
 // ListDrives returns local fixed drives (no removable, network or optical).
@@ -53,13 +55,29 @@ func ListDrives() []Drive {
 			continue
 		}
 		out = append(out, Drive{
-			Root:     root,
-			FreeGB:   free,
-			System:   strings.EqualFold(root[:2], sys),
-			External: isUSB(root[:2]),
+			Root:       root,
+			FreeGB:     free,
+			System:     strings.EqualFold(root[:2], sys),
+			External:   isUSB(root[:2]),
+			VolumeGUID: volumeGUID(root),
 		})
 	}
 	return out
+}
+
+func volumeGUID(root string) string {
+	p, err := syscall.UTF16PtrFromString(root)
+	if err != nil {
+		return ""
+	}
+	buf := make([]uint16, 50)
+	r, _, _ := procGetVolumeNameForVolumeMountPointW.Call(
+		uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)),
+	)
+	if r == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
 }
 
 // isUSB asks the volume's storage device for its bus type

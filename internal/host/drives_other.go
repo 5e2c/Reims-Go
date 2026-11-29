@@ -9,10 +9,11 @@ import (
 
 // Drive is a disk a data folder could go on.
 type Drive struct {
-	Root     string  `json:"root"`
-	FreeGB   float64 `json:"free_gb"`
-	System   bool    `json:"system"`
-	External bool    `json:"external"`
+	Root       string  `json:"root"`
+	FreeGB     float64 `json:"free_gb"`
+	System     bool    `json:"system"`
+	External   bool    `json:"external"`
+	VolumeGUID string  `json:"volume_guid,omitempty"`
 }
 
 // ListDrives returns the home directory's volume on dev/preview hosts.

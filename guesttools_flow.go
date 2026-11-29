@@ -66,7 +66,7 @@ func (a *App) inputBridgeEnv(name, vmDir string) []string {
 	if err != nil || cfg.Token == "" {
 		return nil
 	}
-	srv.RegisterVM(cfg)
+	srv.RegisterVM(validatedDriveConfig(cfg))
 	return []string{
 		fmt.Sprintf("REIMS_GO_INPUT_URL=http://127.0.0.1:%d/v1/host-text", port),
 		"REIMS_GO_INPUT_TOKEN=" + cfg.Token,
@@ -99,7 +99,7 @@ func (a *App) registerExistingGuestTools(ctx context.Context) {
 				cfg.Port = port
 				_ = guesttools.SaveVMConfig(det.Directory, cfg)
 			}
-			srv.RegisterVM(cfg)
+			srv.RegisterVM(validatedDriveConfig(cfg))
 		}
 	}
 }
@@ -117,7 +117,7 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail) {
 			d.SharedDir = cfg.SharedDir
 		}
 		if srv, _, err := a.ensureGuestToolsBridge(); err == nil {
-			srv.RegisterVM(cfg)
+			srv.RegisterVM(validatedDriveConfig(cfg))
 			st := srv.Status(d.Name, 15*time.Second)
 			d.GuestToolsConnected = st.Connected
 			d.GuestToolsMountMode = st.MountMode
@@ -149,7 +149,7 @@ func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail) 
 		a.emitLog(name, "Warning: could not load Guest Tools config: "+err.Error())
 		return
 	}
-	srv.RegisterVM(cfg)
+	srv.RegisterVM(validatedDriveConfig(cfg))
 	if !attached {
 		return
 	}
@@ -193,7 +193,7 @@ func (a *App) AttachGuestTools(name string) error {
 	if err != nil {
 		return err
 	}
-	srv.RegisterVM(cfg)
+	srv.RegisterVM(validatedDriveConfig(cfg))
 
 	imgPath := a.guestToolsImagePath(name)
 	if err := guesttools.BuildToolsDiskImage(imgPath, cfg); err != nil {
@@ -290,7 +290,7 @@ func (a *App) SetGuestPreventSleep(name string, enabled bool) error {
 	if err := guesttools.SaveVMConfig(d.Directory, cfg); err != nil {
 		return err
 	}
-	srv.RegisterVM(cfg)
+	srv.RegisterVM(validatedDriveConfig(cfg))
 	srv.SetPreventSleep(name, enabled)
 	a.emitLog(name, fmt.Sprintf("Guest Tools prevent-sleep guard set to %v", enabled))
 	if a.ctx != nil {

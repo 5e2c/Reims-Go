@@ -102,6 +102,10 @@ export function GetVMDetail(arg1) {
   return window['go']['main']['App']['GetVMDetail'](arg1);
 }
 
+export function GetVMDriveShareSettings(arg1) {
+  return window['go']['main']['App']['GetVMDriveShareSettings'](arg1);
+}
+
 export function GetVMStats(arg1) {
   return window['go']['main']['App']['GetVMStats'](arg1);
 }
@@ -196,6 +200,10 @@ export function SetMinimizeToTray(arg1) {
 
 export function SetRuntimeChannel(arg1) {
   return window['go']['main']['App']['SetRuntimeChannel'](arg1);
+}
+
+export function SetVMDriveShareSettings(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetVMDriveShareSettings'](arg1, arg2, arg3);
 }
 
 export function ShowMainWindow() {

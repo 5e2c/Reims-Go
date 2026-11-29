@@ -69,14 +69,20 @@ type Clipboard interface {
 // VMConfig is persisted per VM in <vmDir>/.reims-go-tools.json (0600) so the
 // guest's Bearer token survives reims-go restarts without reinstalling Guest Tools.
 type VMConfig struct {
-	VMName       string `json:"vm_name"`
-	Token        string `json:"token"`
-	Port         int    `json:"port"`
-	SharedDir    string `json:"shared_dir"`
-	PreventSleep bool   `json:"prevent_sleep"`
+	VMName              string            `json:"vm_name"`
+	Token               string            `json:"token"`
+	Port                int               `json:"port"`
+	SharedDir           string            `json:"shared_dir"`
+	PreventSleep        bool              `json:"prevent_sleep"`
+	DriveSharingEnabled bool              `json:"drive_sharing_enabled"`
+	SharedDrives        []string          `json:"shared_drives,omitempty"`
+	DriveVolumes        map[string]string `json:"drive_volumes,omitempty"`
+	// DriveRoots is a runtime-only test/platform override keyed by NormalizeDriveLetter.
+	// Persisted configuration stores drive letters only, never arbitrary host roots.
+	DriveRoots map[string]string `json:"-"`
 }
 
-// GuestStatus summarizes live Guest Tools 2.0 connection and capability state.
+// GuestStatus summarizes live Guest Tools connection and capability state.
 type GuestStatus struct {
 	Connected    bool      `json:"connected"`
 	MountMode    string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
@@ -166,14 +172,16 @@ type pendingClipOverride struct {
 }
 
 type registeredVM struct {
-	name         string
-	token        string
-	sharedDir    string
-	preventSleep bool
-	mountMode    string
-	sleepActive  bool
-	agentVersion int
-	lastSeen     time.Time
+	name                string
+	token               string
+	sharedDir           string
+	preventSleep        bool
+	driveSharingEnabled bool
+	sharedDriveRoots    map[string]string
+	mountMode           string
+	sleepActive         bool
+	agentVersion        int
+	lastSeen            time.Time
 
 	injectMu     sync.Mutex
 	textSeq      uint64
@@ -188,17 +196,17 @@ type registeredVM struct {
 // Server serves the token-authenticated host ↔ guest bridge over 127.0.0.1
 // (reachable from QEMU SLIRP guests as http://10.0.2.2:<port>).
 type Server struct {
-	mu            sync.RWMutex
-	clip          Clipboard
-	vms           map[string]*registeredVM // keyed by VM name
-	davHandlers   map[string]*webdav.Handler
-	davRoots      map[string]string
-	port          int
-	listener      net.Listener
-	httpSrv       *http.Server
-	watchCancel   context.CancelFunc
-	clipNotify    chan struct{}
-	onHostText    func(vmName, text string)
+	mu          sync.RWMutex
+	clip        Clipboard
+	vms         map[string]*registeredVM // keyed by VM name
+	davHandlers map[string]*webdav.Handler
+	davRoots    map[string]string
+	port        int
+	listener    net.Listener
+	httpSrv     *http.Server
+	watchCancel context.CancelFunc
+	clipNotify  chan struct{}
+	onHostText  func(vmName, text string)
 }
 
 // NewServer constructs a Guest Tools HTTP bridge. Pass nil for clip to use the
@@ -341,7 +349,7 @@ func (s *Server) Close(ctx context.Context) error {
 	return srv.Shutdown(ctx)
 }
 
-// RegisterVM registers or updates a VM's Bearer token and shared directory.
+// RegisterVM registers or updates a VM's token, shared directory, and read-only drive selection.
 func (s *Server) RegisterVM(cfg VMConfig) {
 	if cfg.VMName == "" || cfg.Token == "" {
 		return
@@ -349,21 +357,26 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	if cfg.SharedDir != "" {
 		_ = os.MkdirAll(cfg.SharedDir, 0o755)
 	}
+	driveRoots := configuredDriveRoots(cfg)
 	s.mu.Lock()
 	if cur := s.vms[cfg.VMName]; cur != nil {
 		cur.token = cfg.Token
 		cur.sharedDir = cfg.SharedDir
 		cur.preventSleep = cfg.PreventSleep
+		cur.driveSharingEnabled = cfg.DriveSharingEnabled
+		cur.sharedDriveRoots = driveRoots
 		s.mu.Unlock()
 		return
 	}
 	s.vms[cfg.VMName] = &registeredVM{
-		name:         cfg.VMName,
-		token:        cfg.Token,
-		sharedDir:    cfg.SharedDir,
-		preventSleep: cfg.PreventSleep,
-		textActive:   make(map[string]*pendingTextInput),
-		textNotify:   make(chan struct{}),
+		name:                cfg.VMName,
+		token:               cfg.Token,
+		sharedDir:           cfg.SharedDir,
+		preventSleep:        cfg.PreventSleep,
+		driveSharingEnabled: cfg.DriveSharingEnabled,
+		sharedDriveRoots:    driveRoots,
+		textActive:          make(map[string]*pendingTextInput),
+		textNotify:          make(chan struct{}),
 	}
 	s.mu.Unlock()
 }
@@ -575,14 +588,16 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 			// injectMu and alias the text queues. Handlers that need the
 			// queues look the live VM up again by name under s.mu.
 			cp := registeredVM{
-				name:         vm.name,
-				token:        vm.token,
-				sharedDir:    vm.sharedDir,
-				preventSleep: vm.preventSleep,
-				mountMode:    vm.mountMode,
-				sleepActive:  vm.sleepActive,
-				agentVersion: vm.agentVersion,
-				lastSeen:     vm.lastSeen,
+				name:                vm.name,
+				token:               vm.token,
+				sharedDir:           vm.sharedDir,
+				preventSleep:        vm.preventSleep,
+				driveSharingEnabled: vm.driveSharingEnabled,
+				sharedDriveRoots:    cloneStringMap(vm.sharedDriveRoots),
+				mountMode:           vm.mountMode,
+				sleepActive:         vm.sleepActive,
+				agentVersion:        vm.agentVersion,
+				lastSeen:            vm.lastSeen,
 			}
 			return &cp
 		}
@@ -619,8 +634,8 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":           true,
 		"vm":           vm.name,
-		"version":      3,
-		"capabilities": []string{"clipboard-text", "clipboard-png", "clipboard-longpoll", "webdav", "prevent-sleep", "text-input"},
+		"version":      DriveShareAgentVersion,
+		"capabilities": []string{"clipboard-text", "clipboard-png", "clipboard-longpoll", "webdav", "prevent-sleep", "text-input", "drive-shares-readonly"},
 	})
 }
 
@@ -639,6 +654,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"vm":            vm.name,
 		"prevent_sleep": vm.preventSleep,
 		"webdav_path":   "/dav/" + vm.name + "/",
+		"shared_drives": enabledDriveLetters(vm),
 	})
 }
 

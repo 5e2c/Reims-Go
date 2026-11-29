@@ -13,6 +13,9 @@ func TestListDrivesFindsTheSystemDrive(t *testing.T) {
 			if d.External {
 				t.Error("system drive reported as USB")
 			}
+			if d.VolumeGUID == "" {
+				t.Error("system drive has no volume GUID")
+			}
 		}
 	}
 	if !sys {

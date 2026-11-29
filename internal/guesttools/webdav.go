@@ -112,6 +112,11 @@ func (s *Server) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	drivePrefix := vm.name + "/drives/"
+	if strings.HasPrefix(trimmed, drivePrefix) {
+		s.handleDriveWebDAV(w, r, vm, strings.TrimPrefix(trimmed, drivePrefix))
+		return
+	}
 	if vm.sharedDir == "" {
 		http.Error(w, "shared directory not configured", http.StatusNotFound)
 		return
@@ -123,6 +128,68 @@ func (s *Server) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handler.ServeHTTP(w, r)
+}
+
+func (s *Server) handleDriveWebDAV(w http.ResponseWriter, r *http.Request, vm *registeredVM, drivePath string) {
+	if !vm.driveSharingEnabled {
+		http.Error(w, "drive sharing disabled", http.StatusForbidden)
+		return
+	}
+	if r.Method == "PROPFIND" {
+		depth := strings.TrimSpace(r.Header.Get("Depth"))
+		if depth == "" {
+			depth = "1"
+			r.Header.Set("Depth", depth)
+		}
+		if depth != "0" && depth != "1" {
+			http.Error(w, "drive PROPFIND requires Depth: 0 or 1", http.StatusBadRequest)
+			return
+		}
+	}
+	if !allowReadOnlyDAV(w, r) {
+		return
+	}
+	driveSegment := drivePath
+	if idx := strings.IndexByte(driveSegment, '/'); idx >= 0 {
+		driveSegment = driveSegment[:idx]
+	}
+	drive, ok := NormalizeDriveLetter(driveSegment)
+	if !ok || driveSegment != drive {
+		http.Error(w, "invalid drive", http.StatusBadRequest)
+		return
+	}
+	root, ok := vm.sharedDriveRoots[drive]
+	if !ok {
+		http.Error(w, "drive not shared", http.StatusForbidden)
+		return
+	}
+	handler, err := s.getOrCreateDriveDAVHandler(vm.name, drive, root)
+	if err != nil {
+		http.Error(w, "drive unavailable", http.StatusNotFound)
+		return
+	}
+	handler.ServeHTTP(w, r)
+}
+
+func (s *Server) getOrCreateDriveDAVHandler(vmName, drive, root string) (*webdav.Handler, error) {
+	key := vmName + "/drives/" + drive
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur := s.davHandlers[key]; cur != nil && s.davRoots[key] == root {
+		return cur, nil
+	}
+	fsys, err := newReadOnlyDriveFS(root)
+	if err != nil {
+		return nil, err
+	}
+	h := &webdav.Handler{
+		Prefix:     "/dav/" + vmName + "/drives/" + drive,
+		FileSystem: fsys,
+		LockSystem: webdav.NewMemLS(),
+	}
+	s.davHandlers[key] = h
+	s.davRoots[key] = root
+	return h, nil
 }
 
 func (s *Server) getOrCreateDAVHandler(vmName, sharedDir string) (*webdav.Handler, error) {

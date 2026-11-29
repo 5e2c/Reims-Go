@@ -141,6 +141,7 @@ flowchart LR
 - [x] **M5.3（本仓）**：**Guest Tools 2.0（图片剪贴板 + 真挂载式共享目录）**
   - 剪贴板 2.0：Windows 端支持原生 `"PNG"` 与 32-bit `CF_DIB` 双向图片剪贴板编解码（纯 Go，零外部依赖），服务端基于 `GetClipboardSequenceNumber()` 实现低延迟长轮询事件唤醒（`?since=&wait=&accept=image`），Guest POSIX 脚本使用 macOS 原生 `osascript` + `sips` 实现零 Xcode/Python 的文本 + PNG 截图双向剪贴板；
   - 共享目录 2.0：在 `reims-go` 内置仅监听 `127.0.0.1`、带 per-VM 256-bit Basic/Bearer Token 鉴权与严格目录防穿越的纯 Go **WebDAV 服务**（`/dav/<vm>/`），Guest 侧优先 `mount_webdav` 实时零双份挂载到 `~/Desktop/ReimsShare` 并在不可用时自动回退同步模式；
+  - Windows 盘符只读共享：每台 VM 在「存储与网络」设置中独立开启内部固定盘符，默认全部关闭，系统盘显示敏感信息提示；新增 `/dav/<vm>/drives/<盘符>/`，由服务端同时限制 HTTP 写方法和文件打开标志，持久化并复核 Volume GUID 防止盘符重绑定，限制 `PROPFIND Depth` 避免整盘递归，并验证 Junction / 符号链接解析后的目标仍在授权盘符内。Guest Tools 4 根据 `/v1/config` 自动挂载/卸载 `Windows C` 等 Finder 卷，关闭开关立即拒绝新请求。**（macOS Finder 真机挂载、只读兼容与重连待验证）**
   - UI 升级：主界面实时显示 Guest Tools 连接状态、`WebDAV 挂载` / `文件同步` 模式徽章、旧版工具升级提示与「投递文件到 macOS」快捷入口。**（macOS 桌面端真机 WebDAV 挂载与图片剪贴板联调待验证）**
 - [x] **M5.4（本仓）**：**防休眠守护、系统托盘驻留与资源状态条**
   - 防休眠守护：Guest Tools 2.0 支持由宿主机 UI 一键实时开关 `caffeinate -dims`（免 sudo，通过 `/v1/config` 实时下发），并在 `REIMSTOOLS` 附带可选 `Apply-Prevent-Sleep-pmset.command`；

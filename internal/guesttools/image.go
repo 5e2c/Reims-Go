@@ -16,7 +16,7 @@ const (
 )
 
 // BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, Guest Tools 2.0 POSIX agent script
+// containing the per-VM Bearer token config, Guest Tools 4 POSIX agent script
 // (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
 // sync, and caffeinate prevent-sleep daemon), plus install/uninstall/pmset scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
@@ -65,14 +65,15 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 2.0 stock-macOS POSIX shell daemon
+// GuestAgentScript returns the Guest Tools 4 stock-macOS POSIX shell daemon
 // (no Xcode or Python required):
 //   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
 //   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
+//   - Host-controlled read-only Windows fixed-drive mounts with automatic unmount
 //   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 2.0: text+PNG clipboard (long-poll), WebDAV shared folder, prevent-sleep.
+# Reims Guest Tools 4: clipboard, WebDAV share, read-only Windows drives, prevent-sleep.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -86,10 +87,11 @@ APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
 SHARE_SYNC="$HOME/ReimsShare"
 SHARE_MOUNT="$HOME/ReimsShareMount"
+DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 DESKTOP_LINK="$HOME/Desktop/ReimsShare"
 TMP_DIR="$APP_DIR/tmp"
 INJECT_LOCK="$TMP_DIR/injecting"
-mkdir -p "$APP_DIR" "$SHARE_SYNC" "$SHARE_MOUNT" "$TMP_DIR"
+mkdir -p "$APP_DIR" "$SHARE_SYNC" "$SHARE_MOUNT" "$DRIVE_MOUNT_ROOT" "$TMP_DIR"
 rm -f "$INJECT_LOCK" 2>/dev/null || true
 
 CAFFEINATE_PID=""
@@ -193,10 +195,89 @@ ensure_webdav_mount() {
 
 sleep_active="false"
 
-apply_prevent_sleep() {
+is_drive_mounted() {
+    mount 2>/dev/null | grep -F "on $1 (" >/dev/null 2>&1
+}
+
+update_drive_link() {
+    letter="$1"
+    mount_point="$DRIVE_MOUNT_ROOT/$letter"
+    link="$HOME/Desktop/Windows $letter"
+    if [ -L "$link" ]; then
+        [ "$(readlink "$link" 2>/dev/null || true)" = "$mount_point" ] && return 0
+        rm -f "$link" 2>/dev/null || true
+    elif [ -e "$link" ]; then
+        return 0
+    fi
+    ln -s "$mount_point" "$link" 2>/dev/null || true
+}
+
+remove_drive_link() {
+    letter="$1"
+    mount_point="$DRIVE_MOUNT_ROOT/$letter"
+    link="$HOME/Desktop/Windows $letter"
+    if [ -L "$link" ] && [ "$(readlink "$link" 2>/dev/null || true)" = "$mount_point" ]; then
+        rm -f "$link" 2>/dev/null || true
+    fi
+}
+
+unmount_drive() {
+    letter="$1"
+    mount_point="$DRIVE_MOUNT_ROOT/$letter"
+    if is_drive_mounted "$mount_point"; then
+        umount "$mount_point" >/dev/null 2>&1 || true
+    fi
+    remove_drive_link "$letter"
+    if ! is_drive_mounted "$mount_point"; then
+        rmdir "$mount_point" 2>/dev/null || true
+    fi
+}
+
+mount_drive() {
+    letter="$1"
+    mount_point="$DRIVE_MOUNT_ROOT/$letter"
+    if is_drive_mounted "$mount_point"; then
+        update_drive_link "$letter"
+        return 0
+    fi
+    command -v mount_webdav >/dev/null 2>&1 || return 0
+    host_addr=${REIMS_HOST_URL#http://}
+    host_addr=${host_addr#https://}
+    host_addr=${host_addr%/}
+    dav_url="http://reims:${REIMS_TOKEN}@${host_addr}/dav/${REIMS_VM}/drives/${letter}/"
+    mkdir -p "$mount_point"
+    # Prefer a client read-only mount where supported; the host remains the authority.
+    if mount_webdav -o ro -v "Windows $letter" "$dav_url" "$mount_point" >/dev/null 2>&1 || \
+       mount_webdav -o ro "$dav_url" "$mount_point" >/dev/null 2>&1 || \
+       mount_webdav -v "Windows $letter" "$dav_url" "$mount_point" >/dev/null 2>&1 || \
+       mount_webdav "$dav_url" "$mount_point" >/dev/null 2>&1; then
+        update_drive_link "$letter"
+    fi
+}
+
+sync_drive_mounts() {
+    cfg_json="$1"
+    desired=$(printf '%s\n' "$cfg_json" | \
+        sed -n 's/.*"shared_drives"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' | \
+        tr ',' '\n' | sed -n 's/^[[:space:]]*"\([A-Z]\)"[[:space:]]*$/\1/p' | tr '\n' ' ')
+    for mount_point in "$DRIVE_MOUNT_ROOT"/*; do
+        [ -d "$mount_point" ] || continue
+        letter=${mount_point##*/}
+        case " $desired " in
+            *" $letter "*) ;;
+            *) unmount_drive "$letter" ;;
+        esac
+    done
+    for letter in $desired; do
+        mount_drive "$letter"
+    done
+}
+
+apply_host_config() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
     cfg_json=$(curl -fsS -m 3 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null || true)
     [ -n "$cfg_json" ] || return 0
+    sync_drive_mounts "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"prevent_sleep"[[:space:]]*:[[:space:]]*true'; then
         if [ -z "$CAFFEINATE_PID" ] || ! kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
             if command -v caffeinate >/dev/null 2>&1; then
@@ -223,7 +304,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":3}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":4}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -431,7 +512,7 @@ while :; do
     if [ $((tick % 5)) -eq 0 ]; then
         load_conf
         ensure_webdav_mount
-        apply_prevent_sleep
+        apply_host_config
         report_status
     fi
     sync_clipboard
@@ -509,12 +590,12 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 2.0 installed and connected!"
+    echo "Reims Guest Tools 4 installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Prevent-sleep: controlled live from Reims-Go host UI"
 else
-    echo "Reims Guest Tools 2.0 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools 4 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }
@@ -526,9 +607,17 @@ set -e
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
 SHARE_MOUNT="$HOME/ReimsShareMount"
+DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 uid=$(id -u)
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 umount "$SHARE_MOUNT" 2>/dev/null || true
+for mount_point in "$DRIVE_MOUNT_ROOT"/*; do
+    [ -d "$mount_point" ] || continue
+    letter=${mount_point##*/}
+    umount "$mount_point" 2>/dev/null || true
+    link="$HOME/Desktop/Windows $letter"
+    [ -L "$link" ] && rm -f "$link" 2>/dev/null || true
+done
 rm -f "$PLIST"
 rm -rf "$APP_DIR"
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."

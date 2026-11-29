@@ -60,6 +60,7 @@ export type AppState = Omit<Model<main.AppState>, 'config' | 'host' | 'optimizat
 export type AppUpdateInfo = version.UpdateInfo
 export type VMDetail = reims.VMDetail
 export type VMStats = main.VMStats
+export type DriveShareSettings = Model<main.DriveShareSettings>
 /** One frame of a VM's screen (thumbnail_flow.go). Empty data_url: none yet. */
 export type VMThumbnail = main.VMThumbnail
 export type ValidationIssue = reims.ValidationIssue
