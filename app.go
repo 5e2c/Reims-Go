@@ -178,6 +178,7 @@ func (a *App) pollVMs(ctx context.Context) {
 	cachedHost := host.Inspect(initRoot)
 	var lastSig string
 	pinnedPIDs := make(map[int]bool)
+	exitWatched := make(map[int]bool)
 
 	for {
 		select {
@@ -197,6 +198,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		watchExits(ctx, vms, exitWatched, a.wakePoll)
 		type pinCandidate struct {
 			name string
 			pid  int
@@ -288,6 +290,39 @@ func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
 		return nil, err
 	}
 	return c.List(ctx)
+}
+
+// qemuImage is the executable reims-ctl reports as a running VM's PID.
+const qemuImage = "qemu-system-x86_64.exe"
+
+// watchExits waits on every running VM's QEMU process not yet watched and
+// calls onExit the moment one exits, so a VM that stops by itself (macOS shut
+// down, QEMU quit or crashed) shows as stopped at once instead of at the next
+// steady poll. watched holds the PIDs being waited on; PIDs no longer running
+// are dropped so a reused PID is watched again.
+func watchExits(ctx context.Context, vms []reims.VMListItem, watched map[int]bool, onExit func()) {
+	running := make(map[int]bool, len(vms))
+	for _, vm := range vms {
+		if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+			continue
+		}
+		pid := *vm.PID
+		running[pid] = true
+		if watched[pid] {
+			continue
+		}
+		watched[pid] = true
+		go func() {
+			if err := host.WaitProcessExit(ctx, uint32(pid), qemuImage); err == nil {
+				onExit()
+			}
+		}()
+	}
+	for pid := range watched {
+		if !running[pid] {
+			delete(watched, pid)
+		}
+	}
 }
 
 // polledVMs returns the list pollVMs saw last if it is at most polledMaxAge
