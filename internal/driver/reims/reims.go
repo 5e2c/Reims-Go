@@ -571,7 +571,9 @@ func ParseShow(name, text string) VMDetail {
 				d.DiskController = "ahci"
 			}
 		case "graphics":
-			if strings.HasPrefix(v, "vmware-svga") {
+			// "VMware SVGA, no GPU acceleration, in QEMU's window" (3731afd
+			// cli.rs describe); older builds printed "vmware-svga".
+			if low := strings.ToLower(v); strings.HasPrefix(low, "vmware svga") || strings.HasPrefix(low, "vmware-svga") {
 				d.Graphics = "vmware-svga"
 			} else {
 				d.Graphics = "reims-vgpu"
@@ -628,8 +630,11 @@ func ParseShow(name, text string) VMDetail {
 				d.LogLevel = m[1]
 			}
 		case "stop timeout":
+			// "90 s", or "none: stop waits until the guest shuts down" for 0.
 			if m := regexp.MustCompile(`(\d+)`).FindString(v); m != "" {
 				d.StopTimeout, _ = strconv.Atoi(m)
+			} else if strings.HasPrefix(strings.ToLower(v), "none") {
+				d.StopTimeout = 0
 			}
 		case "capture":
 			low := strings.ToLower(strings.TrimSpace(v))

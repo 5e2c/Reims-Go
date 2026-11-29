@@ -767,6 +767,8 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
                 { value: 'auto', label: tr('audioBackendAuto') },
                 { value: 'dsound', label: tr('audioBackendDsound') },
                 { value: 'none', label: tr('audioBackendNone') },
+                // A backend set elsewhere (`reims-ctl set --audio-backend wav`) still shows as chosen.
+                ...(['auto', 'dsound', 'none'].includes(form.audio_backend || 'auto') ? [] : [{ value: form.audio_backend as string, label: form.audio_backend as string }]),
               ]}
             />
           }

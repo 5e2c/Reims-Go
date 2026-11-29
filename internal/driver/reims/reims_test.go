@@ -138,3 +138,38 @@ func TestParseShowDisplayCount(t *testing.T) {
 		}
 	}
 }
+
+// Lines as reims-ctl 3731afd's describe (crates/reims-ctl/src/cli.rs) prints
+// non-default settings.
+func TestParseShowNonDefaultLines(t *testing.T) {
+	text := "m0\n" +
+		"  state         stopped\n" +
+		"  disk          disk.qcow2 (qcow2, SATA)\n" +
+		"  graphics      VMware SVGA, no GPU acceleration, in QEMU's window\n" +
+		"  audio         none\n" +
+		"  network       user, mac 52:54:00:12:34:56\n" +
+		"  logs          on (trace)\n" +
+		"  stop timeout  none: stop waits until the guest shuts down\n"
+	d := ParseShow("m0", text)
+	if d.Graphics != "vmware-svga" {
+		t.Errorf("graphics = %q, want vmware-svga", d.Graphics)
+	}
+	if d.StopTimeout != 0 {
+		t.Errorf("stop timeout = %d, want 0 (no limit)", d.StopTimeout)
+	}
+	if d.DiskController != "ahci" {
+		t.Errorf("disk controller = %q, want ahci", d.DiskController)
+	}
+	if !d.Audio || d.AudioBackend != "none" {
+		t.Errorf("audio = %v/%q, want on with backend none", d.Audio, d.AudioBackend)
+	}
+	if !d.Network || d.SSHPort != 0 {
+		t.Errorf("network = %v ssh %d, want on with no ssh port", d.Network, d.SSHPort)
+	}
+	if !d.Logs || d.LogLevel != "trace" {
+		t.Errorf("logs = %v/%q, want on (trace)", d.Logs, d.LogLevel)
+	}
+	if d := ParseShow("m0", "m0\n  graphics      reims-vgpu, its own GPU device and macOS drivers\n  stop timeout  30 s\n"); d.Graphics != "reims-vgpu" || d.StopTimeout != 30 {
+		t.Errorf("reims-vgpu / 30 s parsed as %q / %d", d.Graphics, d.StopTimeout)
+	}
+}
