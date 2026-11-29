@@ -2,11 +2,12 @@
 // that is running, without a separate updater process.
 //
 // Windows won't overwrite a running .exe but will rename it, so Swap moves the
-// running file aside to "<exe>.old" and puts the new one at the original
-// path; the running process keeps its mapped image. The caller then launches
-// the new file with WaitPIDFlag, which waits for this process to exit before
-// the window takes the single-instance lock, and quits. The next start
-// removes the ".old" file (Cleanup).
+// running file aside to "<exe>.old" and puts the new one at the target path
+// (Target: the original path, or the new release's file name when the running
+// file still has a release name); the running process keeps its mapped image.
+// The caller then launches the new file with --wait-pid, which waits for this
+// process to exit before the window takes the single-instance lock, and quits.
+// The next start removes the ".old" file (Cleanup).
 package selfupdate
 
 import (
@@ -15,10 +16,26 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"time"
 )
+
+// releaseName matches the file name release assets carry,
+// "reims-go-v0.2.6-windows-amd64.exe".
+var releaseName = regexp.MustCompile(`(?i)^reims-go-v\d+\.\d+\.\d+-windows-amd64\.exe$`)
+
+// Target is where the update goes. A running file that still has a release
+// name ("reims-go-v0.2.5-windows-amd64.exe") takes the new release's name, so
+// the name keeps telling the version; any other name (say "reims-go.exe") is
+// kept, so shortcuts to it keep working.
+func Target(exe, assetName string) string {
+	if releaseName.MatchString(filepath.Base(exe)) && releaseName.MatchString(assetName) {
+		return filepath.Join(filepath.Dir(exe), assetName)
+	}
+	return exe
+}
 
 // ErrDevBuild is returned by Supported for `wails dev` builds, whose
 // executable is the developer's build output, not an installed copy.
@@ -59,11 +76,12 @@ func Writable(dir string) error {
 	return os.Remove(name)
 }
 
-// Swap installs newExe at exe. The running file becomes "<exe>.old" (or a
-// timestamped name when an earlier one is still locked). On any failure the
-// original executable is left in place.
-func Swap(exe, newExe string) error {
-	staged := exe + ".new"
+// Swap installs newExe at target (see Target; usually exe itself) and moves
+// the running exe aside to "<exe>.old" (or a timestamped name when an earlier
+// one is still locked). A file already at target is replaced. On any failure
+// the original executable is left in place.
+func Swap(exe, target, newExe string) error {
+	staged := target + ".new"
 	if err := copyFile(newExe, staged); err != nil {
 		os.Remove(staged)
 		return fmt.Errorf("stage new executable: %w", err)
@@ -76,7 +94,7 @@ func Swap(exe, newExe string) error {
 		os.Remove(staged)
 		return fmt.Errorf("move running executable aside: %w", err)
 	}
-	if err := os.Rename(staged, exe); err != nil {
+	if err := os.Rename(staged, target); err != nil {
 		if rerr := os.Rename(old, exe); rerr != nil {
 			return fmt.Errorf("install new executable: %w (restoring the old one also failed: %v; it is at %s)", err, rerr, old)
 		}
@@ -86,14 +104,22 @@ func Swap(exe, newExe string) error {
 	return nil
 }
 
-// Cleanup removes what Swap leaves behind next to exe. Files still locked by
-// an exiting process are left for the next start.
+// Cleanup removes what Swap leaves behind next to exe, including the moved
+// aside file of an earlier release name. Files still locked by an exiting
+// process are left for the next start.
 func Cleanup(exe string) {
 	_ = os.Remove(exe + ".new")
-	_ = os.Remove(exe + ".old")
-	if extra, err := filepath.Glob(exe + ".old-*"); err == nil {
-		for _, p := range extra {
-			_ = os.Remove(p)
+	dir := filepath.Dir(exe)
+	patterns := []string{exe + ".old", exe + ".old-*", filepath.Join(dir, "reims-go-v*-windows-amd64.exe.old*")}
+	for _, pat := range patterns {
+		matches, err := filepath.Glob(pat)
+		if err != nil {
+			continue
+		}
+		for _, p := range matches {
+			if p != exe {
+				_ = os.Remove(p)
+			}
 		}
 	}
 }

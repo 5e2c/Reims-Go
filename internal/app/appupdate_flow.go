@@ -167,16 +167,18 @@ func (a *App) InstallAppUpdate() error {
 	if err := selfupdate.Writable(filepath.Dir(exe)); err != nil {
 		return a.updateErr("err.update_not_writable", filepath.Dir(exe))
 	}
-	if err := selfupdate.Swap(exe, path); err != nil {
+	// A file still named after a release takes the new release's name.
+	target := selfupdate.Target(exe, filepath.Base(path))
+	if err := selfupdate.Swap(exe, target, path); err != nil {
 		return err
 	}
-	a.emitLog("app", fmt.Sprintf("Installed update %s at %s; restarting", ver, exe))
+	a.emitLog("app", fmt.Sprintf("Installed update %s at %s; restarting", ver, target))
 
 	a.uiHealth.mu.Lock()
 	hidden := a.uiHealth.windowHidden
 	a.uiHealth.mu.Unlock()
 	args := cli.WindowArgs{Background: hidden, WaitPID: uint32(os.Getpid())}.Args()
-	if err := selfupdate.Launch(exe, args); err != nil {
+	if err := selfupdate.Launch(target, args); err != nil {
 		a.emitLog("app", "Could not start the updated Reims-Go: "+err.Error())
 		return a.updateErr("err.update_relaunch")
 	}
