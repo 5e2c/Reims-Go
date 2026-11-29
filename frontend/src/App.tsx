@@ -177,6 +177,21 @@ export const App: React.FC = () => {
     api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
   }, [selectedVM?.name, state])
 
+  // Display names (the VM's note, .reims-go-note): shown in place of the VM's
+  // name in the sidebar and page title; the name itself stays the identifier.
+  const [displayNames, setDisplayNames] = useState<Record<string, string>>({})
+  const vmNamesKey = vms.map((v) => v.name).join('|')
+  useEffect(() => {
+    let live = true
+    for (const vm of vms) {
+      api.GetVMNote(vm.name)
+        .then((n) => { if (live) setDisplayNames((m) => ({ ...m, [vm.name]: (n ?? '').trim() })) })
+        .catch(() => {})
+    }
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vmNamesKey])
+
   useEffect(() => {
     if (!selectedVM) { setVmStats(null); return }
     let live = true
@@ -647,6 +662,7 @@ export const App: React.FC = () => {
             selected={selected}
             hostReady={hostReady}
             onSelect={setSelected}
+            displayNames={displayNames}
             onActivate={primaryAction}
             onNew={openWizard}
             onVMContextAction={onSidebarContextAction}
@@ -672,6 +688,8 @@ export const App: React.FC = () => {
                 <VMPage
                   locale={locale}
                   name={selectedVM.name}
+                  displayName={displayNames[selectedVM.name] ?? ''}
+                  onDisplayNameSaved={(n) => setDisplayNames((m) => ({ ...m, [selectedVM.name]: n }))}
                   state={effectiveState}
                   detail={detail}
                   stats={vmStats}

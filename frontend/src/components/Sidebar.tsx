@@ -18,6 +18,8 @@ interface Props {
   selected: string
   hostReady: boolean
   onSelect: (id: string) => void
+  /** VM name → display name (its note); empty or missing shows the name. */
+  displayNames?: Record<string, string>
   /** Double-click on a VM: its main action (start, or show its window). */
   onActivate?: (name: string) => void
   onNew: () => void
@@ -47,7 +49,7 @@ function useVMIcons(vms: VMListItem[], transitions: Record<string, string>) {
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, selected, hostReady, onSelect, onActivate, onNew, onVMContextAction, downloading,
+  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, onActivate, onNew, onVMContextAction, downloading,
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
@@ -116,7 +118,7 @@ export const Sidebar: React.FC<Props> = ({
             const src = icons[vm.name]
             const trigger = navBtn(
               vm.name,
-              vm.name,
+              displayNames[vm.name] || vm.name,
               src ? <img src={src} alt="" draggable={false} /> : <Monitor size={13} />,
               src ? 'nav-icon-thumb' : 'nav-icon-vm',
               t(locale, `state_${st}` as I18nKey),
