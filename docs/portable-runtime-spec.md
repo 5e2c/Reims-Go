@@ -41,7 +41,14 @@
 
 ## 3. 便携运行时体积与目录规范
 
-本机实测未压缩体积：**917.8 MB**（`qemu/` 828.5 MB + `reims-ctl.exe` 58.0 MB + `reims-util.exe` 31.3 MB）；2026-11-28 实测使用 `zstd -T0 -15` 打包 `reims-runtime-win-x64-3731afd.tar.zst` 后仅 **`160.4 MB`**（压缩率 **17.5%**，不到同类 PySide6 打包方案 1.68 GB 的十分之一）。
+已发布的 `runtime-3731afd` 是未裁剪、保留调试符号的历史基线：本机实测未压缩体积 **917.8 MB**，`zstd -T0 -15` 压缩包 **160.4 MB**。下文的新布局不改变这个既有 Release 的内容。
+
+2026-11-29 起，新打包流程采用以下两项可复现的体积优化：
+
+1. 只删除 Windows x64 启动器不会调用的通用工具 `qemu-system-x86_64.exe`、`elf2dmp.exe`、`qemu-edid.exe`、`qemu-io.exe`、`qemu-nbd.exe`、`qemu-storage-daemon.exe`，以及 ARM64、RISC-V、LoongArch64 的 EDK2 固件及其描述文件。x64 固件、BIOS、ROM、keymaps、动态加载的 `libva` 视频驱动和全部 DLL 均保留。
+2. 对五个主要可执行文件使用 MSYS2 CLANG64 的 `llvm-objcopy` 提取调试符号、剥离 `.debug_*` 节并写入 GNU debug link。对应的 `.debug` 文件单独发布，不丢失崩溃定位能力。通用 DLL 的符号仍保留。
+
+同一上游 `3731afd` 和相同两项本地补丁的暂存实验结果为：删除上述工具和异架构固件后 **425.3 MiB** 解压 / **98.3 MiB** 压缩；再剥离主要程序调试符号后 **166.4 MiB** 解压 / **48.0 MiB** 压缩。前者与旧包的目录统计口径略有差异，最终以实际归档解压结果为准。
 
 ### 3.1 运行时发布包结构（`reims-runtime-win-x64-<commit>.tar.zst`）
 
@@ -60,8 +67,10 @@ reims-runtime-<commit>/
     │   ├── qemu-img.exe
     │   ├── reims-vgpu-compile.exe
     │   └── *.dll                 # 71 个自包含 CLANG64 + libva/vaon12 DLL
-    └── share/                    # QEMU pc-bios / edk2 / keymaps 等数据文件
+    └── share/                    # x64 pc-bios / edk2 / keymaps 等数据文件
 ```
+
+同一 Release 另有 `reims-runtime-symbols-<commit>.tar.zst`，按运行时相同路径保存五个 `*.exe.debug` 文件。`manifest.json` 的 `symbols_package` 指向该附件，`sha256` 记录最终已剥离程序的哈希。GNU 调试器可通过程序内的 debug link 和符号包目录定位对应文件。调试符号包不参与客户端下载。
 
 > **版本耦合约束**：`reims-ctl.exe`、`reims-util.exe` 与 `qemu/` 必须来自**同一个上游 commit**，作为单一版本目录原子安装与回滚，避免协议或内嵌 kext 版本错配。
 
@@ -89,17 +98,17 @@ reims-runtime-<commit>/
 ## 4. 打包与发布流水线（M0 / M4）
 
 - **本地打包验证（M0）**：编写 `scripts/pack-runtime.ps1`，直接从本机已编译的 `reims-vgpu` 产物生成 `reims-runtime-win-x64-3731afd.tar.zst` 与 `manifest.json`（含 SHA256），验证纯净解压启动。
-- **本地打包与发布（2026-11-28 起）**：`pwsh -File scripts/pack-runtime.ps1 -Channel alpha` 一次产出三个文件：运行时包、对应源码包 `reims-runtime-src-<commit>.tar.zst`、覆盖两者的 `SHA256SUMS.txt`。补丁按 `patches/series.txt` 的顺序取，`-Patches` 可以只列实际打上的那几个。
+- **本地打包与发布（2026-11-29 起）**：`pwsh -File scripts/pack-runtime.ps1 -Channel alpha` 一次产出四个压缩包及 `SHA256SUMS.txt`：运行时包、对应源码包 `reims-runtime-src-<commit>.tar.zst`、MSYS2 源码包和可选调试符号包。补丁按 `patches/series.txt` 的顺序取，`-Patches` 可以只列实际打上的那几个。
   - **打包前的检查**：脚本先核对每个补丁是否与构建目录里的 diff 完全一致；不一致、或者构建目录里有补丁没涉及的文件被改动，就直接停止，不会自动修改补丁。允许改动的文件从补丁本身读出（2026-11-28 前写死为 `whpx-all.c`，带上 fiber 补丁就会误报）。
   - **manifest 版本 2**：比版本 1 多记录 `vendor_qemu_commit`、`util_commit`、`metal2vulkan_commit`、`patches`（名称、作用对象、SHA256）、`channel`、`source_package`。`dll_count` 改为按实际文件统计；版本 1 的统计有误，记为 0。
-  - **发布位置**：运行时发布在 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go/releases) 的 GitHub Release。tag 为 `runtime-<commit>`，附件就是上面三个文件。GitHub 的预发布对应 `alpha`（2026-11-28 前叫 `candidate`），正式发布对应 `stable`。三个附件缺任何一个，客户端就不会列出这个版本。
+  - **发布位置**：运行时发布在 [`Nwflower/reims-go`](https://github.com/Nwflower/reims-go/releases) 的 GitHub Release。tag 为 `runtime-<commit>`，附件包含上述四个压缩包和校验清单。GitHub 的预发布对应 `alpha`（2026-11-28 前叫 `candidate`），正式发布对应 `stable`。客户端下载仍只需要运行时包与校验清单，因此旧客户端也可安装新布局。
   - **客户端安装**（`internal/runtime/remote.go`）：从 GitHub API 列出版本 → 下载运行时包，支持续传 → 对照 `SHA256SUMS.txt` 校验，不一致就丢弃 → 用原有的导入流程解压并激活 → 删除下载的压缩包。
   - **已发布**：`runtime-3731afd`，先以候选版（即现在的 alpha）发布，同日升为稳定版。实测从 GitHub 下载 169 MB、校验、解压、激活，全程约 75 秒。
 - **自动化 CI（M4，2026-11-28 改为每日自动构建）**：[`build-runtime.yml`](../.github/workflows/build-runtime.yml) 每天 03:23 UTC 运行，也可手动触发并指定上游 commit。流程：
   1. 取上游默认分支的 HEAD。已有 `runtime-<commit>` 的 Release（alpha 或 stable）就跳过，所以上游不动时不消耗构建时间。
   2. 在 `windows-latest` 上用 MSYS2 CLANG64，由 `scripts/apply-patch-series.ps1` 按 `patches/series.txt` 逐个处理补丁：能打上就打；反向检查通过（上游已经包含）就跳过并提醒退役；两者都不行就停止，不改补丁（AGENTS.md 规则 4）。
   3. 执行上游 `scripts/install-ctl.sh --yes`，再用 `pack-runtime.ps1 -Channel alpha -Patches <实际打上的补丁>` 打包，manifest 只写实际打上的补丁（规则 5）。
-  4. `scripts/check-runtime-alpha.ps1` 做 alpha 准入检查（第 6 节），通过后发布为 GitHub 预发布，附件四个缺一不可。
+  4. `scripts/check-runtime-alpha.ps1` 做 alpha 准入检查（第 6 节），通过后发布为 GitHub 预发布，五个附件缺一不可。
   5. 只保留最近 7 个未升级的 alpha 预发布，更早的连同 tag 删除；正式发布不受影响。
   6. 构建失败、或有补丁已被上游合并时，在本仓库开一个 issue（已有同名的未关闭 issue 就追加评论）。
 
@@ -145,7 +154,7 @@ reims-runtime-<commit>/
 
 | 通道 | 来源 | 进入条件 |
 | :--- | :--- | :--- |
-| `alpha` | CI 每天从上游最新 commit 自动构建并打补丁（2026-11-28 前叫 `candidate`，当时是人工指定 commit） | 由 `scripts/check-runtime-alpha.ps1` 自动检查：能构建；四个附件齐全；`SHA256SUMS.txt` 覆盖三个压缩包且校验一致；manifest 的 commit、通道、补丁与实际一致；在不含 MSYS2 的 PATH 下 `qemu-system-x86_64.exe -device help` 列出 `reims-graphics-pci` |
+| `alpha` | CI 每天从上游最新 commit 自动构建并打补丁（2026-11-28 前叫 `candidate`，当时是人工指定 commit） | 由 `scripts/check-runtime-alpha.ps1` 自动检查：能构建；新布局的五个附件齐全；`SHA256SUMS.txt` 覆盖四个压缩包且校验一致；manifest 的 commit、通道、补丁、五个最终可执行文件哈希及符号包一致；视频驱动和许可证文件齐全；在不含 MSYS2 的 PATH 下列出 `reims-graphics-pci`，执行 CLI 版本检查及 qcow2 创建、读取。`-RequireSlim` 用于强制新布局，省略时仍可检查历史包 |
 | `stable` | 从 `alpha` 升级 | 在一台真实 Win10 或 Win11 宿主上跑通冒烟测试：`doctor` 的运行时检查全部通过，用 golden 镜像启动到 macOS 桌面，截一张屏，正常关机。由人确认后升级 |
 
 `reims-go` 客户端默认只拉 `stable`，`alpha` 要用户主动打开（界面开关「接收 Alpha 版」，CLI `--alpha`）。旧配置里的 `runtime_channel: "candidate"` 读作 `alpha`，CLI 的 `--candidate` 保留为 `--alpha` 的别名。这层筛选是 `reims-go` 相对于「自己跑上游安装脚本」的主要价值之一。

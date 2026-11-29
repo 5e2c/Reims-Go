@@ -196,7 +196,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           & ./scripts/check-runtime-alpha.ps1 `
             -OutDir (Join-Path $env:RUNNER_TEMP 'releases') `
-            -Commit $env:RELEASE_ID `
+            -Commit $env:RELEASE_ID -RequireSlim `
             -Zstd (Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'usr\bin\zstd.exe') `
             -AppliedPatches @($env:APPLIED_PATCHES -split ',' | Where-Object { $_ })
 
@@ -220,7 +220,7 @@ jobs:
           $c = $env:RELEASE_ID
           $short = $env:SHORT_COMMIT
           $dir = Join-Path $env:RUNNER_TEMP 'releases'
-          $assets = @("reims-runtime-win-x64-$c.tar.zst", "reims-runtime-src-$c.tar.zst", "reims-runtime-msys2-src-$c.tar.zst", 'SHA256SUMS.txt') |
+          $assets = @("reims-runtime-win-x64-$c.tar.zst", "reims-runtime-src-$c.tar.zst", "reims-runtime-msys2-src-$c.tar.zst", "reims-runtime-symbols-$c.tar.zst", 'SHA256SUMS.txt') |
             ForEach-Object { Join-Path $dir $_ }
           $applied = if ($env:APPLIED_PATCHES) { ($env:APPLIED_PATCHES -split ',' | ForEach-Object { "- ``$_``" }) -join "`n" } else { '- (none)' }
           $merged = if ($env:MERGED) { "`n`nAlready upstream, skipped (retire from patches/): $env:MERGED" } else { '' }
@@ -231,6 +231,8 @@ jobs:
 
           Local patches applied (sources and patches are in the attached source packages):
           $applied$merged
+
+          The optional ``reims-runtime-symbols-$c.tar.zst`` contains matching debug files for crash analysis.
 
           Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
           "@

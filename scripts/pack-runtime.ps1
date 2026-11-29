@@ -4,7 +4,7 @@
     package, and SHA256SUMS.txt, ready to publish as a GitHub Release.
 
 .DESCRIPTION
-    Outputs, in -OutDir (all four are assets of one GitHub Release):
+    Outputs, in -OutDir (all five are assets of one GitHub Release):
       reims-runtime-win-x64-<commit>.tar.zst   runtime (bin/, qemu/, manifest.json,
                                                NOTICE.md, licenses/, patches/,
                                                MSYS2-PACKAGES.txt)
@@ -12,7 +12,8 @@
                                                trees at the built commits + patches/
       reims-runtime-msys2-src-<commit>.tar.zst sources of the copyleft MSYS2 packages
                                                whose DLLs are bundled (pack-msys2-sources.ps1)
-      SHA256SUMS.txt                           all three archives
+      reims-runtime-symbols-<commit>.tar.zst   detached debug files for the five programs
+      SHA256SUMS.txt                           all four archives
 
     manifest.json (schema 2) states what the package was really built from:
     upstream commit, vendor/qemu commit, reims-util and metal2vulkan commits,
@@ -30,7 +31,7 @@
     pwsh -File scripts/pack-runtime.ps1 -Channel alpha
     pwsh -File scripts/pack-runtime.ps1 -Patches reims-vgpu-cargo-lock.patch,qemu-whpx-win10-compat.patch
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$ReimsRepo  = 'D:\DevTools\reims-vgpu',
     [string]$CargoHome  = 'D:\DevTools\cargo',
@@ -59,6 +60,27 @@ $CargoBin   = Join-Path $CargoHome 'bin'
 function Invoke-Native([string]$exe, [string[]]$argv) {
     & $exe @argv
     if ($LASTEXITCODE -ne 0) { throw "$exe $($argv -join ' ') failed ($LASTEXITCODE)" }
+}
+
+function Invoke-GitApply([string]$repo, [string]$patchText, [switch]$Check) {
+    $psi = [Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = (Get-Command git).Source
+    $psi.WorkingDirectory = $repo
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.ArgumentList.Add('apply')
+    if ($Check) { $psi.ArgumentList.Add('--check') }
+    $psi.ArgumentList.Add('-')
+    $proc = [Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.NewLine = "`n"
+    $proc.StandardInput.Write($patchText)
+    $proc.StandardInput.Close()
+    $stdout = $proc.StandardOutput.ReadToEnd()
+    $stderr = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    if ($proc.ExitCode) { throw "git apply failed in $repo ($($proc.ExitCode)): $stdout$stderr" }
 }
 
 function Get-Sha256([string]$path) {
@@ -174,16 +196,41 @@ foreach ($targetName in $byTarget.Keys) {
         New-Item -ItemType Directory -Force -Path $verifyDir | Out-Null
         $headRev = (git -C $repo rev-parse HEAD).Trim()
         Invoke-Native 'git' @('init', '-q', $verifyDir)
+        Invoke-Native 'git' @('-C', $verifyDir, 'config', 'core.autocrlf', 'false')
+        Invoke-Native 'git' @('-C', $verifyDir, 'config', 'core.eol', 'lf')
+        Invoke-Native 'git' @('-C', $verifyDir, 'config', 'core.filemode', 'false')
+        Write-Utf8 (Join-Path $verifyDir '.gitattributes') '* text eol=lf`n'
         $tar = Join-Path $TempRoot ("patch-verify-" + [guid]::NewGuid() + '.tar')
         Invoke-Native 'git' @('-C', $repo, 'archive', '--format=tar', '-o', $tar, $headRev)
         Invoke-Native 'tar.exe' @('-xf', $tar, '-C', $verifyDir)
         Remove-Item -LiteralPath $tar -Force
+        # bsdtar expands the upstream LF bytes, but Windows text tools used
+        # during extraction must not decide the comparison's line endings.
+        foreach ($file in Get-ChildItem -LiteralPath $verifyDir -Recurse -File) {
+            if ($file.LinkType) { continue }
+            $bytes = [IO.File]::ReadAllBytes($file.FullName)
+            $text = [Text.Encoding]::UTF8.GetString($bytes)
+            if ($text.Contains([char]0)) { continue }
+            $lf = $text.Replace("`r`n", "`n")
+            if ($lf -cne $text) {
+                [IO.File]::WriteAllText($file.FullName, $lf, [Text.UTF8Encoding]::new($false))
+            }
+        }
         Invoke-Native 'git' @('-C', $verifyDir, '-c', 'user.name=verify', '-c', 'user.email=verify@local', 'add', '-A')
         Invoke-Native 'git' @('-C', $verifyDir, '-c', 'user.name=verify', '-c', 'user.email=verify@local', 'commit', '-q', '-m', 'base')
+        Invoke-Native 'git' @('-C', $verifyDir, 'add', '--renormalize', '.')
+        Invoke-Native 'git' @('-C', $verifyDir, '-c', 'user.name=verify', '-c', 'user.email=verify@local', 'commit', '-q', '--allow-empty', '-m', 'normalize-lf')
         foreach ($ps in $group) {
             $pf = Join-Path $patchesDir $ps.Name
-            Invoke-Native 'git' @('-C', $verifyDir, 'apply', '--check', $pf)
-            Invoke-Native 'git' @('-C', $verifyDir, 'apply', $pf)
+            # .patch files may be checked out with CRLF on Windows. Keep the
+            # authoritative file intact while comparing its LF representation
+            # with a Git tree archived and indexed with LF line endings.
+            $patchLf = Join-Path $TempRoot ("patch-lf-" + [guid]::NewGuid() + '.patch')
+            $patchText = [IO.File]::ReadAllText($pf).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($patchLf, $patchText, [Text.UTF8Encoding]::new($false))
+            Invoke-GitApply $verifyDir $patchText -Check
+            Invoke-GitApply $verifyDir $patchText
+            Remove-Item -LiteralPath $patchLf -Force
         }
         $expectedDiff = (& git -C $verifyDir -c core.autocrlf=false diff --full-index | Out-String).Replace("`r`n", "`n").TrimEnd()
         if ($treeDiff -ne $expectedDiff) {
@@ -213,6 +260,7 @@ if ($otherCtl.Count -or $otherQemu.Count) {
 
 $bundleName = "reims-runtime-win-x64-$id"
 $srcName    = "reims-runtime-src-$id"
+$symbolsName = "reims-runtime-symbols-$id"
 $stageRoot  = Join-Path $TempRoot "pack-$id"
 $bundleDir  = Join-Path $stageRoot $bundleName
 $srcDir     = Join-Path $stageRoot $srcName
@@ -221,11 +269,16 @@ New-Item -ItemType Directory -Force -Path "$bundleDir\bin", "$bundleDir\qemu", "
 
 # ── 3. Runtime bundle ────────────────────────────────────────
 Write-Host "==> Staging $bundleName ($Channel)"
-Copy-Item -LiteralPath $ctlExe  -Destination "$bundleDir\bin\reims-ctl.exe"
-Copy-Item -LiteralPath $utilExe -Destination "$bundleDir\bin\reims-util.exe"
 $resolvedQemu = (Get-Item -LiteralPath $QemuDir).Target
 if (-not $resolvedQemu) { $resolvedQemu = $QemuDir }
-Copy-Item -Path "$resolvedQemu\*" -Destination "$bundleDir\qemu" -Recurse -Force
+$keyFiles = @(& (Join-Path $PSScriptRoot 'stage-runtime-binaries.ps1') -CargoBin $CargoBin -QemuDir $resolvedQemu `
+    -BundleDir $bundleDir -SymbolsDir (Join-Path $stageRoot $symbolsName) -Objcopy (Join-Path $Msys2 'clang64/bin/llvm-objcopy.exe') | ForEach-Object { $_ })
+$expectedKeyFiles = @('bin/reims-ctl.exe', 'bin/reims-util.exe', 'qemu/bin/qemu-system-x86_64.exe',
+                     'qemu/bin/qemu-img.exe', 'qemu/bin/reims-vgpu-compile.exe')
+if ($keyFiles.Count -ne 5 -or (Compare-Object $expectedKeyFiles $keyFiles)) {
+    $keyFiles | ForEach-Object { Write-Host "Unexpected stager output [$($_.GetType().FullName)]: $_" }
+    throw 'Binary stager did not return exactly the five expected executable paths'
+}
 
 Copy-Item -LiteralPath (Join-Path $repoRoot 'NOTICE.md') -Destination "$bundleDir\NOTICE.md"
 foreach ($ps in $patchSpecs) { Copy-Item -LiteralPath (Join-Path $patchesDir $ps.Name) -Destination "$bundleDir\patches\" }
@@ -333,12 +386,10 @@ packages listed in ``MSYS2-PACKAGES.txt``, with links to their sources.
 "@
 
 # ── 5. Manifest (schema 2) ───────────────────────────────────
-$allFiles = Get-ChildItem -LiteralPath $bundleDir -Recurse -File
-$keyFiles = @('bin/reims-ctl.exe', 'bin/reims-util.exe', 'qemu/bin/qemu-system-x86_64.exe', 'qemu/bin/qemu-img.exe', 'qemu/bin/reims-vgpu-compile.exe')
 $hashes = [ordered]@{}
 foreach ($rel in $keyFiles) {
     $fp = Join-Path $bundleDir ($rel -replace '/', '\')
-    if (Test-Path -LiteralPath $fp) { $hashes[$rel] = Get-Sha256 $fp }
+    $hashes[$rel] = Get-Sha256 $fp
 }
 $manifest = [ordered]@{
     schema_version     = 2
@@ -353,14 +404,17 @@ $manifest = [ordered]@{
     patches            = $patchEntries
     channel            = $Channel
     source_package     = "$srcName.tar.zst"
+    symbols_package    = "$symbolsName.tar.zst"
     qemu_version       = $qemuVersionLine
     util_version       = $utilVersionLine
     built_at           = (Get-Date).ToString('o')
-    file_count         = $allFiles.Count + 1
+    file_count         = (Get-ChildItem -LiteralPath $bundleDir -Recurse -File).Count + 1
     dll_count          = $dlls.Count
-    raw_bytes          = [int64](($allFiles | Measure-Object Length -Sum).Sum)  # PowerShell 7 sums to a double; JSON must stay an integer
+    raw_bytes          = [int64]((Get-ChildItem -LiteralPath $bundleDir -Recurse -File | Measure-Object Length -Sum).Sum)  # Add the manifest's own size after writing it below.
     sha256             = $hashes
 }
+Write-Utf8 "$bundleDir\manifest.json" ($manifest | ConvertTo-Json -Depth 5)
+$manifest.raw_bytes += (Get-Item -LiteralPath "$bundleDir\manifest.json").Length
 Write-Utf8 "$bundleDir\manifest.json" ($manifest | ConvertTo-Json -Depth 5)
 
 # ── 6. Archives and sums ─────────────────────────────────────
@@ -370,11 +424,13 @@ New-TarZst $stageRoot $bundleName $runtimeArchive
 Write-Host '==> Compressing sources'
 $srcArchive = Join-Path $OutDir "$srcName.tar.zst"
 New-TarZst $stageRoot $srcName $srcArchive
+$symbolsArchive = Join-Path $OutDir "$symbolsName.tar.zst"
+New-TarZst $stageRoot $symbolsName $symbolsArchive
 
 $rtHash  = Get-Sha256 $runtimeArchive
 $srcHash = Get-Sha256 $srcArchive
 Write-Utf8 "$runtimeArchive.sha256" "$rtHash  $bundleName.tar.zst`n"
-Write-Utf8 (Join-Path $OutDir 'SHA256SUMS.txt') "$rtHash  $bundleName.tar.zst`n$srcHash  $srcName.tar.zst`n"
+Write-Utf8 (Join-Path $OutDir 'SHA256SUMS.txt') "$rtHash  $bundleName.tar.zst`n$srcHash  $srcName.tar.zst`n$(Get-Sha256 $symbolsArchive)  $symbolsName.tar.zst`n"
 
 # Sources of the copyleft MSYS2 packages, as their own asset (adds a line to SHA256SUMS.txt).
 & (Join-Path $PSScriptRoot 'pack-msys2-sources.ps1') -PackagesFile (Join-Path $bundleDir 'MSYS2-PACKAGES.txt') -Commit $id -OutDir $OutDir -Msys2 $Msys2 -TempRoot $TempRoot
