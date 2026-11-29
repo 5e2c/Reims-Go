@@ -102,8 +102,11 @@ jobs:
           # One executable: the window without arguments, command-line mode with a command.
           $guiOut = Join-Path $dist "reims-go-$tag-windows-amd64.exe"
           wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$tag" -o "reims-go-$tag-windows-amd64.exe"
+          if ($LASTEXITCODE) { throw "wails build failed ($LASTEXITCODE)" }
           Copy-Item (Join-Path 'build\bin' "reims-go-$tag-windows-amd64.exe") $guiOut
-          $lines = @(Get-ChildItem -LiteralPath $dist -File | Sort-Object Name | ForEach-Object {
+          $zipOut = [IO.Path]::ChangeExtension($guiOut, '.zip')
+          Compress-Archive -LiteralPath $guiOut -DestinationPath $zipOut -CompressionLevel Optimal -Force
+          $lines = @(Get-Item -LiteralPath $guiOut, $zipOut | ForEach-Object {
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
           })
