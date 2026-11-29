@@ -1,4 +1,4 @@
-package main
+package app
 
 // VM screen thumbnails for the VM page (docs/ui-audit.md): while a VM runs,
 // grab one frame over its QMP socket (`screendump`), shrink it to a small

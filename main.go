@@ -4,6 +4,7 @@ import (
 	"embed"
 	"os"
 
+	"github.com/Nwflower/reims-go/internal/app"
 	"github.com/Nwflower/reims-go/internal/cli"
 
 	"github.com/wailsapp/wails/v2"
@@ -26,8 +27,7 @@ func main() {
 	}
 	launch, _ := cli.ParseWindowArgs(args)
 
-	app := NewApp()
-	app.launch = launch
+	desktopApp, hooks := app.New(trayIconPNG, launch)
 	err := wails.Run(&options.App{
 		Title:       "Reims-Go",
 		StartHidden: launch.Background,
@@ -35,7 +35,7 @@ func main() {
 		// start` handing a VM over — goes to the running one instead.
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               cli.InstanceID,
-			OnSecondInstanceLaunch: app.onSecondInstance,
+			OnSecondInstanceLaunch: hooks.OnSecondInstanceLaunch,
 		},
 		Width:     1120,
 		Height:    740,
@@ -56,11 +56,11 @@ func main() {
 				DarkModeBorder:    windows.RGB(58, 58, 62),
 			},
 		},
-		OnStartup:     app.startup,
-		OnBeforeClose: app.beforeClose,
-		OnShutdown:    app.shutdown,
+		OnStartup:     hooks.OnStartup,
+		OnBeforeClose: hooks.OnBeforeClose,
+		OnShutdown:    hooks.OnShutdown,
 		Bind: []any{
-			app,
+			desktopApp,
 		},
 	})
 	if err != nil {

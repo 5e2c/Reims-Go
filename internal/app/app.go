@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -22,6 +22,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
 	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/wailsapp/wails/v2/pkg/options"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -71,23 +72,41 @@ type App struct {
 	recentLogs     []string
 	needsSetup     bool
 	launch         cli.WindowArgs           // flags this window was started with (window_launch.go)
+	trayIcon       []byte                   // embedded PNG passed in from package main
 	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
 }
 
-func NewApp() *App {
+// Lifecycle exposes Wails lifecycle callbacks without exporting them as
+// frontend-bound methods on *App.
+type Lifecycle struct {
+	OnStartup              func(context.Context)
+	OnBeforeClose          func(context.Context) bool
+	OnShutdown             func(context.Context)
+	OnSecondInstanceLaunch func(options.SecondInstanceData)
+}
+
+func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 	cfg, needsSetup, err := config.Resolve()
 	if err != nil {
 		cfg = config.Default()
 	}
-	return &App{
+	a := &App{
 		cfg:            cfg,
 		needsSetup:     needsSetup,
+		launch:         launch,
+		trayIcon:       trayIcon,
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
 		rebootWatchers: make(map[string]rebootWatcherEntry),
 		pollWake:       make(chan struct{}, 1),
 		diskPaths:      make(map[string]cachedDiskPath),
 		procSamples:    make(map[string]host.ProcessSample),
+	}
+	return a, Lifecycle{
+		OnStartup:              a.startup,
+		OnBeforeClose:          a.beforeClose,
+		OnShutdown:             a.shutdown,
+		OnSecondInstanceLaunch: a.onSecondInstance,
 	}
 }
 
@@ -534,7 +553,7 @@ func (a *App) QuitApp() {
 }
 
 func (a *App) startTray() {
-	mgr, err := tray.Start(trayIconPNG, "Reims-Go", tray.Callbacks{
+	mgr, err := tray.Start(a.trayIcon, "Reims-Go", tray.Callbacks{
 		OnShow: func() {
 			a.ShowMainWindow()
 		},

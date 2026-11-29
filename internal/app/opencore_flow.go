@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"

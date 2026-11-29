@@ -1,4 +1,4 @@
-package main
+package app
 
 // First launch: the user picks the data folder before anything else is written
 // (runtimes, VMs, installers and caches all live under it).

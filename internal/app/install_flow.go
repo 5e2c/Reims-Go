@@ -1,4 +1,4 @@
-package main
+package app
 
 // Finishing an offline install (roadmap M2.3): take the installer out and turn
 // the network back on, which an offline install keeps off so its installer

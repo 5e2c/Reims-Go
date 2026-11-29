@@ -1,3 +1,260 @@
+export namespace app {
+	
+	export class AppState {
+	    config?: config.Config;
+	    host: host.Report;
+	    optimizations: host.Optimization[];
+	    runtimes: runtime.Installed[];
+	    active_runtime?: runtime.Installed;
+	    vms: reims.VMListItem[];
+	    transitions: Record<string, string>;
+	    pending_changes: Record<string, Array<PendingChange>>;
+	    needs_setup: boolean;
+	    app_version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.config = this.convertValues(source["config"], config.Config);
+	        this.host = this.convertValues(source["host"], host.Report);
+	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
+	        this.runtimes = this.convertValues(source["runtimes"], runtime.Installed);
+	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
+	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
+	        this.transitions = source["transitions"];
+	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
+	        this.needs_setup = source["needs_setup"];
+	        this.app_version = source["app_version"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DataRootCheck {
+	    path: string;
+	    free_gb: number;
+	    system: boolean;
+	    external: boolean;
+	    has_config: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DataRootCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.free_gb = source["free_gb"];
+	        this.system = source["system"];
+	        this.external = source["external"];
+	        this.has_config = source["has_config"];
+	        this.error = source["error"];
+	    }
+	}
+	export class DataRootChoice {
+	    path: string;
+	    free_gb: number;
+	    system: boolean;
+	    external: boolean;
+	    recommended: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DataRootChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.free_gb = source["free_gb"];
+	        this.system = source["system"];
+	        this.external = source["external"];
+	        this.recommended = source["recommended"];
+	    }
+	}
+	export class DriveShareInfo {
+	    drive: string;
+	    root: string;
+	    selected: boolean;
+	    system: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriveShareInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.drive = source["drive"];
+	        this.root = source["root"];
+	        this.selected = source["selected"];
+	        this.system = source["system"];
+	    }
+	}
+	export class DriveShareSettings {
+	    enabled: boolean;
+	    read_only: boolean;
+	    required_agent_version: number;
+	    drives: DriveShareInfo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DriveShareSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.read_only = source["read_only"];
+	        this.required_agent_version = source["required_agent_version"];
+	        this.drives = this.convertValues(source["drives"], DriveShareInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PendingChange {
+	    field: string;
+	    from: string;
+	    to: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PendingChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.field = source["field"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	    }
+	}
+	export class Task {
+	    id: string;
+	    kind: string;
+	    subject: string;
+	    vm?: string;
+	    step: string;
+	    done: number;
+	    total: number;
+	    percent: number;
+	    rate: number;
+	    status: string;
+	    error?: string;
+	    result?: string;
+	    cancelable: boolean;
+	    started_at: number;
+	    updated_at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Task(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.subject = source["subject"];
+	        this.vm = source["vm"];
+	        this.step = source["step"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.percent = source["percent"];
+	        this.rate = source["rate"];
+	        this.status = source["status"];
+	        this.error = source["error"];
+	        this.result = source["result"];
+	        this.cancelable = source["cancelable"];
+	        this.started_at = source["started_at"];
+	        this.updated_at = source["updated_at"];
+	    }
+	}
+	export class VMStats {
+	    name: string;
+	    running: boolean;
+	    pid?: number;
+	    cpu_percent: number;
+	    memory_rss_bytes: number;
+	    memory_private_bytes: number;
+	    disk_actual_bytes: number;
+	    disk_virtual_bytes: number;
+	    disk_format?: string;
+	    uptime_seconds: number;
+	    guest_tools_connected: boolean;
+	    guest_tools_mount_mode?: string;
+	    guest_tools_sleep_guard: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.running = source["running"];
+	        this.pid = source["pid"];
+	        this.cpu_percent = source["cpu_percent"];
+	        this.memory_rss_bytes = source["memory_rss_bytes"];
+	        this.memory_private_bytes = source["memory_private_bytes"];
+	        this.disk_actual_bytes = source["disk_actual_bytes"];
+	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
+	        this.disk_format = source["disk_format"];
+	        this.uptime_seconds = source["uptime_seconds"];
+	        this.guest_tools_connected = source["guest_tools_connected"];
+	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
+	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
+	    }
+	}
+	export class VMThumbnail {
+	    data_url: string;
+	    captured_at: number;
+	    live: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMThumbnail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.data_url = source["data_url"];
+	        this.captured_at = source["captured_at"];
+	        this.live = source["live"];
+	    }
+	}
+
+}
+
 export namespace config {
 	
 	export class Config {
@@ -302,263 +559,6 @@ export namespace installer {
 	        this.build = source["build"];
 	        this.posted = source["posted"];
 	        this.size = source["size"];
-	    }
-	}
-
-}
-
-export namespace main {
-	
-	export class AppState {
-	    config?: config.Config;
-	    host: host.Report;
-	    optimizations: host.Optimization[];
-	    runtimes: runtime.Installed[];
-	    active_runtime?: runtime.Installed;
-	    vms: reims.VMListItem[];
-	    transitions: Record<string, string>;
-	    pending_changes: Record<string, Array<PendingChange>>;
-	    needs_setup: boolean;
-	    app_version: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new AppState(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.config = this.convertValues(source["config"], config.Config);
-	        this.host = this.convertValues(source["host"], host.Report);
-	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
-	        this.runtimes = this.convertValues(source["runtimes"], runtime.Installed);
-	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
-	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
-	        this.transitions = source["transitions"];
-	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
-	        this.needs_setup = source["needs_setup"];
-	        this.app_version = source["app_version"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class DataRootCheck {
-	    path: string;
-	    free_gb: number;
-	    system: boolean;
-	    external: boolean;
-	    has_config: boolean;
-	    error?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new DataRootCheck(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.free_gb = source["free_gb"];
-	        this.system = source["system"];
-	        this.external = source["external"];
-	        this.has_config = source["has_config"];
-	        this.error = source["error"];
-	    }
-	}
-	export class DataRootChoice {
-	    path: string;
-	    free_gb: number;
-	    system: boolean;
-	    external: boolean;
-	    recommended: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new DataRootChoice(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.free_gb = source["free_gb"];
-	        this.system = source["system"];
-	        this.external = source["external"];
-	        this.recommended = source["recommended"];
-	    }
-	}
-	export class DriveShareInfo {
-	    drive: string;
-	    root: string;
-	    selected: boolean;
-	    system: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new DriveShareInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.drive = source["drive"];
-	        this.root = source["root"];
-	        this.selected = source["selected"];
-	        this.system = source["system"];
-	    }
-	}
-	export class DriveShareSettings {
-	    enabled: boolean;
-	    read_only: boolean;
-	    required_agent_version: number;
-	    drives: DriveShareInfo[];
-	
-	    static createFrom(source: any = {}) {
-	        return new DriveShareSettings(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
-	        this.read_only = source["read_only"];
-	        this.required_agent_version = source["required_agent_version"];
-	        this.drives = this.convertValues(source["drives"], DriveShareInfo);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class PendingChange {
-	    field: string;
-	    from: string;
-	    to: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new PendingChange(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.field = source["field"];
-	        this.from = source["from"];
-	        this.to = source["to"];
-	    }
-	}
-	export class Task {
-	    id: string;
-	    kind: string;
-	    subject: string;
-	    vm?: string;
-	    step: string;
-	    done: number;
-	    total: number;
-	    percent: number;
-	    rate: number;
-	    status: string;
-	    error?: string;
-	    result?: string;
-	    cancelable: boolean;
-	    started_at: number;
-	    updated_at: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new Task(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.kind = source["kind"];
-	        this.subject = source["subject"];
-	        this.vm = source["vm"];
-	        this.step = source["step"];
-	        this.done = source["done"];
-	        this.total = source["total"];
-	        this.percent = source["percent"];
-	        this.rate = source["rate"];
-	        this.status = source["status"];
-	        this.error = source["error"];
-	        this.result = source["result"];
-	        this.cancelable = source["cancelable"];
-	        this.started_at = source["started_at"];
-	        this.updated_at = source["updated_at"];
-	    }
-	}
-	export class VMStats {
-	    name: string;
-	    running: boolean;
-	    pid?: number;
-	    cpu_percent: number;
-	    memory_rss_bytes: number;
-	    memory_private_bytes: number;
-	    disk_actual_bytes: number;
-	    disk_virtual_bytes: number;
-	    disk_format?: string;
-	    uptime_seconds: number;
-	    guest_tools_connected: boolean;
-	    guest_tools_mount_mode?: string;
-	    guest_tools_sleep_guard: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new VMStats(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.running = source["running"];
-	        this.pid = source["pid"];
-	        this.cpu_percent = source["cpu_percent"];
-	        this.memory_rss_bytes = source["memory_rss_bytes"];
-	        this.memory_private_bytes = source["memory_private_bytes"];
-	        this.disk_actual_bytes = source["disk_actual_bytes"];
-	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
-	        this.disk_format = source["disk_format"];
-	        this.uptime_seconds = source["uptime_seconds"];
-	        this.guest_tools_connected = source["guest_tools_connected"];
-	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
-	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
-	    }
-	}
-	export class VMThumbnail {
-	    data_url: string;
-	    captured_at: number;
-	    live: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new VMThumbnail(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.data_url = source["data_url"];
-	        this.captured_at = source["captured_at"];
-	        this.live = source["live"];
 	    }
 	}
 

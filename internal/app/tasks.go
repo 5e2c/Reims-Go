@@ -1,4 +1,4 @@
-package main
+package app
 
 // Long-running work (installer downloads, VM creation) is tracked as tasks and
 // pushed to the frontend as "reims:task" events (docs/ui-redesign.md §6 B1), so

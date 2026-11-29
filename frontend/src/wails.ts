@@ -1,7 +1,7 @@
-// Backend calls are the Wails-generated bindings (wailsjs/go/main/App). Only
+// Backend calls are the Wails-generated bindings (wailsjs/go/app/App). Only
 // the calls whose results carry the unions or nil slices added in types.ts are
 // re-typed here; everything else passes through unchanged.
-import * as Go from '../wailsjs/go/main/App'
+import * as Go from '../wailsjs/go/app/App'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import type { AppState, CachedInstaller, DataRootChoice, LogEntry, RemoteRuntime, Task } from './types'
 

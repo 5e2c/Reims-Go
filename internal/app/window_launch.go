@@ -1,4 +1,4 @@
-package main
+package app
 
 // What the desktop window does with cli.WindowArgs: from its own launch
 // (`reims-go --background --start-vm=…`) or from a later `reims-go` run

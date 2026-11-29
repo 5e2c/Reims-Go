@@ -1,4 +1,4 @@
-package main
+package app
 
 // Online runtime install from GitHub Releases (internal/runtime/remote.go).
 // Downloads run as "runtime-install" tasks, so progress shows in the status bar.

@@ -1,4 +1,4 @@
-package main
+package app
 
 // "Paste as keystrokes": type the host's clipboard (or a given text) into a
 // running VM as US-layout key presses over its QMP socket. QEMU here has no

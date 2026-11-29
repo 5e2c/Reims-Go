@@ -91,7 +91,7 @@ flowchart TB
   - 指定了 `--data-root` 的 `vm start` 仍在命令进程里启动，没有剪贴板和共享目录，Win10 上客体重启后不会自动拉起。
 - 单实例：同一用户只运行一个界面进程。再次双击会把已有窗口调到前台。`wails dev` 构建用另一个锁名（`internal/cli/instance_id_dev.go`），不会和已安装的 Reims-Go 互相抢。
 - 命令行模式与 Windows 子系统：`reims-go.exe` 是 GUI 子系统程序。命令行模式会保留调用方传入的句柄（管道、文件），缺失的才用 `AttachConsole` 接回父进程控制台（`console_windows.go`）。所以 Agent、脚本、管道调用都能正常拿到输出和退出码；在交互式 PowerShell / cmd 里，提示符会先返回，要等命令结束需加 `| Out-Host`。
-- GUI 的其余编排仍在根目录的 `App`（`app.go`）和各个 `*_flow.go` 里：CoW 派生（`clone_flow.go`）、磁盘扩容与回收（`disk_flow.go`）、运行监视与里程碑日志（`vm_monitor.go`）。
+- GUI 的其余编排在 `internal/app` 的 `App`（`app.go`）和各个 `*_flow.go` 里：CoW 派生（`clone_flow.go`）、磁盘扩容与回收（`disk_flow.go`）、运行监视与里程碑日志（`vm_monitor.go`）。
 - **CoW 派生**：先 `qemu-img create -f qcow2 -F qcow2 -b <golden> <overlay>`，再 `reims-ctl create --disk <overlay> --disk-mode in-place`，原盘不改。真机上从派生盘启动**待验证**。
 - **SSH**：只展示 `reims-ctl` 的 `--ssh-port` 转发端口，没有命令执行通道。
 
@@ -99,9 +99,9 @@ flowchart TB
 
 ```text
 reims-go/
-├── main.go                   # 唯一入口：无参数启动 Wails 界面，带子命令走 internal/cli
-├── window_launch.go          # 界面处理 --background / --start-vm 与第二次启动
+├── main.go                   # 唯一入口：无参数启动 Wails 界面，带子命令走 internal/cli（附 console_*.go）
 ├── internal/
+│   ├── app/                  # GUI 编排层与 Wails 绑定（App、*_flow.go、tasks.go、vm_monitor.go、window_launch.go）
 │   ├── cli/                  # 命令行模式：子命令、把 vm start 交给界面进程
 │   ├── config/               # reims-go.json（含 locale: zh-CN|en-US、DataRoot、P-Core 开关）
 │   ├── i18n/                 # Go 端中英双语消息字典与结构化错误码
@@ -117,7 +117,6 @@ reims-go/
 │   ├── thumb/                # 把截屏缩小成 JPEG
 │   ├── tray/                 # 系统托盘
 │   └── version/              # 版本号与更新检查
-├── *.go                      # GUI 的 App 与各 *_flow.go 编排（package main）
 ├── frontend/                 # Wails 前端（轻量 React + Vite + TypeScript + zh-CN/en-US i18n）
 ├── patches/                  # 上游临时补丁队列（合入即退役）
 ├── scripts/
