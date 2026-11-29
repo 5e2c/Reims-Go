@@ -98,6 +98,10 @@ func Scale(img image.Image, maxW int) image.Image {
 		dh = 1
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	if src, ok := img.(*image.RGBA); ok {
+		scaleRGBA(dst, src, sw, sh, dw, dh)
+		return dst
+	}
 	for y := 0; y < dh; y++ {
 		y0, y1 := y*sh/dh, (y+1)*sh/dh
 		for x := 0; x < dw; x++ {
@@ -116,6 +120,32 @@ func Scale(img image.Image, maxW int) image.Image {
 		}
 	}
 	return dst
+}
+
+// scaleRGBA is Scale's box filter for *image.RGBA, the type decodePPM
+// returns. It reads Pix directly: going through img.At boxes every pixel
+// in an interface, which for a 4K frame is about 8 million allocations.
+func scaleRGBA(dst, src *image.RGBA, sw, sh, dw, dh int) {
+	for y := 0; y < dh; y++ {
+		y0, y1 := y*sh/dh, (y+1)*sh/dh
+		drow := dst.Pix[y*dst.Stride:]
+		for x := 0; x < dw; x++ {
+			x0, x1 := x*sw/dw, (x+1)*sw/dw
+			var r, g, bl, n uint32
+			for sy := y0; sy < y1; sy++ {
+				row := src.Pix[sy*src.Stride+x0*4 : sy*src.Stride+x1*4]
+				for i := 0; i < len(row); i += 4 {
+					r, g, bl = r+uint32(row[i]), g+uint32(row[i+1]), bl+uint32(row[i+2])
+				}
+				n += uint32(x1 - x0)
+			}
+			if n == 0 {
+				n = 1
+			}
+			d := drow[x*4 : x*4+4]
+			d[0], d[1], d[2], d[3] = uint8(r/n), uint8(g/n), uint8(bl/n), 255
+		}
+	}
 }
 
 // Blank reports whether a frame is (almost) one flat colour — a powered-off

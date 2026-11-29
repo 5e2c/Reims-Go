@@ -53,6 +53,32 @@ func TestScaleKeepsAspect(t *testing.T) {
 	}
 }
 
+// opaqueImage hides the *image.RGBA type so Scale takes its generic path.
+type opaqueImage struct{ image.Image }
+
+func TestScaleRGBAMatchesGenericPath(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1931, 1087)) // odd sizes: uneven boxes
+	for i := range img.Pix {
+		img.Pix[i] = byte(i*7 + i/4)
+		if i%4 == 3 {
+			img.Pix[i] = 255
+		}
+	}
+	fast := Scale(img, 640).(*image.RGBA)
+	slow := Scale(opaqueImage{img}, 640).(*image.RGBA)
+	if !bytes.Equal(fast.Pix, slow.Pix) {
+		t.Fatal("RGBA fast path differs from the generic box filter")
+	}
+}
+
+func BenchmarkScale4K(b *testing.B) {
+	img := image.NewRGBA(image.Rect(0, 0, 3840, 2160))
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		Scale(img, 640)
+	}
+}
+
 func TestBlank(t *testing.T) {
 	flat := image.NewRGBA(image.Rect(0, 0, 200, 100))
 	if !Blank(flat) {

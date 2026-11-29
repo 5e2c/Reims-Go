@@ -187,7 +187,7 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 }
 
 func (a *App) currentVMPID(ctx context.Context, name string) (int, bool) {
-	vms, err := a.listVMsInternal(ctx)
+	vms, err := a.polledVMs(ctx)
 	if err != nil {
 		return 0, true // keep watching on transient error
 	}

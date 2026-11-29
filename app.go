@@ -62,6 +62,9 @@ type App struct {
 	trayMgr        *tray.Manager
 	allowQuit      bool
 	lastVMs        []reims.VMListItem
+	lastVMsAt      time.Time     // when pollVMs last refreshed lastVMs; zero = stale
+	pollWake       chan struct{} // wakePoll: run pollVMs now instead of at its next tick
+	diskPaths      map[string]cachedDiskPath
 	procSamples    map[string]host.ProcessSample
 	recentLogs     []string
 	needsSetup     bool
@@ -78,6 +81,8 @@ func NewApp() *App {
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
 		rebootWatchers: make(map[string]rebootWatcherEntry),
+		pollWake:       make(chan struct{}, 1),
+		diskPaths:      make(map[string]cachedDiskPath),
 		procSamples:    make(map[string]host.ProcessSample),
 	}
 }
@@ -148,9 +153,20 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 }
 
+// pollVMs refreshes the VM list every pollBusy while a VM is starting or
+// stopping and every pollSteady otherwise; each tick runs one `reims-ctl list`.
+// Start, stop and delete call wakePoll so their result shows up at once.
+const (
+	pollBusy   = 2 * time.Second
+	pollSteady = 5 * time.Second
+	// polledMaxAge is how old lastVMs may be for polledVMs to reuse it. It sits
+	// above pollSteady so a poll that runs a little late still counts.
+	polledMaxAge = pollSteady + 3*time.Second
+)
+
 func (a *App) pollVMs(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	timer := time.NewTimer(pollBusy)
+	defer timer.Stop()
 	// Cache static hybrid P-core mask once instead of querying host every tick.
 	a.mu.Lock()
 	initRoot := a.cfg.DataRoot
@@ -163,81 +179,90 @@ func (a *App) pollVMs(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			vms, err := a.listVMsInternal(ctx)
-			if err != nil {
-				continue
+		case <-timer.C:
+		case <-a.pollWake:
+		}
+		a.mu.Lock()
+		next := pollSteady
+		if len(a.transitions) > 0 {
+			next = pollBusy
+		}
+		a.mu.Unlock()
+		timer.Reset(next)
+		vms, err := a.listVMsInternal(ctx)
+		if err != nil {
+			continue
+		}
+		type pinCandidate struct {
+			name string
+			pid  int
+		}
+		var toPin []pinCandidate
+		a.mu.Lock()
+		loc := a.cfg.Locale
+		autoPin := a.cfg.AutoPinPCores
+		a.lastVMs = append([]reims.VMListItem(nil), vms...)
+		a.lastVMsAt = time.Now()
+		tm := a.trayMgr
+		runningCount := 0
+		var b strings.Builder
+		var imeTargets []host.IMETarget
+		for _, vm := range vms {
+			if vm.State == "running" {
+				runningCount++
+				if vm.PID != nil && *vm.PID > 0 {
+					imeTargets = append(imeTargets, host.IMETarget{
+						VMName: vm.Name,
+						VMDir:  vm.Dir,
+						PID:    uint32(*vm.PID),
+					})
+				}
 			}
-			type pinCandidate struct {
-				name string
-				pid  int
-			}
-			var toPin []pinCandidate
-			a.mu.Lock()
-			loc := a.cfg.Locale
-			autoPin := a.cfg.AutoPinPCores
-			a.lastVMs = append([]reims.VMListItem(nil), vms...)
-			tm := a.trayMgr
-			runningCount := 0
-			var b strings.Builder
-			var imeTargets []host.IMETarget
-			for _, vm := range vms {
-				if vm.State == "running" {
-					runningCount++
-					if vm.PID != nil && *vm.PID > 0 {
-						imeTargets = append(imeTargets, host.IMETarget{
-							VMName: vm.Name,
-							VMDir:  vm.Dir,
-							PID:    uint32(*vm.PID),
-						})
+			if tr, ok := a.transitions[vm.Name]; ok {
+				if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
+					delete(a.transitions, vm.Name)
+					if vm.State == "stopped" {
+						delete(a.pendingChanges, vm.Name)
 					}
 				}
-				if tr, ok := a.transitions[vm.Name]; ok {
-					if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
-						delete(a.transitions, vm.Name)
-						if vm.State == "stopped" {
-							delete(a.pendingChanges, vm.Name)
-						}
-					}
-				}
-				if autoPin && vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
-					if cachedHost.HasHybridCores && cachedHost.PCoreMask > 0 {
-						pinnedPIDs[*vm.PID] = true
-						toPin = append(toPin, pinCandidate{name: vm.Name, pid: *vm.PID})
-					}
-				}
-				fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
 			}
-			sig := b.String()
-			ib := a.imeBridge
-			a.mu.Unlock()
-			if ib != nil {
-				ib.SetTargets(imeTargets)
+			if autoPin && vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
+				if cachedHost.HasHybridCores && cachedHost.PCoreMask > 0 {
+					pinnedPIDs[*vm.PID] = true
+					toPin = append(toPin, pinCandidate{name: vm.Name, pid: *vm.PID})
+				}
 			}
-			if tm != nil {
-				if runningCount > 0 {
-					if loc == i18n.ZhCN {
-						tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d 台虚拟机运行中", runningCount))
-					} else {
-						tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d VM(s) running", runningCount))
-					}
+			fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
+		}
+		sig := b.String()
+		ib := a.imeBridge
+		a.mu.Unlock()
+		if ib != nil {
+			ib.SetTargets(imeTargets)
+		}
+		if tm != nil {
+			if runningCount > 0 {
+				if loc == i18n.ZhCN {
+					tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d 台虚拟机运行中", runningCount))
 				} else {
-					tm.UpdateTooltip("Reims-Go")
+					tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d VM(s) running", runningCount))
+				}
+			} else {
+				tm.UpdateTooltip("Reims-Go")
+			}
+		}
+		for _, cand := range toPin {
+			vmCPUs := 0
+			if c, cerr := a.client(); cerr == nil {
+				if det, derr := c.Show(ctx, cand.name); derr == nil {
+					vmCPUs = det.CPUs
 				}
 			}
-			for _, cand := range toPin {
-				vmCPUs := 0
-				if c, cerr := a.client(); cerr == nil {
-					if det, derr := c.Show(ctx, cand.name); derr == nil {
-						vmCPUs = det.CPUs
-					}
-				}
-				a.emitLog(cand.name, vmstart.PinQEMU(loc, cachedHost, cand.pid, vmCPUs))
-			}
-			if sig != lastSig {
-				lastSig = sig
-				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-			}
+			a.emitLog(cand.name, vmstart.PinQEMU(loc, cachedHost, cand.pid, vmCPUs))
+		}
+		if sig != lastSig {
+			lastSig = sig
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}
 	}
 }
@@ -259,6 +284,76 @@ func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
 		return nil, err
 	}
 	return c.List(ctx)
+}
+
+// polledVMs returns the list pollVMs saw last if it is at most polledMaxAge
+// old, so per-VM samplers (stats, thumbnails, heartbeats) don't each spawn
+// their own `reims-ctl list`. A stale or missing poll falls back to one.
+func (a *App) polledVMs(ctx context.Context) ([]reims.VMListItem, error) {
+	a.mu.Lock()
+	if !a.lastVMsAt.IsZero() && time.Since(a.lastVMsAt) <= polledMaxAge {
+		vms := append([]reims.VMListItem(nil), a.lastVMs...)
+		a.mu.Unlock()
+		return vms, nil
+	}
+	a.mu.Unlock()
+	return a.listVMsInternal(ctx)
+}
+
+// polledVM looks name up in polledVMs.
+func (a *App) polledVM(name string) (reims.VMListItem, bool) {
+	vms, err := a.polledVMs(context.Background())
+	if err != nil {
+		return reims.VMListItem{}, false
+	}
+	for _, vm := range vms {
+		if vm.Name == name {
+			return vm, true
+		}
+	}
+	return reims.VMListItem{}, false
+}
+
+// wakePoll marks the polled list stale and runs pollVMs now. Call it after
+// anything that changes which VMs exist or run.
+func (a *App) wakePoll() {
+	a.mu.Lock()
+	a.lastVMsAt = time.Time{}
+	a.mu.Unlock()
+	select {
+	case a.pollWake <- struct{}{}:
+	default:
+	}
+}
+
+// cachedDiskPath is one VM's disk path from `reims-ctl show`, kept for
+// diskPathTTL so GetVMStats doesn't run `show` every few seconds.
+type cachedDiskPath struct {
+	path string
+	at   time.Time
+}
+
+const diskPathTTL = time.Minute
+
+// vmDiskPath resolves name's disk image path, reusing a recent answer. The
+// path only changes through `reims-ctl set`, so at worst the disk-usage
+// figure follows such a change a minute late.
+func (a *App) vmDiskPath(ctx context.Context, c *reims.Client, name string) string {
+	a.mu.Lock()
+	cur, ok := a.diskPaths[name]
+	a.mu.Unlock()
+	if ok && time.Since(cur.at) < diskPathTTL {
+		return cur.path
+	}
+	d, err := c.Show(ctx, name)
+	if err != nil {
+		return ""
+	}
+	path := resolveVMDiskPath(d)
+	a.mu.Lock()
+	a.diskPaths[name] = cachedDiskPath{path: path, at: time.Now()}
+	a.mu.Unlock()
+	return path
 }
 
 func (a *App) emitLog(source, line string) {
@@ -777,6 +872,7 @@ func (a *App) StartVM(name string) error {
 		a.watchWin10ColdReboot(name, qmpAddr)
 	}
 	a.startVMMonitor(name, curDetail, startAt)
+	a.wakePoll()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }
@@ -810,6 +906,7 @@ func (a *App) StopVM(name string, force bool) error {
 	a.mu.Lock()
 	delete(a.pendingChanges, name)
 	a.mu.Unlock()
+	a.wakePoll()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }
@@ -853,7 +950,9 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	a.mu.Lock()
 	delete(a.pendingChanges, name)
 	delete(a.transitions, name)
+	delete(a.diskPaths, name)
 	a.mu.Unlock()
+	a.wakePoll()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }

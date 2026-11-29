@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	"github.com/Nwflower/reims-go/internal/thumb"
 )
@@ -59,8 +60,14 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 	if busy {
 		return VMThumbnail{}, false
 	}
-	d, err := a.GetVMDetail(name)
-	if err != nil || d.State != "running" || d.Directory == "" {
+	vm, ok := a.polledVM(name)
+	if !ok || vm.State != "running" || vm.Dir == "" {
+		return VMThumbnail{}, false
+	}
+	// The user is looking at the VM window itself, not this page: skip the
+	// screendump, which runs on QEMU's main loop and writes a full-size frame
+	// (about 25 MB at 4K) to disk.
+	if vm.PID != nil && *vm.PID > 0 && host.ForegroundPID() == uint32(*vm.PID) {
 		return VMThumbnail{}, false
 	}
 	a.mu.Lock()
@@ -74,7 +81,7 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	format, err := qmp.ScreendumpVM(ctx, d.Directory, raw)
+	format, err := qmp.ScreendumpVM(ctx, vm.Dir, raw)
 	if err != nil {
 		return VMThumbnail{}, false
 	}

@@ -57,7 +57,7 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 		return stats, err
 	}
 	ctx := context.Background()
-	vms, _ := c.List(ctx)
+	vms, _ := a.polledVMs(ctx)
 	var pid int
 	for _, vm := range vms {
 		if vm.Name == name {
@@ -70,13 +70,11 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 	}
 	stats.PID = pid
 
-	if d, err := c.Show(ctx, name); err == nil {
-		if diskPath := resolveVMDiskPath(d); diskPath != "" {
-			if du, err := host.InspectDiskUsage(diskPath); err == nil {
-				stats.DiskActualBytes = du.ActualBytes
-				stats.DiskVirtualBytes = du.VirtualBytes
-				stats.DiskFormat = du.Format
-			}
+	if diskPath := a.vmDiskPath(ctx, c, name); diskPath != "" {
+		if du, err := host.InspectDiskUsage(diskPath); err == nil {
+			stats.DiskActualBytes = du.ActualBytes
+			stats.DiskVirtualBytes = du.VirtualBytes
+			stats.DiskFormat = du.Format
 		}
 	}
 

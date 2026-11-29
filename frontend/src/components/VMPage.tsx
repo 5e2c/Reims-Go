@@ -83,8 +83,9 @@ export const VMPage: React.FC<Props> = ({
   const running = state === 'running'
   const transitioning = state === 'starting' || state === 'stopping'
 
-  // Screen thumbnail (thumbnail_flow.go): a fresh frame every 5 s while the VM
-  // runs, otherwise the last frame saved. Skipped while the window is hidden.
+  // Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
+  // runs, otherwise the last frame saved. Skipped while this window is hidden;
+  // the backend also skips it while the VM's own window is in front.
   const [thumb, setThumb] = useState<VMThumbnail | null>(null)
   useEffect(() => { setThumb(null) }, [name])
   useEffect(() => {
@@ -94,7 +95,7 @@ export const VMPage: React.FC<Props> = ({
       api.GetVMThumbnail(name).then((t) => { if (live && t.data_url) setThumb(t) }).catch(() => {})
     }
     pull()
-    const timer = running ? window.setInterval(pull, 5000) : undefined
+    const timer = running ? window.setInterval(pull, 15000) : undefined
     return () => { live = false; if (timer) window.clearInterval(timer) }
   }, [name, running])
 
