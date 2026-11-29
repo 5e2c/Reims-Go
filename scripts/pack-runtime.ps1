@@ -143,7 +143,9 @@ foreach ($e in $series) {
         Paths  = $paths
     }
 }
-$patches = @()
+# Avoid colliding with the [string[]]$Patches parameter (PowerShell variable
+# names are case-insensitive; reusing $patches coerces every entry to a string).
+$patchEntries = @()
 # Group patches by repo so multi-patch stacks (e.g. 2-3 QEMU WHPX patches) are
 # verified together against a clean HEAD export with zero undeclared diff.
 $byTarget = [ordered]@{}
@@ -154,7 +156,7 @@ foreach ($ps in $patchSpecs) {
         $byTarget[$ps.Target] = [Collections.Generic.List[hashtable]]::new()
     }
     $byTarget[$ps.Target].Add($ps)
-    $patches += [ordered]@{ name = $ps.Name; target = $ps.Target; sha256 = (Get-Sha256 $file) }
+    $patchEntries += [ordered]@{ name = $ps.Name; target = $ps.Target; sha256 = (Get-Sha256 $file) }
 }
 foreach ($targetName in $byTarget.Keys) {
     $group = $byTarget[$targetName]
@@ -348,7 +350,7 @@ $manifest = [ordered]@{
     vendor_qemu_commit = $qemuCommit
     util_commit        = $utilCommit
     metal2vulkan_commit = $m2vCommit
-    patches            = $patches
+    patches            = $patchEntries
     channel            = $Channel
     source_package     = "$srcName.tar.zst"
     qemu_version       = $qemuVersionLine
@@ -383,4 +385,4 @@ Write-Host ''
 Write-Host '==> Done' -ForegroundColor Green
 '{0,-10} {1}  {2:N1} MB' -f 'runtime', $runtimeArchive, ((Get-Item $runtimeArchive).Length / 1MB)
 '{0,-10} {1}  {2:N1} MB' -f 'source',  $srcArchive,     ((Get-Item $srcArchive).Length / 1MB)
-"channel    $Channel; patches: $(($patches | ForEach-Object { $_.name }) -join ', '); DLLs: $($dlls.Count)"
+"channel    $Channel; patches: $(($patchEntries | ForEach-Object { $_.name }) -join ', '); DLLs: $($dlls.Count)"
