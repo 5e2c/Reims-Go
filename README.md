@@ -138,3 +138,15 @@ reims-go vm start macos-tahoe | Out-Host      # 启动虚拟机（交给托盘�
 ## 友情链接
 
 - [LINUX DO](https://linux.do/) — 新的理想型社区
+
+<br />
+
+## Star History
+
+<a href="https://www.star-history.com/#Nwflower/Reims-Go&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Nwflower/Reims-Go&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Nwflower/Reims-Go&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Nwflower/Reims-Go&type=Date" />
+  </picture>
+</a>
