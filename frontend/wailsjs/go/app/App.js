@@ -50,6 +50,14 @@ export function CreateVM(arg1) {
   return window['go']['app']['App']['CreateVM'](arg1);
 }
 
+export function CreateVMWithDriver(arg1) {
+  return window['go']['app']['App']['CreateVMWithDriver'](arg1);
+}
+
+export function DeleteCustomThemeScheme(arg1) {
+  return window['go']['app']['App']['DeleteCustomThemeScheme'](arg1);
+}
+
 export function DeleteInstaller(arg1) {
   return window['go']['app']['App']['DeleteInstaller'](arg1);
 }
@@ -74,8 +82,16 @@ export function DetachGuestTools(arg1) {
   return window['go']['app']['App']['DetachGuestTools'](arg1);
 }
 
+export function DisablePlugin(arg1) {
+  return window['go']['app']['App']['DisablePlugin'](arg1);
+}
+
 export function DismissTask(arg1) {
   return window['go']['app']['App']['DismissTask'](arg1);
+}
+
+export function DoctorPlugin(arg1) {
+  return window['go']['app']['App']['DoctorPlugin'](arg1);
 }
 
 export function DownloadAndAttachOnlineRecovery(arg1, arg2) {
@@ -88,6 +104,10 @@ export function DownloadInstaller(arg1) {
 
 export function EjectInstaller(arg1) {
   return window['go']['app']['App']['EjectInstaller'](arg1);
+}
+
+export function EnablePlugin(arg1, arg2) {
+  return window['go']['app']['App']['EnablePlugin'](arg1, arg2);
 }
 
 export function EnableWHPX() {
@@ -108,6 +128,18 @@ export function FinishInstall(arg1) {
 
 export function FocusVMWindow(arg1) {
   return window['go']['app']['App']['FocusVMWindow'](arg1);
+}
+
+export function GetActiveTheme() {
+  return window['go']['app']['App']['GetActiveTheme']();
+}
+
+export function GetPluginSettings(arg1, arg2) {
+  return window['go']['app']['App']['GetPluginSettings'](arg1, arg2);
+}
+
+export function GetPluginUIContributions() {
+  return window['go']['app']['App']['GetPluginUIContributions']();
 }
 
 export function GetState() {
@@ -142,6 +174,10 @@ export function GetVMNote(arg1) {
   return window['go']['app']['App']['GetVMNote'](arg1);
 }
 
+export function GetVMPluginSettings(arg1) {
+  return window['go']['app']['App']['GetVMPluginSettings'](arg1);
+}
+
 export function GetVMSSHUser(arg1) {
   return window['go']['app']['App']['GetVMSSHUser'](arg1);
 }
@@ -154,12 +190,28 @@ export function GetVMThumbnail(arg1) {
   return window['go']['app']['App']['GetVMThumbnail'](arg1);
 }
 
+export function InstallPluginArchive(arg1) {
+  return window['go']['app']['App']['InstallPluginArchive'](arg1);
+}
+
 export function InstallRuntimeArchive(arg1) {
   return window['go']['app']['App']['InstallRuntimeArchive'](arg1);
 }
 
 export function InstallRuntimeOnline(arg1) {
   return window['go']['app']['App']['InstallRuntimeOnline'](arg1);
+}
+
+export function InvokePluginCommand(arg1, arg2, arg3) {
+  return window['go']['app']['App']['InvokePluginCommand'](arg1, arg2, arg3);
+}
+
+export function LinkPluginDev(arg1) {
+  return window['go']['app']['App']['LinkPluginDev'](arg1);
+}
+
+export function ListDrivers() {
+  return window['go']['app']['App']['ListDrivers']();
 }
 
 export function ListInstallers() {
@@ -170,8 +222,16 @@ export function ListOfflineReleases() {
   return window['go']['app']['App']['ListOfflineReleases']();
 }
 
+export function ListPlugins() {
+  return window['go']['app']['App']['ListPlugins']();
+}
+
 export function ListRemoteRuntimes() {
   return window['go']['app']['App']['ListRemoteRuntimes']();
+}
+
+export function ListRuntimeKinds() {
+  return window['go']['app']['App']['ListRuntimeKinds']();
 }
 
 export function ListSnapshots(arg1) {
@@ -202,12 +262,20 @@ export function OpenVSCodeSSH(arg1, arg2) {
   return window['go']['app']['App']['OpenVSCodeSSH'](arg1, arg2);
 }
 
+export function PanelBridgeCall(arg1, arg2, arg3) {
+  return window['go']['app']['App']['PanelBridgeCall'](arg1, arg2, arg3);
+}
+
 export function PickDirectory(arg1) {
   return window['go']['app']['App']['PickDirectory'](arg1);
 }
 
 export function PickFile(arg1, arg2) {
   return window['go']['app']['App']['PickFile'](arg1, arg2);
+}
+
+export function PluginAssetHandler() {
+  return window['go']['app']['App']['PluginAssetHandler']();
 }
 
 export function PreviewCreate(arg1) {
@@ -218,8 +286,16 @@ export function QuitApp() {
   return window['go']['app']['App']['QuitApp']();
 }
 
+export function ReadPluginLog(arg1) {
+  return window['go']['app']['App']['ReadPluginLog'](arg1);
+}
+
 export function ReadVMLogs(arg1, arg2) {
   return window['go']['app']['App']['ReadVMLogs'](arg1, arg2);
+}
+
+export function RemovePlugin(arg1, arg2) {
+  return window['go']['app']['App']['RemovePlugin'](arg1, arg2);
 }
 
 export function RequestClose() {
@@ -236,6 +312,14 @@ export function RestartVM(arg1) {
 
 export function RestoreSnapshot(arg1, arg2) {
   return window['go']['app']['App']['RestoreSnapshot'](arg1, arg2);
+}
+
+export function SaveCustomThemeScheme(arg1) {
+  return window['go']['app']['App']['SaveCustomThemeScheme'](arg1);
+}
+
+export function SetActiveTheme(arg1, arg2) {
+  return window['go']['app']['App']['SetActiveTheme'](arg1, arg2);
 }
 
 export function SetAutoPinPCores(arg1) {
@@ -256,6 +340,10 @@ export function SetLocale(arg1) {
 
 export function SetMinimizeToTray(arg1) {
   return window['go']['app']['App']['SetMinimizeToTray'](arg1);
+}
+
+export function SetPluginSettings(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetPluginSettings'](arg1, arg2, arg3);
 }
 
 export function SetRuntimeChannel(arg1) {

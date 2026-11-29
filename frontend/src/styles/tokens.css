@@ -40,6 +40,7 @@
 }
 
 /* Design tokens — macOS Tahoe aesthetic with Windows platform craft (Light default, Dark & System supported). */
+@layer base {
 :root {
   color-scheme: light;
 
@@ -243,4 +244,5 @@
     --text-2: #d2d2da;
     --text-3: #a6a6b0;
   }
+}
 }

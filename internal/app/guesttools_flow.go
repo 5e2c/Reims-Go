@@ -37,7 +37,11 @@ func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
 	a.mu.Lock()
 	srv := a.guestTools
 	if srv == nil {
-		srv = guesttools.NewServer(nil)
+		if a.pluginMgr != nil {
+			srv = guesttools.NewTransportServer(nil)
+		} else {
+			srv = guesttools.NewServer(nil)
+		}
 		srv.SetHostTextHandler(func(vmName, text string) {
 			a.injectRemoteText(vmName, "", text)
 		})

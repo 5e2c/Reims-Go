@@ -39,13 +39,13 @@ import {
   UserRound,
 } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, locText, t } from '../i18n'
 import {
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel, guestLangLabel,
   parseMemoryGB, pendingChangeText, splitLangLabel, sshCommand,
 } from '../lib/format'
 import { useVMStats } from '../lib/vmStats'
-import { DiskSnapshot, HostReport, Locale, PendingChange, VMDetail, VMThumbnail } from '../types'
+import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
@@ -106,6 +106,7 @@ interface Props {
   onToast: (title: string) => void
   onError: (title: string, e: unknown) => void
   dropping?: boolean
+  pluginUI?: PluginUIContributions | null
 }
 
 type Tone = '' | ' warn' | ' high'
@@ -124,7 +125,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping,
+  locale, name, displayName, onDisplayNameSaved, macosMajor, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -402,6 +403,21 @@ export const VMPage: React.FC<Props> = ({
           <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('exportDiagnostics')}>
             <Archive size={14} /> {tr('exportDiagnostics')}
           </Menu.Item>
+          {(pluginUI?.menus ?? [])
+            .filter((m) => m.slot === 'vm.toolbar' && (!m.when || (m.when === 'vm.running' ? running : m.when === 'vm.stopped' ? state === 'stopped' : true)))
+            .map((m) => (
+            <Menu.Item
+              key={`${m.pluginId}:${m.id}`}
+              className="menu-item"
+              onSelect={() => {
+                void api.InvokePluginCommand(m.pluginId ?? '', m.command, { vm: name })
+                  .then(() => onToast(locText(m.title, locale, m.id)))
+                  .catch((e) => onError(tr('failGeneric'), e))
+              }}
+            >
+              {locText(m.title, locale, m.id)}
+            </Menu.Item>
+          ))}
           <Menu.Separator className="menu-sep" />
           {(running || transitioning) && (
             <Menu.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onAction('forceStop')}>
@@ -445,13 +461,13 @@ export const VMPage: React.FC<Props> = ({
         value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes) : controllerLabel(detail.disk_controller),
         tip: diskKnown
           ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats!.disk_actual_bytes), max: formatBytes(stats!.disk_virtual_bytes) })
-          : `${tr('factDisk')}：${controllerLabel(detail.disk_controller)}`,
+          : tr('specDiskTip', { ctl: controllerLabel(detail.disk_controller) }),
         meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
       },
       {
         key: 'gfx', label: tr('factGraphics'), icon: <Monitor size={15} aria-hidden="true" />,
         value: graphicsLabel(locale, detail, host),
-        tip: `${tr('factGraphics')}：${graphicsLabel(locale, detail, host)}`,
+        tip: tr('specGraphicsTip', { gfx: graphicsLabel(locale, detail, host) }),
       },
       {
         key: 'net', label: tr('fieldNetwork'), icon: <Network size={15} aria-hidden="true" />,
@@ -463,7 +479,9 @@ export const VMPage: React.FC<Props> = ({
       const lang = splitLangLabel('', guestLangLabel(locale, detail.guest_lang))
       specs.push({
         key: 'lang', label: tr('specLang'), icon: <Globe size={15} aria-hidden="true" />, value: lang.label,
-        tip: `${tr('guestLang')}：${lang.detail ? `${lang.label}（${lang.detail}）` : lang.label}`,
+        tip: lang.detail
+          ? tr('specLangTipDetail', { label: lang.label, detail: lang.detail })
+          : tr('specLangTip', { label: lang.label }),
       })
     }
   }
@@ -492,7 +510,7 @@ export const VMPage: React.FC<Props> = ({
     : undefined
 
   return (
-    <div className="page vm-page vm-page-drop" style={dropStyle}>
+    <div className="page vm-page vm-page-drop rg-p-vm-page" style={dropStyle}>
       {dropping && (
         <div className="drop-banner" role="status" aria-live="polite">
           <Upload size={16} aria-hidden="true" />
@@ -501,7 +519,12 @@ export const VMPage: React.FC<Props> = ({
       )}
       {/* Screen + summary: stacked, or side by side when the column is wide (container query in app.css). */}
       <div className="vm-top">
-      <section className="vm-hero" aria-labelledby="vm-name">
+      <section className="vm-hero rg-p-vm-header" aria-labelledby="vm-name">
+        <div className="rg-p-vm-preview" style={{ position: 'relative' }}>
+          <span data-rg-slot="vm.preview.tl" className="rg-preview-anchor tl" />
+          <span data-rg-slot="vm.preview.tr" className="rg-preview-anchor tr" />
+          <span data-rg-slot="vm.preview.bl" className="rg-preview-anchor bl" />
+          <span data-rg-slot="vm.preview.br" className="rg-preview-anchor br" />
         <VMScreen
           thumb={thumb}
           art={<VersionArt shape="screen" className="vm-screen-art" major={macosMajor} name={shownName} />}
@@ -513,6 +536,7 @@ export const VMPage: React.FC<Props> = ({
           onShow={running && !busy ? () => onAction('focus') : undefined}
           onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
         />
+        </div>
         {editingName ? (
           <input
             ref={nameInputRef}
@@ -556,7 +580,7 @@ export const VMPage: React.FC<Props> = ({
       </section>
 
       {specs.length > 0 && (
-        <div className={`vm-spec-card${running ? ' is-live' : ''}`} role="list">
+        <div className={`vm-spec-card rg-p-vm-summary${running ? ' is-live' : ''}`} role="list" data-rg-slot="vm.card">
           {specs.map((s) => (
             <Tip key={s.key} label={s.tip}>
               <div className="vm-spec-cell" role="listitem" tabIndex={-1}>

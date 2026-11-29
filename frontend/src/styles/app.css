@@ -1,5 +1,10 @@
+/* Layer order: host-guard first so its !important usability invariants beat all
+   normal and !important rules in base/theme/user (CSS Cascade 5); normal rules
+   follow base -> theme -> user (§5.1, B7/M15). */
+@layer host-guard, base, theme, user;
 @import "./tokens.css";
 
+@layer base {
 * { box-sizing: border-box; }
 
 html, body, #root {
@@ -1458,3 +1463,44 @@ button.status-issue + .status-metric { margin-left: 6px; }
 }
 .welcome-card h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .welcome-card p { font-size: var(--fs-13); color: var(--text-2); max-width: 380px; }
+
+/* Plugin system & UI Contract v1 (docs/plugin-architecture.md §5.1, §7.3, §9) */
+.safe-mode-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: 6px var(--sp-4); font-size: var(--fs-12);
+  background: var(--warn-soft); color: var(--warn-text);
+  border-bottom: 1px solid var(--notice-border);
+}
+.rg-slot-anchor:empty { display: none; }
+.rg-slot-inline { display: inline-flex; align-items: center; gap: 6px; }
+.rg-slot-inline:empty { display: none; }
+.rg-preview-anchor { position: absolute; z-index: 2; pointer-events: none; }
+.rg-preview-anchor:empty { display: none; }
+.rg-preview-anchor.tl { top: 6px; left: 6px; }
+.rg-preview-anchor.tr { top: 6px; right: 6px; }
+.rg-preview-anchor.bl { bottom: 6px; left: 6px; }
+.rg-preview-anchor.br { bottom: 6px; right: 6px; }
+
+.plugin-panel-wrap {
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  overflow: hidden; background: var(--surface-1); margin-bottom: var(--sp-3);
+}
+.plugin-panel-head {
+  padding: 8px 12px; font-size: var(--fs-12); font-weight: var(--fw-medium);
+  color: var(--text-2); border-bottom: 1px solid var(--border);
+}
+.plugin-panel-frame { display: block; width: 100%; border: 0; background: transparent; }
+.plugin-panel-error {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px; border: 1px solid var(--danger-border); border-radius: var(--r-md);
+  background: var(--danger-soft); color: var(--danger-text); font-size: var(--fs-12);
+}
+}
+
+/* Host usability invariants locked with !important in earliest layer so themes
+   cannot override them even with !important (§5.1, B7/M15). */
+@layer host-guard {
+  .rg-p-titlebar { --wails-draggable: drag !important; }
+  :focus-visible { box-shadow: var(--focus-ring) !important; }
+  .icon-btn, .win-btn { min-width: 28px !important; min-height: 28px !important; }
+}

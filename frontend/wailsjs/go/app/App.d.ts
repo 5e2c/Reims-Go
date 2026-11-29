@@ -3,8 +3,11 @@
 import {reims} from '../models';
 import {version} from '../models';
 import {app} from '../models';
+import {driver} from '../models';
+import {plugin} from '../models';
 import {runtime} from '../models';
 import {installer} from '../models';
+import {http} from '../models';
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
@@ -30,6 +33,10 @@ export function CreateSnapshot(arg1:string,arg2:string):Promise<void>;
 
 export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
 
+export function CreateVMWithDriver(arg1:driver.CreateRequest):Promise<void>;
+
+export function DeleteCustomThemeScheme(arg1:string):Promise<void>;
+
 export function DeleteInstaller(arg1:string):Promise<void>;
 
 export function DeleteSnapshot(arg1:string,arg2:string):Promise<void>;
@@ -42,13 +49,19 @@ export function DeliverPathsToGuest(arg1:string,arg2:Array<string>):Promise<Arra
 
 export function DetachGuestTools(arg1:string):Promise<void>;
 
+export function DisablePlugin(arg1:string):Promise<void>;
+
 export function DismissTask(arg1:string):Promise<void>;
+
+export function DoctorPlugin(arg1:string):Promise<Array<plugin.DoctorFinding>>;
 
 export function DownloadAndAttachOnlineRecovery(arg1:string,arg2:string):Promise<string>;
 
 export function DownloadInstaller(arg1:string):Promise<string>;
 
 export function EjectInstaller(arg1:string):Promise<void>;
+
+export function EnablePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function EnableWHPX():Promise<void>;
 
@@ -59,6 +72,12 @@ export function ExportDiagnostics(arg1:string):Promise<string>;
 export function FinishInstall(arg1:string):Promise<void>;
 
 export function FocusVMWindow(arg1:string):Promise<void>;
+
+export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
+
+export function GetPluginSettings(arg1:string,arg2:string):Promise<Record<string, any>>;
+
+export function GetPluginUIContributions():Promise<app.PluginUIContributions>;
 
 export function GetState():Promise<app.AppState>;
 
@@ -76,21 +95,35 @@ export function GetVMMacOS(arg1:string):Promise<string>;
 
 export function GetVMNote(arg1:string):Promise<string>;
 
+export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<string, any>>>;
+
 export function GetVMSSHUser(arg1:string):Promise<string>;
 
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
 
+export function InstallPluginArchive(arg1:string):Promise<plugin.PluginInfo>;
+
 export function InstallRuntimeArchive(arg1:string):Promise<runtime.Installed>;
 
 export function InstallRuntimeOnline(arg1:string):Promise<string>;
+
+export function InvokePluginCommand(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
+
+export function LinkPluginDev(arg1:string):Promise<plugin.PluginInfo>;
+
+export function ListDrivers():Promise<Array<driver.DriverSummary>>;
 
 export function ListInstallers():Promise<Array<installer.Cached>>;
 
 export function ListOfflineReleases():Promise<Array<installer.Release>>;
 
+export function ListPlugins():Promise<Array<plugin.PluginInfo>>;
+
 export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
+
+export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 
 export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
 
@@ -106,15 +139,23 @@ export function OpenVMFolder(arg1:string):Promise<void>;
 
 export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
 
+export function PanelBridgeCall(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
+
 export function PickDirectory(arg1:string):Promise<string>;
 
 export function PickFile(arg1:string,arg2:string):Promise<string>;
+
+export function PluginAssetHandler():Promise<http.Handler>;
 
 export function PreviewCreate(arg1:reims.CreateOpts):Promise<string>;
 
 export function QuitApp():Promise<void>;
 
+export function ReadPluginLog(arg1:string):Promise<string>;
+
 export function ReadVMLogs(arg1:string,arg2:boolean):Promise<string>;
+
+export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function RequestClose():Promise<void>;
 
@@ -123,6 +164,10 @@ export function ResizeVMDisk(arg1:string,arg2:string):Promise<reims.DiskResizeRe
 export function RestartVM(arg1:string):Promise<void>;
 
 export function RestoreSnapshot(arg1:string,arg2:string):Promise<void>;
+
+export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<void>;
+
+export function SetActiveTheme(arg1:string,arg2:string):Promise<void>;
 
 export function SetAutoPinPCores(arg1:boolean):Promise<void>;
 
@@ -133,6 +178,8 @@ export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 export function SetLocale(arg1:string):Promise<void>;
 
 export function SetMinimizeToTray(arg1:boolean):Promise<void>;
+
+export function SetPluginSettings(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 

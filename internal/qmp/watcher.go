@@ -42,6 +42,36 @@ func RebootSocketPath(vmDir, tmpDir, vmName string) string {
 	return filepath.Join(vmDir, "q-"+short+".sock")
 }
 
+// StripLegacyWin10RebootArgs removes reims-go managed Win10 cold-reboot args
+// (`-no-reboot` + `-qmp <managed>`) ONLY when a managed QMP target is present,
+// preserving any user hand-written `-no-reboot` on hosts without managed QMP.
+func StripLegacyWin10RebootArgs(existing string) string {
+	tokens := splitShellTokens(existing)
+	hasManagedQMP := false
+	for i := 0; i < len(tokens); i++ {
+		if tokens[i] == "-qmp" && i+1 < len(tokens) && isManagedQMPTarget(tokens[i+1]) {
+			hasManagedQMP = true
+			break
+		}
+	}
+	if !hasManagedQMP {
+		return strings.TrimSpace(existing)
+	}
+	cleaned := make([]string, 0, len(tokens))
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok == "-no-reboot" {
+			continue
+		}
+		if tok == "-qmp" && i+1 < len(tokens) && isManagedQMPTarget(tokens[i+1]) {
+			i++
+			continue
+		}
+		cleaned = append(cleaned, tok)
+	}
+	return strings.Join(cleaned, " ")
+}
+
 // MergeWin10RebootUnixArgs idempotently merges `-no-reboot` and a local AF_UNIX
 // `-qmp unix:<path>,server=on,wait=off` into existing extra_args while stripping
 // any legacy managed TCP or Unix QMP arguments.

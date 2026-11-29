@@ -153,7 +153,7 @@ export const LogPanel: React.FC<Props> = ({
   }
 
   return (
-    <div className="logs">
+    <div className="logs rg-p-logpanel">
       {open && (
         <div
           className="log-resize-handle"
@@ -173,7 +173,7 @@ export const LogPanel: React.FC<Props> = ({
           <span className="log-resize-pill" aria-hidden="true" />
         </div>
       )}
-      <div className="logbar">
+      <div className="logbar rg-p-statusbar">
         {task ? (
           <>
             <Tip label={[task.step, taskDetail(task)].filter(Boolean).join(' · ') || taskTitle(locale, task)} side="top">
@@ -294,6 +294,7 @@ export const LogPanel: React.FC<Props> = ({
         {open && tab === 'qemu' && (
           <IconButton small tipSide="top" label={tr('refresh')} icon={<RefreshCw size={14} />} onClick={onRefreshQemu} />
         )}
+        <span className="rg-slot-inline" data-rg-slot="statusbar.right" />
         {!open && unseenErrors > 0 && <span className="badge badge-error" aria-hidden="true">{unseenErrors}</span>}
         <Tip label={open ? tr('collapseLogs') : tr('expandLogs')} shortcut="Ctrl+L" side="top">
           <button

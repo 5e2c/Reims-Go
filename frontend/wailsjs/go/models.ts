@@ -11,6 +11,8 @@ export namespace app {
 	    pending_changes: Record<string, Array<PendingChange>>;
 	    needs_setup: boolean;
 	    app_version: string;
+	    safe_mode?: boolean;
+	    plugin_crash_detected?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -28,6 +30,8 @@ export namespace app {
 	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
 	        this.needs_setup = source["needs_setup"];
 	        this.app_version = source["app_version"];
+	        this.safe_mode = source["safe_mode"];
+	        this.plugin_crash_detected = source["plugin_crash_detected"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -159,6 +163,60 @@ export namespace app {
 	        this.from = source["from"];
 	        this.to = source["to"];
 	    }
+	}
+	export class PluginUIContributions {
+	    safe_mode: boolean;
+	    crash_detected: boolean;
+	    menus?: plugin.MenuContribution[];
+	    vm_cards?: plugin.VMCardContribution[];
+	    settings_pages?: plugin.SettingsPageContribution[];
+	    status_items?: plugin.StatusItemContribution[];
+	    panels?: plugin.PanelContribution[];
+	    vm_templates?: plugin.VMTemplateContribution[];
+	    themes?: plugin.ThemeContribution[];
+	    runtime_sources?: plugin.RuntimeSourceContribution[];
+	    runtime_kinds?: runtime.KindSpec[];
+	    drivers?: driver.DriverSummary[];
+	    asset_token?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PluginUIContributions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.safe_mode = source["safe_mode"];
+	        this.crash_detected = source["crash_detected"];
+	        this.menus = this.convertValues(source["menus"], plugin.MenuContribution);
+	        this.vm_cards = this.convertValues(source["vm_cards"], plugin.VMCardContribution);
+	        this.settings_pages = this.convertValues(source["settings_pages"], plugin.SettingsPageContribution);
+	        this.status_items = this.convertValues(source["status_items"], plugin.StatusItemContribution);
+	        this.panels = this.convertValues(source["panels"], plugin.PanelContribution);
+	        this.vm_templates = this.convertValues(source["vm_templates"], plugin.VMTemplateContribution);
+	        this.themes = this.convertValues(source["themes"], plugin.ThemeContribution);
+	        this.runtime_sources = this.convertValues(source["runtime_sources"], plugin.RuntimeSourceContribution);
+	        this.runtime_kinds = this.convertValues(source["runtime_kinds"], runtime.KindSpec);
+	        this.drivers = this.convertValues(source["drivers"], driver.DriverSummary);
+	        this.asset_token = source["asset_token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class VMStorageItem {
 	    name: string;
@@ -387,6 +445,73 @@ export namespace config {
 	        this.runtime_source = source["runtime_source"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
+	}
+
+}
+
+export namespace driver {
+	
+	export class CreateRequest {
+	    driver_id: string;
+	    name: string;
+	    dir?: string;
+	    options?: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new CreateRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.driver_id = source["driver_id"];
+	        this.name = source["name"];
+	        this.dir = source["dir"];
+	        this.options = source["options"];
+	    }
+	}
+	export class DriverSummary {
+	    id: string;
+	    name: plugin.LocalizedText;
+	    runtime_kind: string;
+	    runtime_api_range?: string;
+	    capabilities?: string[];
+	    create_schema?: plugin.SettingsSchema;
+	    settings_schema?: plugin.SettingsSchema;
+	    builtin?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = this.convertValues(source["name"], plugin.LocalizedText);
+	        this.runtime_kind = source["runtime_kind"];
+	        this.runtime_api_range = source["runtime_api_range"];
+	        this.capabilities = source["capabilities"];
+	        this.create_schema = this.convertValues(source["create_schema"], plugin.SettingsSchema);
+	        this.settings_schema = this.convertValues(source["settings_schema"], plugin.SettingsSchema);
+	        this.builtin = source["builtin"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -685,6 +810,788 @@ export namespace installer {
 	        this.posted = source["posted"];
 	        this.size = source["size"];
 	    }
+	}
+
+}
+
+export namespace plugin {
+	
+	export class CustomThemeScheme {
+	    id: string;
+	    theme_id: string;
+	    name: string;
+	    appearance?: string;
+	    seeds: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new CustomThemeScheme(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.theme_id = source["theme_id"];
+	        this.name = source["name"];
+	        this.appearance = source["appearance"];
+	        this.seeds = source["seeds"];
+	    }
+	}
+	export class ThemeDecorationState {
+	    when: string;
+	    asset?: string;
+	    frames?: string[];
+	    fps?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThemeDecorationState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.when = source["when"];
+	        this.asset = source["asset"];
+	        this.frames = source["frames"];
+	        this.fps = source["fps"];
+	    }
+	}
+	export class ThemeDecoration {
+	    id: string;
+	    slot: string;
+	    width?: number;
+	    height?: number;
+	    alt?: LocalizedText;
+	    states: ThemeDecorationState[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ThemeDecoration(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.slot = source["slot"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.alt = this.convertValues(source["alt"], LocalizedText);
+	        this.states = this.convertValues(source["states"], ThemeDecorationState);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ThemeFont {
+	    family: string;
+	    file: string;
+	    weight?: string;
+	    style?: string;
+	    unicodeRange?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThemeFont(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.family = source["family"];
+	        this.file = source["file"];
+	        this.weight = source["weight"];
+	        this.style = source["style"];
+	        this.unicodeRange = source["unicodeRange"];
+	    }
+	}
+	export class TokenDeriveRule {
+	    token: string;
+	    fromSeed: string;
+	    appearance?: string;
+	    lightness?: number;
+	    chroma?: number;
+	    alpha?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenDeriveRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.fromSeed = source["fromSeed"];
+	        this.appearance = source["appearance"];
+	        this.lightness = source["lightness"];
+	        this.chroma = source["chroma"];
+	        this.alpha = source["alpha"];
+	    }
+	}
+	export class ThemeScheme {
+	    id: string;
+	    name: LocalizedText;
+	    appearance?: string;
+	    seeds: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThemeScheme(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = this.convertValues(source["name"], LocalizedText);
+	        this.appearance = source["appearance"];
+	        this.seeds = source["seeds"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LocalizedText {
+	    "zh-CN"?: string;
+	    "en-US"?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LocalizedText(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this["zh-CN"] = source["zh-CN"];
+	        this["en-US"] = source["en-US"];
+	    }
+	}
+	export class ThemeContribution {
+	    id: string;
+	    name: LocalizedText;
+	    description?: LocalizedText;
+	    appearance?: string;
+	    seeds?: Record<string, string>;
+	    schemes?: ThemeScheme[];
+	    deriveRules?: TokenDeriveRule[];
+	    tokens?: Record<string, string>;
+	    darkTokens?: Record<string, string>;
+	    fonts?: ThemeFont[];
+	    icons?: Record<string, string>;
+	    brandMark?: string;
+	    background?: string;
+	    sounds?: Record<string, string>;
+	    stylesheet?: string;
+	    decorations?: ThemeDecoration[];
+	    uiScript?: string;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThemeContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = this.convertValues(source["name"], LocalizedText);
+	        this.description = this.convertValues(source["description"], LocalizedText);
+	        this.appearance = source["appearance"];
+	        this.seeds = source["seeds"];
+	        this.schemes = this.convertValues(source["schemes"], ThemeScheme);
+	        this.deriveRules = this.convertValues(source["deriveRules"], TokenDeriveRule);
+	        this.tokens = source["tokens"];
+	        this.darkTokens = source["darkTokens"];
+	        this.fonts = this.convertValues(source["fonts"], ThemeFont);
+	        this.icons = source["icons"];
+	        this.brandMark = source["brandMark"];
+	        this.background = source["background"];
+	        this.sounds = source["sounds"];
+	        this.stylesheet = source["stylesheet"];
+	        this.decorations = this.convertValues(source["decorations"], ThemeDecoration);
+	        this.uiScript = source["uiScript"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ActiveThemePayload {
+	    theme_id: string;
+	    plugin_id?: string;
+	    active_scheme?: string;
+	    theme?: ThemeContribution;
+	    custom_schemes?: CustomThemeScheme[];
+	    css?: string;
+	    asset_base_url?: string;
+	    ui_script_url?: string;
+	    ui_script_trust?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ActiveThemePayload(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.theme_id = source["theme_id"];
+	        this.plugin_id = source["plugin_id"];
+	        this.active_scheme = source["active_scheme"];
+	        this.theme = this.convertValues(source["theme"], ThemeContribution);
+	        this.custom_schemes = this.convertValues(source["custom_schemes"], CustomThemeScheme);
+	        this.css = source["css"];
+	        this.asset_base_url = source["asset_base_url"];
+	        this.ui_script_url = source["ui_script_url"];
+	        this.ui_script_trust = source["ui_script_trust"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class DoctorFinding {
+	    severity: string;
+	    check: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DoctorFinding(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.severity = source["severity"];
+	        this.check = source["check"];
+	        this.message = source["message"];
+	    }
+	}
+	
+	export class MenuContribution {
+	    id: string;
+	    slot: string;
+	    command: string;
+	    title: LocalizedText;
+	    when?: string;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MenuContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.slot = source["slot"];
+	        this.command = source["command"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.when = source["when"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PanelContribution {
+	    id: string;
+	    slot: string;
+	    title: LocalizedText;
+	    entry: string;
+	    height?: number;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PanelContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.slot = source["slot"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.entry = source["entry"];
+	        this.height = source["height"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PermissionSpec {
+	    name: string;
+	    level: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PermissionSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.level = source["level"];
+	    }
+	}
+	export class SettingProperty {
+	    type: string;
+	    title: LocalizedText;
+	    description?: LocalizedText;
+	    default?: any;
+	    enum?: string[];
+	    "x-enumLabels"?: LocalizedText[];
+	    minimum?: number;
+	    maximum?: number;
+	    "x-secret"?: boolean;
+	    "x-effect"?: string;
+	    "x-scope"?: string;
+	    "x-group"?: string;
+	    required?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingProperty(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.type = source["type"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.description = this.convertValues(source["description"], LocalizedText);
+	        this.default = source["default"];
+	        this.enum = source["enum"];
+	        this["x-enumLabels"] = this.convertValues(source["x-enumLabels"], LocalizedText);
+	        this.minimum = source["minimum"];
+	        this.maximum = source["maximum"];
+	        this["x-secret"] = source["x-secret"];
+	        this["x-effect"] = source["x-effect"];
+	        this["x-scope"] = source["x-scope"];
+	        this["x-group"] = source["x-group"];
+	        this.required = source["required"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SettingsSchema {
+	    title?: LocalizedText;
+	    "x-group"?: string;
+	    "x-scope"?: string;
+	    properties: Record<string, SettingProperty>;
+	    "x-order"?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsSchema(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this["x-group"] = source["x-group"];
+	        this["x-scope"] = source["x-scope"];
+	        this.properties = this.convertValues(source["properties"], SettingProperty, true);
+	        this["x-order"] = source["x-order"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PluginInfo {
+	    id: string;
+	    version: string;
+	    name: LocalizedText;
+	    description: LocalizedText;
+	    publisher?: string;
+	    license?: string;
+	    homepage?: string;
+	    source: string;
+	    trust: string;
+	    tier: string;
+	    state: string;
+	    enabled: boolean;
+	    removable: boolean;
+	    in_use: boolean;
+	    error?: string;
+	    degraded_reason?: string;
+	    permissions?: PermissionSpec[];
+	    approved_permissions?: string[];
+	    needs_approval: boolean;
+	    requires?: string[];
+	    provides?: string[];
+	    settings?: SettingsSchema;
+	    install_dir?: string;
+	    entry_hash?: string;
+	    entry_path?: string;
+	    log_path?: string;
+	    // Go type: time
+	    updated_at?: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new PluginInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.version = source["version"];
+	        this.name = this.convertValues(source["name"], LocalizedText);
+	        this.description = this.convertValues(source["description"], LocalizedText);
+	        this.publisher = source["publisher"];
+	        this.license = source["license"];
+	        this.homepage = source["homepage"];
+	        this.source = source["source"];
+	        this.trust = source["trust"];
+	        this.tier = source["tier"];
+	        this.state = source["state"];
+	        this.enabled = source["enabled"];
+	        this.removable = source["removable"];
+	        this.in_use = source["in_use"];
+	        this.error = source["error"];
+	        this.degraded_reason = source["degraded_reason"];
+	        this.permissions = this.convertValues(source["permissions"], PermissionSpec);
+	        this.approved_permissions = source["approved_permissions"];
+	        this.needs_approval = source["needs_approval"];
+	        this.requires = source["requires"];
+	        this.provides = source["provides"];
+	        this.settings = this.convertValues(source["settings"], SettingsSchema);
+	        this.install_dir = source["install_dir"];
+	        this.entry_hash = source["entry_hash"];
+	        this.entry_path = source["entry_path"];
+	        this.log_path = source["log_path"];
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuntimeSourceContribution {
+	    id: string;
+	    kind: string;
+	    name: LocalizedText;
+	    indexUrl: string;
+	    channel?: string;
+	    license?: string;
+	    publisher?: string;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RuntimeSourceContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = this.convertValues(source["name"], LocalizedText);
+	        this.indexUrl = source["indexUrl"];
+	        this.channel = source["channel"];
+	        this.license = source["license"];
+	        this.publisher = source["publisher"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SettingsPageContribution {
+	    id: string;
+	    title: LocalizedText;
+	    group?: string;
+	    scope?: string;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsPageContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.group = source["group"];
+	        this.scope = source["scope"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class StatusItemContribution {
+	    id: string;
+	    slot: string;
+	    text: LocalizedText;
+	    tooltip?: LocalizedText;
+	    command?: string;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusItemContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.slot = source["slot"];
+	        this.text = this.convertValues(source["text"], LocalizedText);
+	        this.tooltip = this.convertValues(source["tooltip"], LocalizedText);
+	        this.command = source["command"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	
+	
+	
+	export class VMCardContribution {
+	    id: string;
+	    title: LocalizedText;
+	    value?: LocalizedText;
+	    badge?: string;
+	    when?: string;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMCardContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.value = this.convertValues(source["value"], LocalizedText);
+	        this.badge = source["badge"];
+	        this.when = source["when"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VMTemplateContribution {
+	    id: string;
+	    driverId?: string;
+	    name: LocalizedText;
+	    description?: LocalizedText;
+	    defaults?: Record<string, any>;
+	    pluginId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMTemplateContribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.driverId = source["driverId"];
+	        this.name = this.convertValues(source["name"], LocalizedText);
+	        this.description = this.convertValues(source["description"], LocalizedText);
+	        this.defaults = source["defaults"];
+	        this.pluginId = source["pluginId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -1016,6 +1923,12 @@ export namespace runtime {
 	    patches?: Patch[];
 	    channel?: string;
 	    source_package?: string;
+	    kind?: string;
+	    runtime_api?: string;
+	    capabilities?: string[];
+	    license?: string;
+	    publisher?: string;
+	    origin?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Manifest(source);
@@ -1042,6 +1955,12 @@ export namespace runtime {
 	        this.patches = this.convertValues(source["patches"], Patch);
 	        this.channel = source["channel"];
 	        this.source_package = source["source_package"];
+	        this.kind = source["kind"];
+	        this.runtime_api = source["runtime_api"];
+	        this.capabilities = source["capabilities"];
+	        this.license = source["license"];
+	        this.publisher = source["publisher"];
+	        this.origin = source["origin"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1063,6 +1982,7 @@ export namespace runtime {
 		}
 	}
 	export class Installed {
+	    kind?: string;
 	    commit: string;
 	    dir: string;
 	    active: boolean;
@@ -1074,6 +1994,7 @@ export namespace runtime {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
 	        this.commit = source["commit"];
 	        this.dir = source["dir"];
 	        this.active = source["active"];
@@ -1097,6 +2018,30 @@ export namespace runtime {
 		    }
 		    return a;
 		}
+	}
+	export class KindSpec {
+	    kind: string;
+	    name_zh: string;
+	    name_en: string;
+	    required_files?: string[];
+	    default_api_version?: string;
+	    builtin?: boolean;
+	    plugin_id?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KindSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.name_zh = source["name_zh"];
+	        this.name_en = source["name_en"];
+	        this.required_files = source["required_files"];
+	        this.default_api_version = source["default_api_version"];
+	        this.builtin = source["builtin"];
+	        this.plugin_id = source["plugin_id"];
+	    }
 	}
 	
 	

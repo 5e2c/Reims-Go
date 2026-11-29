@@ -1,6 +1,6 @@
 import { FolderOpen, HardDrive } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, joinNotices, t } from '../i18n'
 import { AppState, DataRootCheck, DataRootChoice, Locale, RuntimeSource, Task } from '../types'
 import { Button } from '../ui/controls'
 import { Segmented } from '../ui/settings'
@@ -135,7 +135,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
         )}
       </div>
       {notices.length > 0 && (
-        <div className={check?.error ? 'notice notice-error' : 'hint warn'}>{notices.join('；')}</div>
+        <div className={check?.error ? 'notice notice-error' : 'hint warn'}>{joinNotices(locale, notices)}</div>
       )}
       {!check?.error && check?.has_config && <div className="hint">{tr('setupReuse')}</div>}
       {customMode && check && check.path === custom && !check.error && (

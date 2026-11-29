@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -81,6 +82,8 @@ func run(args []string) error {
 		return cmdVM(cfg, loc, rest[1:], *dataRootFlag == "")
 	case "installer":
 		return cmdInstaller(cfg, loc, rest[1:])
+	case "plugin":
+		return cmdPlugin(cfg, loc, rest[1:])
 	case "version", "-v", "--version":
 		fmt.Printf("reims-go %s\n", version.Version)
 		return nil
@@ -118,6 +121,8 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  installer download <版本>  下载离线安装包（如 26.7.1、tahoe、latest；Ctrl+C 暂停，再次运行续传）")
 		fmt.Println("  installer cached           查看已下载的安装包及占用空间")
 		fmt.Println("  installer delete <文件名>  删除已下载的安装包（正在使用或下载中的会被拒绝）")
+		fmt.Println("  plugin list|install|link|enable|disable|remove|info|doctor|run")
+		fmt.Println("                             管理内置扩展与第三方插件（含主题与驱动）")
 		fmt.Println("  version                    查看当前版本")
 		return
 	}
@@ -147,6 +152,8 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)")
 	fmt.Println("  installer cached           List downloaded installers and the space they take")
 	fmt.Println("  installer delete <name>    Delete a downloaded installer (refused if in use or downloading)")
+	fmt.Println("  plugin list|install|link|enable|disable|remove|info|doctor|run")
+	fmt.Println("                             Manage built-in extensions and third-party plugins")
 	fmt.Println("  version                    Show current version")
 }
 
@@ -174,11 +181,11 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fmt.Printf("%-36s: %s/%s\n", i18n.T(loc, "doctor.os"), rep.OS, rep.Arch)
 	fmt.Printf("%-36s: %dC / %dT\n", i18n.T(loc, "doctor.cpu"), rep.PhysicalCores, rep.LogicalCPUs)
 	if rep.HasHybridCores {
-		fmt.Printf("%-36s: %d cores, mask %s (CPUs %v)\n", i18n.T(loc, "doctor.pcores"), rep.PCoreCount, rep.PCoreMaskHex, rep.PCoreLogicalCPUs)
-		fmt.Printf("%-36s: %d cores (CPUs %v)\n", i18n.T(loc, "doctor.ecores"), rep.ECoreCount, rep.ECoreLogicalCPUs)
+		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.pcores"), i18n.T(loc, "doctor.pcores.detail", rep.PCoreCount, rep.PCoreMaskHex, rep.PCoreLogicalCPUs))
+		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.ecores"), i18n.T(loc, "doctor.ecores.detail", rep.ECoreCount, rep.ECoreLogicalCPUs))
 	}
 	if rep.TotalRAMGB > 0 {
-		fmt.Printf("%-36s: %.1f GB total / %.1f GB avail\n", i18n.T(loc, "doctor.ram"), rep.TotalRAMGB, rep.AvailRAMGB)
+		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.ram"), i18n.T(loc, "doctor.ram.detail", rep.TotalRAMGB, rep.AvailRAMGB))
 	}
 	if rep.FreeDiskGB > 0 {
 		fmt.Printf("%-36s: %.1f GB (%s)\n", i18n.T(loc, "doctor.disk"), rep.FreeDiskGB, rep.DataRoot)
@@ -249,7 +256,16 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 			if item.Active {
 				mark = "*"
 			}
-			fmt.Printf("%s %s  %s  (%s)\n", mark, item.Commit, item.Manifest.QemuVersion, item.Dir)
+			kind := item.Kind
+			if kind == "" {
+				kind = item.Manifest.EffectiveKind()
+			}
+			apiVer := item.Manifest.EffectiveRuntimeAPI()
+			caps := strings.Join(item.Manifest.EffectiveCapabilities(), ",")
+			if caps != "" {
+				caps = " [" + caps + "]"
+			}
+			fmt.Printf("%s %-11s %-12s api=%-6s %s%s (%s)\n", mark, kind, item.Commit, apiVer, item.Manifest.QemuVersion, caps, item.Dir)
 		}
 		return nil
 	case "use":
@@ -270,7 +286,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 				return nil
 			}
 		}
-		return fmt.Errorf("runtime %q not found", args[1])
+		return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", args[1]))
 	case "available":
 		return cmdRuntimeAvailable(cfg, loc, args[1:])
 	case "fetch":
@@ -306,6 +322,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		return enc.Encode(vms)
 	case "create":
 		fs := flag.NewFlagSet("vm create", flag.ContinueOnError)
+		driverID := fs.String("driver", driver.BuiltinReimsMacOSDriverID, "Guest VM driver ID (default: builtin.driver.reims-macos)")
 		dir := fs.String("dir", "", "Custom VM directory")
 		macos := fs.String("macos", "tahoe", "macOS version (e.g. tahoe)")
 		cpus := fs.Int("cpus", 8, "vCPU count")
@@ -323,6 +340,38 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return fmt.Errorf("usage: reims-go vm create [flags] <name>")
 		}
 		name := fs.Arg(0)
+		// Route non-reims guest drivers through the plugin Driver Router (§5.3, §10).
+		if strings.TrimSpace(*driverID) != "" && *driverID != driver.BuiltinReimsMacOSDriverID {
+			mgr, router, err := openCLIPluginManager(cfg, false)
+			if err != nil {
+				return err
+			}
+			defer mgr.Close()
+			drv, err := router.DriverByID(*driverID)
+			if err != nil {
+				return err
+			}
+			req := driver.CreateRequest{
+				DriverID: drv.ID(),
+				Name:     name,
+				Dir:      *dir,
+				Options: map[string]any{
+					"cpus":      *cpus,
+					"memory":    *mem,
+					"disk_size": *diskSize,
+				},
+			}
+			if issues := drv.ValidateCreate(ctx, req); len(issues) > 0 {
+				return fmt.Errorf("%s", issues[0].Message)
+			}
+			if err := drv.Create(ctx, req, os.Stdout, os.Stderr); err != nil {
+				return err
+			}
+			if *start {
+				return drv.Start(ctx, name, os.Stdout, os.Stderr)
+			}
+			return nil
+		}
 		startAfterCreate := *start
 		opts := reims.CreateOpts{
 			Name:      name,
@@ -460,15 +509,15 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		if d.State == "running" {
-			return fmt.Errorf("stop %s before resizing its disk", args[1])
+			return fmt.Errorf("%s", i18n.T(loc, "vm.resize.stop_first", args[1]))
 		}
 		diskPath := resolveCLIDiskPath(d)
 		res, err := reims.ResizeDisk(ctx, active.QemuImgPath(), client.Env, diskPath, args[2], os.Stdout, os.Stderr)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s: expanded disk %.0f GB -> %.0f GB\nRun inside macOS Terminal to expand APFS:\n  %s\n",
-			args[1], float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30), res.GuestExpandCmd)
+		fmt.Println(i18n.T(loc, "vm.resize.done",
+			args[1], float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30), res.GuestExpandCmd))
 		return nil
 	case "compact":
 		if len(args) < 2 {
@@ -479,15 +528,15 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return err
 		}
 		if d.State == "running" {
-			return fmt.Errorf("stop %s before compacting its disk", args[1])
+			return fmt.Errorf("%s", i18n.T(loc, "vm.compact.stop_first", args[1]))
 		}
 		diskPath := resolveCLIDiskPath(d)
 		res, err := reims.CompactDisk(ctx, active.QemuImgPath(), client.Env, diskPath, os.Stdout, os.Stderr)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s: compacted disk %.2f GB -> %.2f GB (reclaimed %.2f GB)\n",
-			args[1], float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30), float64(res.ReclaimedBytes)/float64(1<<30))
+		fmt.Println(i18n.T(loc, "vm.compact.done",
+			args[1], float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30), float64(res.ReclaimedBytes)/float64(1<<30)))
 		return nil
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))

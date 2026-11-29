@@ -12,17 +12,19 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/plugin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
 type diagnosticsBundle struct {
-	HostReport    host.Report
-	Optimizations []host.Optimization
-	Runtime       *rt.Installed
-	VMDetail      *reims.VMDetail
-	SerialLog     string
-	QEMULog       string
-	AppLogs       []string
+	HostReport        host.Report
+	Optimizations     []host.Optimization
+	Runtime           *rt.Installed
+	VMDetail          *reims.VMDetail
+	SerialLog         string
+	QEMULog           string
+	AppLogs           []string
+	PluginDiagnostics []plugin.DiagnosticsEntry
 }
 
 func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
@@ -98,6 +100,13 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 			return err
 		}
 	}
+	if len(b.PluginDiagnostics) > 0 {
+		if err := addJSON("plugin-diagnostics.json", b.PluginDiagnostics); err != nil {
+			_ = zw.Close()
+			_ = f.Close()
+			return err
+		}
+	}
 	if err := zw.Close(); err != nil {
 		_ = f.Close()
 		return err
@@ -124,10 +133,11 @@ func (a *App) ExportDiagnostics(name string) (string, error) {
 		}
 	}
 	bundle := diagnosticsBundle{
-		HostReport:    rep,
-		Optimizations: host.EvaluateOptimizations(rep, patchNames),
-		Runtime:       active,
-		AppLogs:       appLogs,
+		HostReport:        rep,
+		Optimizations:     host.EvaluateOptimizations(rep, patchNames),
+		Runtime:           active,
+		AppLogs:           appLogs,
+		PluginDiagnostics: a.collectPluginDiagnostics(context.Background(), name),
 	}
 
 	label := "host"

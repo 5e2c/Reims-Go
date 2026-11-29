@@ -1,5 +1,5 @@
 import { CircleAlert, Copy, Cpu, HardDrive, Info, Keyboard, LucideIcon, Monitor, Wrench } from 'lucide-react'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import {
   GUEST_LANG_PRESETS,
@@ -25,12 +25,14 @@ import {
   optStatusLabel,
   parseKernelIrqchip,
 } from '../lib/optimizations'
-import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
+import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
 import { api } from '../wails'
 import { formatAffinitySummary } from './AffinityDialog'
+
+const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 
 // VM settings (docs/design-guidelines.md §2–3): edits are staged here and written in
 // one `reims-ctl set` on Save, because upstream applies every change on the
@@ -156,7 +158,47 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   activeVMNameRef.current = detail.name
   const [driveErr, setDriveErr] = useState('')
   const [affinityStatus, setAffinityStatus] = useState<VMAffinityStatus | null>(null)
+  const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
+  const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
   const pane = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let live = true
+    Promise.all([api.ListPlugins(), api.GetVMPluginSettings(detail.name)])
+      .then(([list, vals]) => {
+        if (!live) return
+        const activeWithVM = (list ?? []).filter((p) => (p.state === 'active' || p.state === 'degraded') && !!p.settings)
+        setVmPlugins(activeWithVM)
+        setVmPluginVals((vals ?? {}) as Record<string, Record<string, unknown>>)
+      })
+      .catch(() => {})
+    return () => { live = false }
+  }, [detail.name])
+
+  const updateVMPluginSetting = (pluginID: string, next: Record<string, unknown>) => {
+    setVmPluginVals((prev) => ({ ...prev, [pluginID]: next }))
+    void api.SetPluginSettings(pluginID, detail.name, next).catch((e) => setErr(String(e)))
+  }
+
+  const renderVMPluginGroup = (group: string) => {
+    const matched = vmPlugins.filter((p) => p.settings && (p.settings['x-group'] === group || Object.values(p.settings.properties ?? {}).some((prop) => prop['x-group'] === group)))
+    if (matched.length === 0) return null
+    return (
+      <Suspense fallback={null}>
+        {matched.map((p) => (
+          <SchemaForm
+            key={p.id}
+            locale={locale}
+            schema={p.settings!}
+            values={vmPluginVals[p.id] ?? {}}
+            scopeFilter="vm"
+            groupFilter={group}
+            onChange={(next) => updateVMPluginSetting(p.id, next)}
+          />
+        ))}
+      </Suspense>
+    )
+  }
 
   const presets = recommendedDisplayPresets(host)
   const presetHit = presets.some((p) => same('resolution', p.resolution, form.resolution))
@@ -327,6 +369,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         <SetValue title={tr('opencore')} value={detail.has_opencore ? tr('configured') : '—'} />
         <SetValue title={tr('fieldDir')} value={detail.directory} mono />
       </SetGroup>
+      {renderVMPluginGroup('collaboration')}
     </>
   )
 
@@ -769,6 +812,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           control={<Switch label={tr('captureInput')} checked={!!form.capture} onChange={(capture) => set({ capture })} />}
         />
       </SetGroup>
+      {renderVMPluginGroup('keyboard')}
       <SetGroup title={tr('catAudio')} note={tr('audioTroubleshootNote')}>
         <SetRow
           {...rowProps('audio')}

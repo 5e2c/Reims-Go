@@ -41,6 +41,14 @@ type Manifest struct {
 	Patches          []Patch `json:"patches,omitempty"`
 	Channel          string  `json:"channel,omitempty"`        // channel at build time: alpha (older packages: candidate)
 	SourcePackage    string  `json:"source_package,omitempty"` // file name of the matching source archive
+
+	// Schema 2+ plugin runtime extensions (docs/plugin-architecture.md §5.2).
+	Kind         string   `json:"kind,omitempty"`         // defaults to "reims-vgpu"
+	RuntimeAPI   string   `json:"runtime_api,omitempty"`  // CLI/driver contract version, e.g. "1.0.0"
+	Capabilities []string `json:"capabilities,omitempty"` // explicit feature/patch capability IDs
+	License      string   `json:"license,omitempty"`      // SPDX or license summary
+	Publisher    string   `json:"publisher,omitempty"`    // official or third-party publisher
+	Origin       string   `json:"origin,omitempty"`       // "official" | "third-party"
 }
 
 // ByteCount is an integer that also accepts a whole-number float ("962466926.0"),
@@ -64,6 +72,7 @@ type Patch struct {
 }
 
 type Installed struct {
+	Kind     string   `json:"kind,omitempty"`
 	Commit   string   `json:"commit"`
 	Dir      string   `json:"dir"`
 	Active   bool     `json:"active"`
@@ -103,6 +112,8 @@ func (r Installed) QemuImgPath() string {
 }
 
 // List returns all valid portable runtimes installed under cfg.RuntimesDir().
+// Legacy layout `runtimes/<commit>/` is treated as kind "reims-vgpu" (zero
+// migration); additional runtime kinds live under `runtimes/<kind>/<version>/`.
 func List(cfg *config.Config) ([]Installed, error) {
 	entries, err := os.ReadDir(cfg.RuntimesDir())
 	if err != nil {
@@ -117,20 +128,52 @@ func List(cfg *config.Config) ([]Installed, error) {
 			continue
 		}
 		dir := filepath.Join(cfg.RuntimesDir(), e.Name())
-		m, err := readManifest(filepath.Join(dir, "manifest.json"))
-		if err != nil {
+		if m, err := readManifest(filepath.Join(dir, "manifest.json")); err == nil {
+			commit := m.Commit
+			if commit == "" {
+				commit = e.Name()
+			}
+			kind := m.EffectiveKind()
+			out = append(out, Installed{
+				Kind:     kind,
+				Commit:   commit,
+				Dir:      dir,
+				Active:   kind == DefaultKind && commit == cfg.ActiveRuntime,
+				Manifest: m,
+			})
 			continue
 		}
-		commit := m.Commit
-		if commit == "" {
-			commit = e.Name()
+		// Check nested kind directory: runtimes/<kind>/<version>/manifest.json
+		subEntries, subErr := os.ReadDir(dir)
+		if subErr != nil {
+			continue
 		}
-		out = append(out, Installed{
-			Commit:   commit,
-			Dir:      dir,
-			Active:   commit == cfg.ActiveRuntime,
-			Manifest: m,
-		})
+		for _, sub := range subEntries {
+			if !sub.IsDir() || strings.HasSuffix(sub.Name(), ".tmp") {
+				continue
+			}
+			subDir := filepath.Join(dir, sub.Name())
+			m, err := readManifest(filepath.Join(subDir, "manifest.json"))
+			if err != nil {
+				continue
+			}
+			commit := m.Commit
+			if commit == "" {
+				commit = sub.Name()
+			}
+			kind := m.EffectiveKind()
+			if m.Kind == "" {
+				kind = e.Name()
+				m.Kind = kind
+			}
+			out = append(out, Installed{
+				Kind:     kind,
+				Commit:   commit,
+				Dir:      subDir,
+				Active:   (kind == DefaultKind && commit == cfg.ActiveRuntime) || (kind+"/"+commit) == cfg.ActiveRuntime,
+				Manifest: m,
+			})
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Manifest.BuiltAt > out[j].Manifest.BuiltAt
@@ -138,21 +181,9 @@ func List(cfg *config.Config) ([]Installed, error) {
 	return out, nil
 }
 
-// ResolveActive returns the currently active installed runtime.
+// ResolveActive returns the currently active installed reims-vgpu runtime.
 func ResolveActive(cfg *config.Config) (*Installed, error) {
-	list, err := List(cfg)
-	if err != nil {
-		return nil, err
-	}
-	for i := range list {
-		if list[i].Commit == cfg.ActiveRuntime {
-			return &list[i], nil
-		}
-	}
-	if len(list) == 1 {
-		return &list[0], nil
-	}
-	return nil, errors.New("no active runtime installed")
+	return ResolveForKind(cfg, DefaultKind)
 }
 
 // BuildChildEnv returns a clean, D-drive-isolated environment for invoking reims-ctl.
@@ -258,15 +289,29 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 		}
 	}
 
+	kind := m.EffectiveKind()
+	if m.Origin == "third-party" {
+		if err := ValidateThirdPartyProvenance(m); err != nil {
+			return nil, err
+		}
+	}
 	finalDir := filepath.Join(cfg.RuntimesDir(), m.Commit)
+	if kind != DefaultKind {
+		kindDir := filepath.Join(cfg.RuntimesDir(), kind)
+		if err := os.MkdirAll(kindDir, 0o755); err != nil {
+			return nil, err
+		}
+		finalDir = filepath.Join(kindDir, m.Commit)
+	}
 	_ = os.RemoveAll(finalDir)
 	if err := os.Rename(bundleDir, finalDir); err != nil {
 		return nil, fmt.Errorf("activate runtime dir: %w", err)
 	}
 	return &Installed{
+		Kind:     kind,
 		Commit:   m.Commit,
 		Dir:      finalDir,
-		Active:   true,
+		Active:   kind == DefaultKind,
 		Manifest: m,
 	}, nil
 }

@@ -8,6 +8,7 @@ import "strings"
 // argument (`--name=value`) so a stray value is never taken for a command.
 const (
 	flagBackground  = "--background"
+	flagSafeMode    = "--safe-mode"
 	flagStartVM     = "--start-vm="
 	flagStartResult = "--start-result="
 )
@@ -17,6 +18,8 @@ const (
 type WindowArgs struct {
 	// Background keeps the window hidden; Reims-Go lives in the tray.
 	Background bool
+	// SafeMode skips all third-party plugins and reverts to the built-in theme (§9).
+	SafeMode bool
 	// StartVM is a VM to start as the GUI's StartVM would (Guest Tools and
 	// the Win10 cold-reboot watcher included).
 	StartVM string
@@ -33,6 +36,8 @@ func ParseWindowArgs(args []string) (w WindowArgs, ok bool) {
 		switch {
 		case a == flagBackground:
 			w.Background = true
+		case a == flagSafeMode:
+			w.SafeMode = true
 		case strings.HasPrefix(a, flagStartVM):
 			w.StartVM = strings.TrimPrefix(a, flagStartVM)
 		case strings.HasPrefix(a, flagStartResult):
@@ -49,6 +54,9 @@ func (w WindowArgs) Args() []string {
 	var out []string
 	if w.Background {
 		out = append(out, flagBackground)
+	}
+	if w.SafeMode {
+		out = append(out, flagSafeMode)
 	}
 	if w.StartVM != "" {
 		out = append(out, flagStartVM+w.StartVM)

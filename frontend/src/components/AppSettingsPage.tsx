@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react'
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, AppUpdateInfo, Locale } from '../types'
@@ -7,20 +7,24 @@ import { Button } from '../ui/controls'
 import { Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 
+const PluginsSection = lazy(() => import('./PluginsSection').then((m) => ({ default: m.PluginsSection })))
+
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 interface Props {
   state: AppState
   locale: Locale
   themeMode: ThemeMode
+  appearance?: 'light' | 'dark'
   onThemeMode: (mode: ThemeMode) => void
+  onThemeChanged?: () => void
   onSetLocale: (l: Locale) => void
   onRefresh: () => void
   onError: (title: string, e: unknown) => void
 }
 
 export const AppSettingsPage: React.FC<Props> = ({
-  state, locale, themeMode, onThemeMode, onSetLocale, onRefresh, onError,
+  state, locale, themeMode, appearance = 'light', onThemeMode, onThemeChanged, onSetLocale, onRefresh, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
@@ -62,7 +66,7 @@ export const AppSettingsPage: React.FC<Props> = ({
   })
 
   return (
-    <div className="page">
+    <div className="page rg-p-settings">
       <header className="page-head">
         <div className="page-title"><h1>{tr('sidebarSettings')}</h1></div>
       </header>
@@ -150,6 +154,17 @@ export const AppSettingsPage: React.FC<Props> = ({
           </div>
         </div>
       </section>
+
+      <Suspense fallback={null}>
+        <PluginsSection
+          locale={locale}
+          appearance={appearance}
+          safeMode={state.safe_mode}
+          onRefresh={onRefresh}
+          onError={onError}
+          onThemeChanged={onThemeChanged}
+        />
+      </Suspense>
 
       <section className="section">
         <div className="section-title">{tr('settingsAbout')}</div>

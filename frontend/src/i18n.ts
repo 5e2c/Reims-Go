@@ -1,4 +1,4 @@
-import { Locale } from './types'
+import { Locale, LocalizedText } from './types'
 
 // Copy rules: docs/design-guidelines.md §7.2 — verbs on buttons, one short sentence
 // per hint, no 请/您/成功, no full stop on buttons or short hints.
@@ -678,6 +678,84 @@ const dict = {
     gtUpdate: '更新…',
     gtInstallSub: '在 macOS 终端里运行',
     pendingRestartHint: '重启虚拟机后生效',
+
+    // Safe mode, drivers & plugins
+    safeModeBanner: '安全模式已启用：已跳过全部第三方插件并回退至内置默认主题',
+    safeModeManagePlugins: '管理插件',
+    wizardDriverGroup: '客体平台驱动',
+    wizardDriverType: '驱动类型',
+    wizardBasics: '基本信息',
+    panelLoadFailed: '面板加载失败',
+    effectImmediate: '立即生效',
+    effectNextStart: '下次启动生效',
+    pluginSettings: '插件设置',
+    pluginGlobalSettings: '插件全局设置',
+    pluginFailLoad: '加载插件列表失败',
+    pluginFailToggle: '切换插件状态失败',
+    pluginFailEnable: '启用插件失败',
+    pluginImportTitle: '导入本地插件包 (.zip)',
+    pluginFailImport: '导入插件包失败',
+    pluginLinkDevTitle: '链接本地开发插件目录',
+    pluginFailLinkDev: '链接开发插件失败',
+    pluginFailRemove: '卸载插件失败',
+    pluginFailLoadSettings: '读取插件设置失败',
+    pluginFailSaveSettings: '保存插件设置失败',
+    pluginLogEmpty: '暂无日志记录',
+    pluginFailReadLog: '读取插件日志失败',
+    pluginFailSwitchTheme: '切换主题失败',
+    pluginFailSaveScheme: '保存配色方案失败',
+    pluginFailDeleteScheme: '删除配色方案失败',
+    pluginTrustOfficial: '官方',
+    pluginTrustVerified: '已审核',
+    pluginTrustDev: '开发',
+    pluginTrustCommunity: '社区',
+    pluginStateActive: '已启用',
+    pluginStateDegraded: '已降级',
+    pluginStateFailed: '故障',
+    pluginStatePending: '等待依赖',
+    pluginStateOff: '已停用',
+    pluginPermissionsLabel: '权限：{list}',
+    pluginHighRiskNotice: '包含高危权限，启用前需确认',
+    pluginViewLog: '查看日志',
+    pluginInUse: '使用中不可卸载',
+    pluginRemove: '卸载',
+    pluginThemeSection: '主题扩展',
+    pluginActiveTheme: '当前主题包',
+    pluginThemeSafeModeHint: '安全模式下固定使用内置默认主题',
+    pluginThemeHint: '同一时刻仅启用一个主题包，停用后自动回退默认主题',
+    pluginThemePackLabel: '主题包',
+    pluginNewScheme: '新建配色方案',
+    pluginColorSchemes: '配色方案',
+    pluginColorSchemesHint: '修改种子色派生整套界面色阶',
+    pluginDeleteScheme: '删除方案',
+    pluginExternalSection: '第三方与附带插件',
+    pluginLinkDevBtn: '链接开发目录',
+    pluginImportBtn: '导入本地包',
+    pluginExternalEmpty: '尚未安装第三方插件',
+    pluginBuiltinSection: '内置扩展',
+    pluginPanelsSection: '插件面板',
+    pluginApproveTitle: '高危权限确认',
+    pluginApproveL3Warn: '此插件为原生可执行程序（L3 Sidecar），能够以当前 Windows 账户身份执行任意操作',
+    pluginPublisherLicense: '发布者 / 许可',
+    pluginEntryPath: '入口路径',
+    pluginRequestedPerms: '请求权限',
+    pluginApproveCheckbox: '我已核对来源与权限，确认启用此插件',
+    pluginApproveConfirm: '确认启用',
+    pluginDone: '完成',
+    pluginLogTitle: '{id} — 日志',
+    pluginSchemeModalTitle: '新建配色方案',
+    pluginSchemeName: '方案名称',
+    pluginSchemePlaceholder: '如：柔蓝',
+    pluginAccentSeed: '强调种子色',
+    pluginSurfaceSeed: '画布种子色（可选）',
+
+    // Locale-aware composite labels
+    offlineListFailedDetail: '无法读取 Apple 的版本列表：{err}',
+    specDiskTip: '存储：{ctl}',
+    specGraphicsTip: '图形：{gfx}',
+    specLangTip: 'macOS 系统语言：{label}',
+    specLangTipDetail: 'macOS 系统语言：{label}（{detail}）',
+    sidebarItemAria: '{label}，{state}',
   },
   'en-US': {
     sidebarVMs: 'Virtual machines',
@@ -1340,18 +1418,112 @@ const dict = {
     statsDisk: 'Disk usage',
     statsUptime: 'Uptime',
     statsDiskSub: '{actual} actual / {virtual} max',
+
+    // Safe mode, drivers & plugins
+    safeModeBanner: 'Safe mode is active: all third-party plugins are disabled and the built-in theme is restored',
+    safeModeManagePlugins: 'Manage plugins',
+    wizardDriverGroup: 'Guest driver',
+    wizardDriverType: 'Driver',
+    wizardBasics: 'Basics',
+    panelLoadFailed: 'Panel failed to load',
+    effectImmediate: 'Immediate',
+    effectNextStart: 'Next start',
+    pluginSettings: 'Plugin settings',
+    pluginGlobalSettings: 'Plugin settings',
+    pluginFailLoad: 'Couldn’t load plugins',
+    pluginFailToggle: 'Couldn’t toggle plugin',
+    pluginFailEnable: 'Couldn’t enable plugin',
+    pluginImportTitle: 'Import plugin package (.zip)',
+    pluginFailImport: 'Couldn’t import plugin package',
+    pluginLinkDevTitle: 'Link local dev plugin folder',
+    pluginFailLinkDev: 'Couldn’t link dev plugin',
+    pluginFailRemove: 'Couldn’t remove plugin',
+    pluginFailLoadSettings: 'Couldn’t load plugin settings',
+    pluginFailSaveSettings: 'Couldn’t save plugin settings',
+    pluginLogEmpty: 'No log entries yet',
+    pluginFailReadLog: 'Couldn’t read plugin log',
+    pluginFailSwitchTheme: 'Couldn’t switch theme',
+    pluginFailSaveScheme: 'Couldn’t save color scheme',
+    pluginFailDeleteScheme: 'Couldn’t delete color scheme',
+    pluginTrustOfficial: 'Official',
+    pluginTrustVerified: 'Verified',
+    pluginTrustDev: 'Dev',
+    pluginTrustCommunity: 'Community',
+    pluginStateActive: 'Active',
+    pluginStateDegraded: 'Degraded',
+    pluginStateFailed: 'Failed',
+    pluginStatePending: 'Pending',
+    pluginStateOff: 'Off',
+    pluginPermissionsLabel: 'Permissions: {list}',
+    pluginHighRiskNotice: 'Contains high-risk permissions; approval required before enabling',
+    pluginViewLog: 'View log',
+    pluginInUse: 'In use',
+    pluginRemove: 'Remove',
+    pluginThemeSection: 'Theme extensions',
+    pluginActiveTheme: 'Active theme pack',
+    pluginThemeSafeModeHint: 'Built-in default theme is enforced in safe mode',
+    pluginThemeHint: 'One active theme pack at a time; disabling falls back to the built-in default',
+    pluginThemePackLabel: 'Theme pack',
+    pluginNewScheme: 'New scheme',
+    pluginColorSchemes: 'Color schemes',
+    pluginColorSchemesHint: 'Seed colors derive the full surface, text, and accent ramp',
+    pluginDeleteScheme: 'Delete scheme',
+    pluginExternalSection: 'External & bundled plugins',
+    pluginLinkDevBtn: 'Link dev folder',
+    pluginImportBtn: 'Import package',
+    pluginExternalEmpty: 'No external plugins installed',
+    pluginBuiltinSection: 'Built-in extensions',
+    pluginPanelsSection: 'Plugin panels',
+    pluginApproveTitle: 'Approve high-risk permissions',
+    pluginApproveL3Warn: 'This plugin runs native code (L3 Sidecar) and can perform arbitrary actions as your Windows user',
+    pluginPublisherLicense: 'Publisher / License',
+    pluginEntryPath: 'Entry path',
+    pluginRequestedPerms: 'Requested permissions',
+    pluginApproveCheckbox: 'I have reviewed the source and permissions and confirm enabling this plugin',
+    pluginApproveConfirm: 'Confirm enable',
+    pluginDone: 'Done',
+    pluginLogTitle: '{id} — Log',
+    pluginSchemeModalTitle: 'New color scheme',
+    pluginSchemeName: 'Scheme name',
+    pluginSchemePlaceholder: 'e.g. Soft Blue',
+    pluginAccentSeed: 'Accent seed',
+    pluginSurfaceSeed: 'Surface seed (optional)',
+
+    // Locale-aware composite labels
+    offlineListFailedDetail: 'Couldn’t read Apple’s release list: {err}',
+    specDiskTip: 'Storage: {ctl}',
+    specGraphicsTip: 'Graphics: {gfx}',
+    specLangTip: 'macOS system language: {label}',
+    specLangTipDetail: 'macOS system language: {label} ({detail})',
+    sidebarItemAria: '{label}, {state}',
   },
 } as const
 
-export type I18nKey = keyof (typeof dict)['zh-CN']
+type ZhKeys = keyof (typeof dict)['zh-CN']
+type EnKeys = keyof (typeof dict)['en-US']
+type AssertEqualKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never
+const _assertI18nParity: AssertEqualKeys<ZhKeys, EnKeys> = true
+void _assertI18nParity
+
+export type I18nKey = ZhKeys
 
 export function t(locale: Locale, key: I18nKey, vars?: Record<string, string | number>): string {
   const table = dict[locale] ?? dict['zh-CN']
   let s: string = table[key] ?? dict['en-US'][key] ?? key
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      s = s.replace(`{${k}}`, String(v))
+      s = s.replaceAll(`{${k}}`, String(v))
     }
   }
   return s
+}
+
+export function joinNotices(locale: Locale, items: string[]): string {
+  return items.join(locale === 'zh-CN' ? '；' : '; ')
+}
+
+export function locText(lt: LocalizedText | undefined, locale: Locale, fallback = ''): string {
+  if (!lt) return fallback
+  if (locale === 'zh-CN') return lt['zh-CN'] || lt['en-US'] || fallback
+  return lt['en-US'] || lt['zh-CN'] || fallback
 }

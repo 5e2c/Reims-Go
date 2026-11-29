@@ -67,7 +67,7 @@ export const Sidebar: React.FC<Props> = ({
       data-id={id}
       className="nav-item"
       aria-selected={selected === id}
-      aria-label={stateLabel ? `${label}，${stateLabel}` : label}
+      aria-label={stateLabel ? t(locale, 'sidebarItemAria', { label, state: stateLabel }) : label}
       tabIndex={selected === id ? 0 : -1}
       onClick={() => onSelect(id)}
       onDoubleClick={onDoubleClick}
@@ -84,13 +84,13 @@ export const Sidebar: React.FC<Props> = ({
 
   return (
     <div className="sidebar-wrap">
-      <aside className="sidebar">
-        <div className="sidebar-head">
+      <aside className="sidebar rg-p-sidebar">
+        <div className="sidebar-head rg-p-sidebar-head">
           <span>{tr('sidebarVMs')}</span>
           <IconButton small label={tr('newVM')} shortcut="Ctrl+N" icon={<Plus size={15} />} onClick={onNew} tipSide="right" />
         </div>
-        <div className="nav" role="listbox" aria-label={tr('sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
-          {vms.length === 0 && <div className="nav-empty">{tr('emptyVMs')}</div>}
+        <div className="nav rg-p-nav" role="listbox" aria-label={tr('sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
+          {vms.length === 0 && <div className="nav-empty rg-p-empty" data-rg-slot="empty.state">{tr('emptyVMs')}</div>}
           {vms.map((vm) => {
             const st = transitions[vm.name] ?? vm.state
             const running = st === 'running'
@@ -189,6 +189,7 @@ export const Sidebar: React.FC<Props> = ({
             null,
           )}
         </div>
+        <div className="rg-slot-anchor" data-rg-slot="sidebar.footer" />
       </aside>
     </div>
   )

@@ -108,12 +108,14 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 				return
 			case <-logTicker.C:
 				for _, line := range serial.read(serialPath) {
+					a.emitPluginLogLine(name, "serial", line)
 					if key, msg := parseSerialMilestone(loc, line); msg != "" && !seenEvents[key] {
 						seenEvents[key] = true
 						a.emitLog(name, msg)
 					}
 				}
 				for _, line := range qemu.read(qemuPath) {
+					a.emitPluginLogLine(name, "qemu", line)
 					if key, msg := parseQemuMilestone(loc, line); msg != "" {
 						if key != "" && seenEvents[key] {
 							continue

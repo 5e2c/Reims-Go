@@ -14,10 +14,13 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
@@ -43,8 +46,10 @@ type AppState struct {
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
-	NeedsSetup bool   `json:"needs_setup"`
-	AppVersion string `json:"app_version"`
+	NeedsSetup          bool   `json:"needs_setup"`
+	AppVersion          string `json:"app_version"`
+	SafeMode            bool   `json:"safe_mode,omitempty"`
+	PluginCrashDetected bool   `json:"plugin_crash_detected,omitempty"`
 }
 
 type rebootWatcherEntry struct {
@@ -75,6 +80,9 @@ type App struct {
 	launch         cli.WindowArgs           // flags this window was started with (window_launch.go)
 	trayIcon       []byte                   // embedded PNG passed in from package main
 	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
+	pluginMgr      *plugin.Manager
+	driverRouter   *driver.Router
+	runtimeKinds   *rt.KindRegistry
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -116,7 +124,10 @@ func (a *App) startup(ctx context.Context) {
 	pollCtx, cancel := context.WithCancel(ctx)
 	a.stopPoll = cancel
 	a.startTray()
-	a.startIMEBridge()
+	a.initPlugins()
+	if a.getInputService() == nil {
+		a.startIMEBridge()
+	}
 	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
 	a.afterStartup()
@@ -154,6 +165,7 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	tasks.cancelAll()
 	stopAllVMMonitors()
+	a.shutdownPlugins()
 	a.mu.Lock()
 	for name, entry := range a.rebootWatchers {
 		entry.cancel()
@@ -317,13 +329,12 @@ func (a *App) pollVMs(ctx context.Context) {
 		if ib != nil {
 			ib.SetTargets(imeTargets)
 		}
+		a.syncInputTargets(imeTargets)
 		if tm != nil {
-			if runningCount > 0 {
-				if loc == i18n.ZhCN {
-					tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d 台虚拟机运行中", runningCount))
-				} else {
-					tm.UpdateTooltip(fmt.Sprintf("Reims-Go — %d VM(s) running", runningCount))
-				}
+			if runningCount == 1 {
+				tm.UpdateTooltip(i18n.T(loc, "tray.running.one"))
+			} else if runningCount > 1 {
+				tm.UpdateTooltip(i18n.T(loc, "tray.running.many", runningCount))
 			} else {
 				tm.UpdateTooltip("Reims-Go")
 			}
@@ -537,17 +548,38 @@ func (a *App) GetState() AppState {
 	}
 	opts := host.EvaluateOptimizations(rep, activePatches)
 
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	safeMode := a.launch.SafeMode
+	crashDetected := false
+	if mgr != nil {
+		safeMode = mgr.SafeMode()
+		crashDetected = mgr.CrashDetected()
+		if mgr.Registry().Hooks().HasSubscribers(plugin.EventHostPreflight) {
+			var rtCaps []string
+			if active != nil {
+				rtCaps = active.Manifest.EffectiveCapabilities()
+			}
+			_ = mgr.Registry().Hooks().DispatchPreflight(context.Background(), plugin.PreflightPayload{
+				HostFacts: buildHostFacts(rep, rtCaps),
+			})
+		}
+	}
+
 	return AppState{
-		Config:         &cfgCopy,
-		Host:           rep,
-		Optimizations:  opts,
-		Runtimes:       runtimes,
-		ActiveRuntime:  active,
-		VMs:            vms,
-		Transitions:    trCopy,
-		PendingChanges: pcCopy,
-		NeedsSetup:     needsSetup,
-		AppVersion:     version.Version,
+		Config:              &cfgCopy,
+		Host:                rep,
+		Optimizations:       opts,
+		Runtimes:            runtimes,
+		ActiveRuntime:       active,
+		VMs:                 vms,
+		Transitions:         trCopy,
+		PendingChanges:      pcCopy,
+		NeedsSetup:          needsSetup,
+		AppVersion:          version.Version,
+		SafeMode:            safeMode,
+		PluginCrashDetected: crashDetected,
 	}
 }
 
@@ -811,13 +843,14 @@ func (a *App) UseRuntime(commit string) error {
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot
+	loc := a.cfg.Locale
 	a.mu.Unlock()
-	issues := reims.ValidateCreate(opts, host.Inspect(root))
+	issues := reims.ValidateCreateLocalized(opts, host.Inspect(root), loc)
 	// reims-ctl refuses a name already registered; say so before the create runs.
 	if vms, err := a.listVMsInternal(context.Background()); err == nil {
 		for _, vm := range vms {
 			if strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
-				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: "A VM named " + vm.Name + " already exists"})
+				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: i18n.T(loc, "validate.name_taken", vm.Name)})
 				break
 			}
 		}
@@ -840,8 +873,9 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
+	loc := a.cfg.Locale
 	a.mu.Unlock()
-	return reims.ValidateSet(opts, cur, host.Inspect(root)), nil
+	return reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc), nil
 }
 
 func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
@@ -851,8 +885,9 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
+	loc := a.cfg.Locale
 	a.mu.Unlock()
-	if issues := reims.ValidateSet(opts, cur, host.Inspect(root)); len(issues) > 0 {
+	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
 	c, err := a.client()
@@ -1018,6 +1053,17 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 	}()
 }
 
+// stripLegacyManagedExtraArgs removes reims-go internally managed QEMU arg
+// fragments (reimstools, reimshelp, and legacy managed Win10 QMP targets)
+// before ledger reconciliation so pre-plugin VMs and out-of-band helpers never
+// produce duplicate QEMU device IDs on upgrade.
+func stripLegacyManagedExtraArgs(extraArgs string) string {
+	s := reims.StripGuestToolsArgs(extraArgs)
+	s = reims.StripOfflineHelperArgs(s)
+	s = qmp.StripLegacyWin10RebootArgs(s)
+	return strings.TrimSpace(s)
+}
+
 func (a *App) StartVM(name string) error {
 	prep, err := a.prep(name)
 	if err != nil {
@@ -1036,22 +1082,83 @@ func (a *App) StartVM(name string) error {
 	}
 	a.cancelRebootWatcher(name)
 
-	a.syncGuestTools(c, name, &curDetail)
-	if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
-		c.Env = append(c.Env, env...)
-	}
-	prep.Prepare(context.Background(), name, rep, &curDetail)
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
 	var qmpAddr string
-	if rep.NeedsColdRebootWorkaround {
-		sockPath := qmp.RebootSocketPath(curDetail.Directory, tmpDir, name)
-		_ = os.MkdirAll(filepath.Dir(sockPath), 0o755)
-		_ = os.Remove(sockPath)
-		merged := qmp.MergeWin10RebootUnixArgs(curDetail.ExtraArgs, sockPath)
-		if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
-			a.emitLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
+	if mgr != nil {
+		// Unified plugin-kernel start pipeline (§4.4): collect all vm.beforeStart
+		// intents (builtin + L1 rule hooks + L3 code hooks) and write merged
+		// extra-args via AT MOST ONE `reims-ctl set --extra-args` call.
+		rtCaps := prep.Runtime.Manifest.EffectiveCapabilities()
+		intents, blockErr := mgr.Registry().Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
+			VMName:        name,
+			VMDir:         curDetail.Directory,
+			DriverID:      builtin.IDDriverReimsMacOS,
+			ExtraArgs:     curDetail.ExtraArgs,
+			HasInstaller:  curDetail.HasInstaller,
+			InstallerPath: curDetail.InstallerPath,
+			RuntimeKind:   prep.Runtime.Manifest.EffectiveKind(),
+			RuntimeCaps:   rtCaps,
+			HostFacts:     buildHostFacts(rep, rtCaps),
+			VMCaps:        driver.ReimsMacOSCapabilities,
+			State:         curDetail.State,
+		})
+		if blockErr != nil {
+			a.emitLog(name, "Start blocked: "+blockErr.Error())
+			return blockErr
+		}
+		ledger, ledgerErr := plugin.LoadArgLedger(curDetail.Directory)
+		if ledgerErr != nil {
+			a.emitLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
+			ledger = &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
+		}
+		// Adopt/strip pre-ledger or out-of-band managed fragments before reconciling
+		// so upgrading existing VMs never duplicates QEMU device IDs (B1).
+		// BeforeStartPayload above already saw the original curDetail.ExtraArgs.
+		baseExtraArgs := stripLegacyManagedExtraArgs(curDetail.ExtraArgs)
+		reconciled := plugin.ReconcileStartIntents(baseExtraArgs, ledger, mgr.Registry().ActivePluginIDs(), intents)
+		reconciled.Changed = strings.TrimSpace(curDetail.ExtraArgs) != reconciled.ExtraArgs
+		for _, warn := range reconciled.Warnings {
+			a.emitLog(name, "[plugin] "+warn)
+		}
+		if len(reconciled.Env) > 0 {
+			c.Env = append(c.Env, reconciled.Env...)
+		}
+		if reconciled.Changed {
+			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &reconciled.ExtraArgs}, io.Discard, io.Discard); err != nil {
+				a.emitLog(name, "Warning: could not apply reconciled start extra-args: "+err.Error())
+			} else {
+				curDetail.ExtraArgs = reconciled.ExtraArgs
+				_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
+			}
 		} else {
-			qmpAddr = "unix:" + sockPath
-			curDetail.ExtraArgs = merged
+			_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
+		}
+		for _, act := range reconciled.PostStart {
+			if act.Kind == "qmp.watch_cold_reboot" {
+				if addr, ok := act.Params["qmp_addr"].(string); ok && addr != "" {
+					qmpAddr = addr
+				}
+			}
+		}
+	} else {
+		a.syncGuestTools(c, name, &curDetail)
+		if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
+			c.Env = append(c.Env, env...)
+		}
+		prep.Prepare(context.Background(), name, rep, &curDetail)
+		if rep.NeedsColdRebootWorkaround {
+			sockPath := qmp.RebootSocketPath(curDetail.Directory, tmpDir, name)
+			_ = os.MkdirAll(filepath.Dir(sockPath), 0o755)
+			_ = os.Remove(sockPath)
+			merged := qmp.MergeWin10RebootUnixArgs(curDetail.ExtraArgs, sockPath)
+			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
+				a.emitLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
+			} else {
+				qmpAddr = "unix:" + sockPath
+				curDetail.ExtraArgs = merged
+			}
 		}
 	}
 
@@ -1075,8 +1182,16 @@ func (a *App) StartVM(name string) error {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		return err
 	}
-	if qmpAddr != "" {
+	if qmpAddr != "" && mgr == nil {
 		a.watchWin10ColdReboot(name, qmpAddr)
+	}
+	if mgr != nil {
+		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{
+			VMName:   name,
+			VMDir:    curDetail.Directory,
+			DriverID: builtin.IDDriverReimsMacOS,
+			QMPAddr:  qmpAddr,
+		})
 	}
 	a.startVMMonitor(name, curDetail, startAt)
 	a.wakePoll()
@@ -1092,8 +1207,15 @@ func (a *App) StopVM(name string, force bool) error {
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	a.mu.Lock()
+	mgr := a.pluginMgr
 	a.transitions[name] = "stopping"
 	a.mu.Unlock()
+	if mgr != nil {
+		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMBeforeStop, plugin.VMEventPayload{
+			VMName:   name,
+			DriverID: builtin.IDDriverReimsMacOS,
+		})
+	}
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
@@ -1113,6 +1235,12 @@ func (a *App) StopVM(name string, force bool) error {
 	a.mu.Lock()
 	delete(a.pendingChanges, name)
 	a.mu.Unlock()
+	if mgr != nil {
+		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStop, plugin.VMEventPayload{
+			VMName:   name,
+			DriverID: builtin.IDDriverReimsMacOS,
+		})
+	}
 	a.wakePoll()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
@@ -1165,6 +1293,15 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	releaseVMThumbnail(name)
 	if gt != nil {
 		gt.UnregisterVM(name)
+	}
+	a.mu.Lock()
+	delMgr := a.pluginMgr
+	a.mu.Unlock()
+	if delMgr != nil {
+		delMgr.Registry().Hooks().DispatchObserve(plugin.EventVMDeleted, plugin.VMEventPayload{
+			VMName:   name,
+			DriverID: builtin.IDDriverReimsMacOS,
+		})
 	}
 	a.wakePoll()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)

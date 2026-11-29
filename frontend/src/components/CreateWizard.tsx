@@ -1,6 +1,6 @@
 import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, HardDrive, LucideIcon, Package } from 'lucide-react'
-import React, { useEffect, useState } from 'react'
-import { I18nKey, t } from '../i18n'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
+import { I18nKey, locText, t } from '../i18n'
 import {
   GUEST_LANG_PRESETS,
   MEMORY_MARKS,
@@ -22,11 +22,14 @@ import {
   splitLangLabel,
   sshCommand,
 } from '../lib/format'
-import { CachedInstaller, CreateOpts, HostReport, Locale, Release, ValidationIssue } from '../types'
+import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, ValidationIssue } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, PopupSelect, RangeField, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
 import { Modal } from '../ui/dialog'
 import { api } from '../wails'
+
+const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
+const BUILTIN_MACOS_DRIVER = 'builtin.driver.reims-macos'
 
 /** Reopen the wizard where the user left it (e.g. after a failed create). */
 export interface WizardDraft {
@@ -71,6 +74,18 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   const [err, setErr] = useState('')
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [cmdPreview, setCmdPreview] = useState('')
+  const [drivers, setDrivers] = useState<DriverSummary[]>([])
+  const [driverID, setDriverID] = useState(BUILTIN_MACOS_DRIVER)
+  const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
+  const [driverCreating, setDriverCreating] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    api.ListDrivers().then((list) => { if (live) setDrivers(list ?? []) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+  const activeDriver = drivers.find((d) => d.id === driverID)
+  const isCustomDriver = driverID !== BUILTIN_MACOS_DRIVER && !!activeDriver
 
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
     name: 'macos-tahoe',
@@ -217,6 +232,45 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
         <div key={step} className="step-anim">
         {step === 1 && (
           <>
+            {drivers.length > 1 && (
+              <SetGroup title={tr('wizardDriverGroup')}>
+                <SetRow
+                  title={tr('wizardDriverType')}
+                  control={
+                    <PopupSelect
+                      label={tr('wizardDriverType')}
+                      value={driverID}
+                      options={drivers.map((d) => ({
+                        value: d.id,
+                        label: locText(d.name, locale, d.id),
+                      }))}
+                      onChange={(id) => { setDriverID(id); setErr('') }}
+                    />
+                  }
+                />
+              </SetGroup>
+            )}
+            {isCustomDriver ? (
+              <div className="stack-3">
+                <SetGroup title={tr('wizardBasics')}>
+                  <SetRow
+                    title={tr('vmName')}
+                    control={<input className="input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
+                  />
+                </SetGroup>
+                {activeDriver.create_schema && (
+                  <Suspense fallback={null}>
+                    <SchemaForm
+                      locale={locale}
+                      schema={activeDriver.create_schema}
+                      values={driverOpts}
+                      onChange={setDriverOpts}
+                    />
+                  </Suspense>
+                )}
+              </div>
+            ) : (
+            <>
             <div className="source-cards" role="radiogroup" aria-label={tr('step1')}>
               {SOURCES.map((s) => {
                 const Icon = s.icon
@@ -256,7 +310,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 <SetRow
                   title={tr('macosVersion')}
                   desc={releasesErr
-                    ? <span className="warn-text">{tr('offlineListFailed')}：{releasesErr}</span>
+                    ? <span className="warn-text">{tr('offlineListFailedDetail', { err: releasesErr })}</span>
                     : needGB > 0 && host.free_disk_gb > 0 && host.free_disk_gb < needGB + 10
                       ? <span className="warn-text">{tr('offlineSpaceWarn', { free: host.free_disk_gb.toFixed(0), need: needGB })}</span>
                       : tr('offlineHint')}
@@ -309,6 +363,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 }
               />
             </SetGroup>
+            </>
+            )}
           </>
         )}
 
@@ -538,8 +594,33 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
       </div>
 
       <div className="dialog-foot">
-        <Button variant="ghost" disabled={step === 1} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
-        {step < REVIEW_STEP ? (
+        <Button variant="ghost" disabled={step === 1 || isCustomDriver} onClick={() => setStep(step - 1)}>{tr('back')}</Button>
+        {isCustomDriver ? (
+          <Button
+            variant="primary"
+            busy={driverCreating}
+            disabled={!opts.name.trim() || driverCreating}
+            onClick={async () => {
+              setDriverCreating(true)
+              setErr('')
+              try {
+                await api.CreateVMWithDriver({
+                  driver_id: driverID,
+                  name: opts.name.trim(),
+                  dir: opts.dir,
+                  options: driverOpts,
+                })
+                onClose()
+              } catch (e) {
+                setErr(String(e).replace(/^Error:\s*/, ''))
+              } finally {
+                setDriverCreating(false)
+              }
+            }}
+          >
+            {tr('createNow')}
+          </Button>
+        ) : step < REVIEW_STEP ? (
           <Button variant="primary" onClick={() => setStep(step + 1)}>{tr('next')}</Button>
         ) : (
           <Button

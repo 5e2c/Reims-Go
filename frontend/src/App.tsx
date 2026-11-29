@@ -15,12 +15,12 @@ import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
+import { applyActiveTheme, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats } from './lib/vmStats'
-import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail } from './types'
+import { ActiveThemePayload, AppState, CachedInstaller, CreateOpts, Locale, PluginUIContributions, RuntimeSource, Task, VMDetail } from './types'
 import { Tip, TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
-import { api, events } from './wails'
-import { OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
+import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
 // bundle: the wizard, VM settings and affinity dialogs, first-run setup, and
@@ -85,16 +85,31 @@ export const App: React.FC = () => {
   const [sysDark, setSysDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches,
   )
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  )
   const theme: 'light' | 'dark' = themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode
+  const [pluginUI, setPluginUI] = useState<PluginUIContributions | null>(null)
+  const [activeThemePayload, setActiveThemePayload] = useState<ActiveThemePayload | null>(null)
+  const [themeRevision, setThemeRevision] = useState(0)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-  }, [theme])
+    document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full'
+  }, [theme, reducedMotion])
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
     if (!mq) return
     const onChange = (e: MediaQueryListEvent) => setSysDark(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!mq) return
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
@@ -163,6 +178,11 @@ export const App: React.FC = () => {
         return next
       })
     })
+    api.GetState().then(async (s) => {
+      setState(s)
+    }).catch(() => {})
+    api.GetPluginUIContributions().then(setPluginUI).catch(() => {})
+    api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
     // Tasks: seed from the backend, then follow events.
     api.GetTasks().then((list) => {
       setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
@@ -226,6 +246,9 @@ export const App: React.FC = () => {
   // (VMPage), so a 3-second tick no longer re-renders the whole App.
 
   const locale: Locale = state?.config.locale ?? 'zh-CN'
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
@@ -281,6 +304,64 @@ export const App: React.FC = () => {
     setSetupStage(s?.active_runtime ? null : 'runtime')
   }
   const showSetup = !!state && (state.needs_setup || setupStage === 'runtime')
+
+  // UI Contract v1 read-only document state attributes (§5.1).
+  const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === SETTINGS_ID ? 'settings' : 'vm'
+  const isBusyAny = Object.keys(busy).length > 0 || runningTasks > 0
+  const hasAnyError = unseenErrors > 0 || !!loadError
+  const uiStateRef = useRef<UIStateSnapshot>({
+    appearance: theme,
+    motion: reducedMotion ? 'reduced' : 'full',
+    view: currentView,
+    vmName: selectedVM?.name ?? '',
+    vmState: effectiveState,
+    busy: isBusyAny,
+    hasError: hasAnyError,
+    sidebarCollapsed: !sidebarOpen,
+    safeMode: !!state?.safe_mode,
+    vms: vms.map((v) => ({ name: v.name, state: state?.transitions[v.name] ?? v.state })),
+  })
+  uiStateRef.current = {
+    appearance: theme,
+    motion: reducedMotion ? 'reduced' : 'full',
+    view: currentView,
+    vmName: selectedVM?.name ?? '',
+    vmState: effectiveState,
+    busy: isBusyAny,
+    hasError: hasAnyError,
+    sidebarCollapsed: !sidebarOpen,
+    safeMode: !!state?.safe_mode,
+    vms: vms.map((v) => ({ name: v.name, state: state?.transitions[v.name] ?? v.state })),
+  }
+  useEffect(() => {
+    const el = document.documentElement
+    el.dataset.view = currentView
+    el.dataset.vmState = effectiveState || 'none'
+    el.dataset.busy = String(isBusyAny)
+    el.dataset.hasError = String(hasAnyError)
+    el.dataset.sidebarCollapsed = String(!sidebarOpen)
+    el.dataset.safeMode = String(!!state?.safe_mode)
+  }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode])
+
+  // Apply active theme pack (zero extra CSS for builtin default theme, §5.1 & §8.1).
+  useEffect(() => {
+    api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
+    api.GetPluginUIContributions().then(setPluginUI).catch(() => {})
+  }, [themeRevision, state?.safe_mode])
+
+  useEffect(() => {
+    void applyActiveTheme(
+      activeThemePayload,
+      theme,
+      () => uiStateRef.current,
+      {
+        toggleSidebar,
+        openSettings: () => setSelected(SETTINGS_ID),
+        focusVMWindow: (vmName) => { void api.FocusVMWindow(vmName).catch(() => {}) },
+      },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeThemePayload, theme])
 
   const openLogs = (tab: LogTab = 'app') => {
     setLogTab(tab)
@@ -623,10 +704,10 @@ export const App: React.FC = () => {
 
   return (
     <TooltipProvider>
-      <div className="app-shell">
-        <header className="titlebar" onDoubleClick={() => WindowToggleMaximise()}>
+      <div className="app-shell rg-p-shell">
+        <header className="titlebar rg-p-titlebar" onDoubleClick={() => WindowToggleMaximise()}>
           {showSetup || !state ? (
-            <div className="brand">
+            <div className="brand rg-p-brand">
               <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
               Reims-Go
             </div>
@@ -668,6 +749,15 @@ export const App: React.FC = () => {
           </div>
         </header>
 
+        {state?.safe_mode && (
+          <div className="safe-mode-banner" role="status">
+            <span>{tr('safeModeBanner')}</span>
+            <button type="button" className="link-btn" onClick={() => setSelected(SETTINGS_ID)}>
+              {tr('safeModeManagePlugins')}
+            </button>
+          </div>
+        )}
+
         {showSetup && state ? (
           <Suspense fallback={null}>
           <Setup
@@ -687,7 +777,7 @@ export const App: React.FC = () => {
           />
           </Suspense>
         ) : (
-        <div className={`workspace${sidebarOpen ? '' : ' sidebar-hidden'}`}>
+        <div className={`workspace rg-p-workspace${sidebarOpen ? '' : ' sidebar-hidden'}`}>
           <Sidebar
             locale={locale}
             vms={vms}
@@ -703,7 +793,7 @@ export const App: React.FC = () => {
             downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
           />
 
-          <main className="main">
+          <main className="main rg-p-main">
             <div className="scroll">
               <Suspense fallback={null}>
               {!state ? (
@@ -764,13 +854,16 @@ export const App: React.FC = () => {
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
                   onError={fail}
                   dropping={dropping}
+                  pluginUI={pluginUI}
                 />
               ) : selected === SETTINGS_ID ? (
                 <AppSettingsPage
                   state={state}
                   locale={locale}
                   themeMode={themeMode}
+                  appearance={theme}
                   onThemeMode={setThemeMode}
+                  onThemeChanged={() => setThemeRevision((r) => r + 1)}
                   onSetLocale={setLang}
                   onRefresh={refresh}
                   onError={fail}

@@ -215,7 +215,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
           <div className="notice notice-error" role="alert">
             <span className="notice-main">
               <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
-              <span>{tr('offlineListFailed')}：{releasesErr}</span>
+              <span>{tr('offlineListFailedDetail', { err: releasesErr })}</span>
             </span>
             <Button onClick={loadReleases}>{tr('installersRetry')}</Button>
           </div>
