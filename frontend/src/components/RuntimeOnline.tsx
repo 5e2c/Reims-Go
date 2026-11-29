@@ -42,7 +42,12 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
 
   const active = installed.find((i) => i.active) ?? installed[0]
   const latest = remote?.[0]
-  const isInstalled = (c: string) => installed.some((i) => i.commit.startsWith(c) || c.startsWith(i.commit))
+  const sameRuntimeId = (a: string, b: string) => {
+    const [baseA, revA = ''] = a.split('-', 2)
+    const [baseB, revB = ''] = b.split('-', 2)
+    return revA === revB && (baseA.startsWith(baseB) || baseB.startsWith(baseA))
+  }
+  const isInstalled = (c: string) => installed.some((i) => sameRuntimeId(i.commit, c))
   const running = task?.status === 'running'
   const updatable = !!latest && !isInstalled(latest.commit)
 

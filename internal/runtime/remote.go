@@ -221,7 +221,8 @@ func nextLink(h string) string {
 	return ""
 }
 
-// Pick finds a release by commit prefix, or the newest for "" / "latest".
+// Pick finds a release by exact ID, revision-matching commit prefix, or the
+// newest for "" / "latest".
 func Pick(list []Remote, want string) (*Remote, error) {
 	want = strings.TrimSpace(want)
 	if len(list) == 0 {
@@ -231,7 +232,17 @@ func Pick(list []Remote, want string) (*Remote, error) {
 		return &list[0], nil
 	}
 	for i := range list {
-		if strings.HasPrefix(list[i].Commit, want) || strings.HasPrefix(want, list[i].Commit) {
+		if list[i].Commit == want {
+			return &list[i], nil
+		}
+	}
+	for i := range list {
+		if sameRuntimeID(list[i].Commit, want) {
+			return &list[i], nil
+		}
+	}
+	for i := range list {
+		if strings.HasPrefix(list[i].Commit, want) {
 			return &list[i], nil
 		}
 	}
@@ -374,6 +385,29 @@ func DownloadsDir(cfg *config.Config) string {
 	return filepath.Join(cfg.DataRoot, "downloads")
 }
 
+// splitRuntimeID separates "<commit>" and an optional patch-revision suffix
+// such as "-p2" in "3731afd-p2".
+func splitRuntimeID(id string) (base, rev string) {
+	if i := strings.IndexByte(id, '-'); i >= 0 {
+		return id[:i], id[i+1:]
+	}
+	return id, ""
+}
+
+// sameRuntimeID reports whether a and b refer to the same runtime build,
+// allowing short/full commit prefix matching only within the same revision.
+func sameRuntimeID(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	baseA, revA := splitRuntimeID(a)
+	baseB, revB := splitRuntimeID(b)
+	if revA != revB {
+		return false
+	}
+	return strings.HasPrefix(baseA, baseB) || strings.HasPrefix(baseB, baseA)
+}
+
 // IsInstalled reports whether commit is already unpacked under runtimes/.
 func IsInstalled(cfg *config.Config, commit string) bool {
 	list, err := List(cfg)
@@ -381,7 +415,7 @@ func IsInstalled(cfg *config.Config, commit string) bool {
 		return false
 	}
 	for _, it := range list {
-		if strings.HasPrefix(it.Commit, commit) || strings.HasPrefix(commit, it.Commit) {
+		if sameRuntimeID(it.Commit, commit) {
 			return true
 		}
 	}

@@ -202,3 +202,36 @@ func TestNormalizeChannel(t *testing.T) {
 		}
 	}
 }
+
+func TestSameRuntimeIDDistinguishesPatchRevisions(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"3731afd", "3731afd", true},
+		{"3731afd", "3731afd9b134", true},
+		{"3731afd", "3731afd-p2", false},
+		{"3731afd-p2", "3731afd", false},
+		{"3731afd-p2", "3731afd-p2", true},
+		{"3731afd-p2", "3731afd-p3", false},
+		{"3731afd-p2", "3731afd9b134-p2", true},
+	}
+	for _, tc := range cases {
+		if got := sameRuntimeID(tc.a, tc.b); got != tc.want {
+			t.Errorf("sameRuntimeID(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+	list := []Remote{
+		{Commit: "3731afd-p2", Channel: ChannelAlpha},
+		{Commit: "3731afd", Channel: ChannelStable},
+	}
+	if r, err := Pick(list, "3731afd-p2"); err != nil || r.Commit != "3731afd-p2" {
+		t.Fatalf("Pick(-p2) = %+v, %v", r, err)
+	}
+	if r, err := Pick(list, "3731afd"); err != nil || r.Commit != "3731afd" {
+		t.Fatalf("Pick(base) = %+v, %v", r, err)
+	}
+	if r, err := Pick(list, "latest"); err != nil || r.Commit != "3731afd-p2" {
+		t.Fatalf("Pick(latest) = %+v, %v", r, err)
+	}
+}

@@ -17,6 +17,10 @@ on:
         description: "Publish as an alpha prerelease (never stable)"
         type: boolean
         default: true
+      rebuild:
+        description: "Build a new patch revision (runtime-<commit>-pN) even if this upstream commit is already released"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -36,22 +40,50 @@ jobs:
     outputs:
       commit: ${{ steps.r.outputs.commit }}
       skip: ${{ steps.r.outputs.skip }}
+      suffix: ${{ steps.r.outputs.suffix }}
     steps:
       - id: r
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WANT: ${{ inputs.upstream_commit }}
+          REBUILD: ${{ inputs.rebuild }}
         run: |
           set -euo pipefail
           git clone -q --filter=blob:none --no-checkout "$UPSTREAM_URL" up
           commit="$(git -C up rev-parse --verify "${WANT:-HEAD}^{commit}")"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          # Already published (alpha or stable) under any short-hash length?
-          skip=false
+          # Already published (alpha or stable) under any short-hash length or -pN revision?
+          max_rev=0
           for tag in $(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --json tagName -q '.[].tagName' | grep '^runtime-' || true); do
-            case "$commit" in "${tag#runtime-}"*) skip=true; echo "Upstream $commit is already released as $tag";; esac
+            rest="${tag#runtime-}"
+            base="${rest%%-p*}"
+            case "$commit" in
+              "$base"*)
+                rev=1
+                if [ "$rest" != "$base" ]; then
+                  num="${rest#"$base"-p}"
+                  case "$num" in
+                    ''|*[!0-9]*) ;;
+                    *) rev="$num" ;;
+                  esac
+                fi
+                if [ "$rev" -gt "$max_rev" ]; then max_rev="$rev"; fi
+                echo "Upstream $commit is already released as $tag (rev $rev)"
+                ;;
+            esac
           done
+          skip=false
+          suffix=""
+          if [ "$max_rev" -gt 0 ]; then
+            if [ "$REBUILD" = "true" ]; then
+              suffix="-p$((max_rev + 1))"
+              echo "Rebuild requested: will publish with suffix $suffix"
+            else
+              skip=true
+            fi
+          fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
@@ -60,6 +92,7 @@ jobs:
     timeout-minutes: 150
     outputs:
       short: ${{ steps.patches.outputs.short }}
+      release_id: ${{ steps.patches.outputs.release_id }}
       applied: ${{ steps.patches.outputs.applied }}
       merged: ${{ steps.patches.outputs.merged }}
       conflict: ${{ steps.patches.outputs.conflict }}
@@ -100,7 +133,9 @@ jobs:
           if ($LASTEXITCODE) { git -C $work submodule update --init vendor/qemu }
           if ($LASTEXITCODE) { throw 'vendor/qemu submodule failed' }
           $short = (git -C $work rev-parse --short HEAD).Trim()
+          $releaseId = "$short${{ needs.resolve.outputs.suffix }}"
           "short=$short" >> $env:GITHUB_OUTPUT
+          "release_id=$releaseId" >> $env:GITHUB_OUTPUT
 
           # Applies what applies, skips what upstream already has, stops on a
           # conflict without touching the patch (AGENTS.md rule 4).
@@ -120,6 +155,7 @@ jobs:
           if (-not $ok) { throw 'patch queue does not apply' }
           "UPSTREAM_DIR=$work" >> $env:GITHUB_ENV
           "SHORT_COMMIT=$short" >> $env:GITHUB_ENV
+          "RELEASE_ID=$releaseId" >> $env:GITHUB_ENV
           "CARGO_HOME=$(Join-Path $env:RUNNER_TEMP 'cargo')" >> $env:GITHUB_ENV
           "XDG_DATA_HOME=$(Join-Path $env:RUNNER_TEMP 'xdg-data')" >> $env:GITHUB_ENV
           "XDG_CACHE_HOME=$(Join-Path $env:RUNNER_TEMP 'xdg-cache')" >> $env:GITHUB_ENV
@@ -151,6 +187,7 @@ jobs:
             -OutDir $outDir `
             -TempRoot $env:RUNNER_TEMP `
             -Channel alpha `
+            -ReleaseId $env:RELEASE_ID `
             -Patches $applied
 
       - name: Alpha entry gate
@@ -159,14 +196,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           & ./scripts/check-runtime-alpha.ps1 `
             -OutDir (Join-Path $env:RUNNER_TEMP 'releases') `
-            -Commit $env:SHORT_COMMIT `
+            -Commit $env:RELEASE_ID `
             -Zstd (Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'usr\bin\zstd.exe') `
             -AppliedPatches @($env:APPLIED_PATCHES -split ',' | Where-Object { $_ })
 
       - name: Upload alpha artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: reims-runtime-win-x64-${{ env.SHORT_COMMIT }}-alpha
+          name: reims-runtime-win-x64-${{ env.RELEASE_ID }}-alpha
           path: |
             ${{ runner.temp }}/releases/reims-runtime-*.tar.zst
             ${{ runner.temp }}/releases/SHA256SUMS.txt
@@ -180,14 +217,15 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $c = $env:SHORT_COMMIT
+          $c = $env:RELEASE_ID
+          $short = $env:SHORT_COMMIT
           $dir = Join-Path $env:RUNNER_TEMP 'releases'
           $assets = @("reims-runtime-win-x64-$c.tar.zst", "reims-runtime-src-$c.tar.zst", "reims-runtime-msys2-src-$c.tar.zst", 'SHA256SUMS.txt') |
             ForEach-Object { Join-Path $dir $_ }
           $applied = if ($env:APPLIED_PATCHES) { ($env:APPLIED_PATCHES -split ',' | ForEach-Object { "- ``$_``" }) -join "`n" } else { '- (none)' }
           $merged = if ($env:MERGED) { "`n`nAlready upstream, skipped (retire from patches/): $env:MERGED" } else { '' }
           $notes = @"
-          **Alpha** runtime, built automatically from upstream [steelbrain/reims-vgpu@$c](https://github.com/steelbrain/reims-vgpu/commit/${{ needs.resolve.outputs.commit }}).
+          **Alpha** runtime (``$c``), built automatically from upstream [steelbrain/reims-vgpu@$short](https://github.com/steelbrain/reims-vgpu/commit/${{ needs.resolve.outputs.commit }}).
 
           Not smoke-tested on a real host. It becomes stable only after ``scripts/smoke-runtime.ps1`` passes on a real Windows host and a person approves (portable-runtime-spec.md section 6).
 
