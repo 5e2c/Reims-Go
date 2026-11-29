@@ -1,5 +1,5 @@
-# Patch queue, in the order the patches are applied (AGENTS.md rule 4,
-# portable-runtime-spec.md section 5). One patch per line: <target> <file>.
+# Patch queue, in the order the patches are applied (see patches/README.md).
+# One patch per line: <target> <file>.
 # target is "reims-vgpu" (the upstream repository root) or "vendor/qemu".
 # CI (build-runtime.yml via scripts/apply-patch-series.ps1) and
 # scripts/pack-runtime.ps1 both read this file; add or retire patches here.

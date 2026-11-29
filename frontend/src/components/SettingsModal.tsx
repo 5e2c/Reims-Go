@@ -32,7 +32,7 @@ import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented
 import { api } from '../wails'
 import { formatAffinitySummary } from './AffinityDialog'
 
-// VM settings (docs/shell-design.md §4): edits are staged here and written in
+// VM settings (docs/design-guidelines.md §2–3): edits are staged here and written in
 // one `reims-ctl set` on Save, because upstream applies every change on the
 // next start. Each row marks itself when it differs from the VM's current
 // value and can be put back on its own.

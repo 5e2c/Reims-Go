@@ -11,7 +11,7 @@ export const MAX_LOG_LINES = 2000
 
 // Progress no longer reaches the log: the backend turns it into tasks
 // (tasks.go, "reims:task"). Levels are still guessed from the text until the
-// backend tags them (docs/ui-redesign.md §6 B2).
+// backend tags them explicitly.
 const ERROR_RE = /\b(error|failed|fatal|panic)\b/i
 const WARN_RE = /\bwarn(ing)?\b/i
 

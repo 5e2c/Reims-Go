@@ -296,7 +296,7 @@ export const VMPage: React.FC<Props> = ({
     }
   }
 
-  // One primary action per state (docs/ui-redesign.md §3.2): Start while
+  // One primary action per state (docs/design-guidelines.md §4): Start while
   // stopped, Show Window while running. Ctrl+Enter triggers it (App.tsx).
   let primary: React.ReactNode = null
   let secondary: React.ReactNode = null
@@ -327,7 +327,7 @@ export const VMPage: React.FC<Props> = ({
     primary = <Button variant="primary" icon={<Terminal size={14} aria-hidden="true" />} onClick={onViewLogs}>{tr('viewLogs')}</Button>
   }
 
-  // "More" menu, grouped by purpose; destructive items last (§4.2).
+  // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
   const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const menu = (
     <Menu.Root>
@@ -416,7 +416,7 @@ export const VMPage: React.FC<Props> = ({
     </Menu.Root>
   )
 
-  // Summary: each fact once, in the user's words (docs/ui-audit.md H1).
+  // Summary: each fact once, in the user's words (docs/design-guidelines.md §5.2).
   // Row 1 carries live usage bars; raw upstream values stay in "Technical details".
   const specs: Spec[] = []
   if (detail) {

@@ -1,6 +1,6 @@
 import { Locale } from './types'
 
-// Copy rules: docs/ui-redesign.md §4.5 — verbs on buttons, one short sentence
+// Copy rules: docs/design-guidelines.md §7.2 — verbs on buttons, one short sentence
 // per hint, no 请/您/成功, no full stop on buttons or short hints.
 const dict = {
   'zh-CN': {
@@ -612,7 +612,7 @@ const dict = {
     fullscreenLaunchHint: '启动后直接进入无边框全屏',
     shortcutBarFullscreen: '切换全屏',
     shortcutBarRelease: '释放键盘和鼠标',
-    macKeymapHint: '键盘习惯提示：关闭「输入捕获」时 Alt+Tab / Win 键留在 Windows；上游 Win → Command 键位映射持续跟进中（docs/upstream-pr-prep.md）',
+    macKeymapHint: '键盘习惯提示：关闭「输入捕获」时 Alt+Tab / Win 键留在 Windows；自由指针下的 Win → Command 映射待上游支持',
     guestToolsModeWebDAV: 'WebDAV 挂载',
     guestToolsModeSync: '文件同步模式',
     guestToolsUpgradeHint: 'macOS 里的工具是旧版，重新运行安装命令即可升级',
@@ -1275,7 +1275,7 @@ const dict = {
     fullscreenLaunchHint: 'Opens macOS in borderless full screen',
     shortcutBarFullscreen: 'Toggle full screen',
     shortcutBarRelease: 'Release keyboard and mouse',
-    macKeymapHint: 'Keymap tip: with Input capture off, Alt+Tab and Win stay with Windows; upstream Win → Command mapping is tracked in docs/upstream-pr-prep.md',
+    macKeymapHint: 'Keymap tip: with Input capture off, Alt+Tab and Win stay with Windows; Win → Command mapping in free-pointer mode awaits upstream support',
     guestToolsModeWebDAV: 'WebDAV mount',
     guestToolsModeSync: 'Folder sync',
     guestToolsUpgradeHint: 'The tools in macOS are out of date; run the install command again to update',

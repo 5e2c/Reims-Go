@@ -612,7 +612,7 @@ func ParseShow(name, text string) VMDetail {
 				d.AudioBackend = "auto"
 			}
 		case "network":
-			// Redact MAC per docs/shell-design.md §3.
+			// Redact MAC per docs/design-guidelines.md §3.
 			d.NetworkSummary = strings.TrimSpace(reMac.ReplaceAllString(v, " (MAC configured)"))
 			d.Network = !strings.EqualFold(v, "off") && !strings.EqualFold(v, "none")
 			if d.SSHPort == 0 {

@@ -8,7 +8,7 @@ child process.
 The portable runtime bundle (`reims-runtime-win-x64-<commit>.tar.zst`) contains
 precompiled binaries built from the following upstream open-source projects.
 Each runtime release ships the matching source package, `NOTICE.md`, and
-`licenses/` (see `docs/portable-runtime-spec.md` §7):
+`licenses/` (see `docs/portable-runtime-spec.md` §6):
 
 1. **reims-vgpu / reims-ctl**
    - Upstream: https://github.com/steelbrain/reims-vgpu

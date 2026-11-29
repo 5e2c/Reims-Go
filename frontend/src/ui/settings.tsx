@@ -3,7 +3,7 @@ import { Check, ChevronsUpDown, CircleAlert, Lock, RotateCcw } from 'lucide-reac
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from './controls'
 
-// Settings page primitives (docs/ui-redesign.md, docs/shell-design.md §4):
+// Settings page primitives (docs/design-guidelines.md §2–3):
 // one row shell — title and description on the left, the control on the
 // right — plus the switch, segmented control, range field and option cards
 // every category builds its rows from, so the whole panel reads as one set.

@@ -1,19 +1,100 @@
-# 上游临时补丁队列（Upstream Patch Queue）
+# 上游临时补丁队列与 PR 跟踪（Upstream Patch Queue）
 
-本目录仅存放**尚未被上游合入的最小兼容性补丁**，由本地打包脚本与 CI 构建流程在编译 `vendor/qemu` 前通过 `git apply` 自动应用。应用顺序和作用对象以 [`series.txt`](series.txt) 为准，CI（`scripts/apply-patch-series.ps1`）与 `scripts/pack-runtime.ps1` 都只读这一份清单。
+本目录存放**尚未被上游合入的最小兼容性补丁**。补丁的应用顺序与作用仓库以 [`series.txt`](series.txt) 为唯一机器清单，CI（[`.github/workflows/build-runtime.yml`](../.github/workflows/build-runtime.yml)）与本地打包脚本（[`scripts/pack-runtime.ps1`](../scripts/pack-runtime.ps1)）均只读取该文件。
 
-## 原则
-1. **内核/引擎 Bug 优先上游化**：补丁同步提交 PR/Issue 给上游（`steelbrain/qemu-reims-vgpu` / `steelbrain/reims-vgpu`），绝不长期维护独立 fork。
-2. **合入即退役**：一旦上游目标 commit 包含等价修复，立即从本目录移除对应补丁文件。
+## 维护原则
+
+1. **不长期维护 fork**：所有底层修复优先向上游仓库（[`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) / [`steelbrain/qemu-reims-vgpu`](https://github.com/steelbrain/qemu-reims-vgpu)）提交 PR，目标是补丁队列清零。
+2. **人工提 PR，冲突即停**：更新上游基线时由 [`scripts/apply-patch-series.ps1`](../scripts/apply-patch-series.ps1) 按顺序执行 `git apply --check`。已合入上游（反向检查通过）的补丁会自动跳过并开 Issue 提醒退役；遇到冲突时立刻中止构建，不自动改写补丁。
+3. **文件格式约束**：所有 `.patch` 文件必须为 **无 BOM、LF 行尾**（由 `.gitattributes` 中的 `*.patch -text` 约束），避免 `git apply` 在 Windows 上失败。
+4. **来源透明**：每个运行时包的 `manifest.json` 与 `patches/` 目录必须如实记录实际应用的全部补丁及哈希。
+
+---
 
 ## 当前补丁清单
 
-| 文件 | 目标仓库 / 基准 commit | 解决的问题 | 上游状态 |
+以下顺序与 [`series.txt`](series.txt) 保持一致：
+
+| 补丁文件 | 目标仓库与路径 | 解决的问题 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| `reims-vgpu-cargo-lock.patch` | `steelbrain/reims-vgpu` (`3731afd`) 的 `Cargo.lock` | 不改代码：cargo 构建时给 `metal2vulkan`、`metal2vulkan-air`、`metal2vulkan-runtime` 三个包补上了 `source = "git+…metal2vulkan?rev=0b0ac58…"`。为了让源码包和实际构建逐字节一致，照实声明（2026-11-28 从本机构建目录 `git diff` 取得） | 不需要上游修复；上游 `Cargo.lock` 补齐后即可删除 |
-| `reims-vgpu-win32-unicode-input.patch` | `steelbrain/reims-vgpu` (`3731afd`) 的 `crates/reims-vgpu-window` | Windows 窗口层仅处理 `SDL_EVENT_KEY_DOWN`/`UP` 且丢弃扫描码为 0 的 `VK_PACKET` 及 `WM_CHAR`/`WM_UNICHAR`/`WM_IME_CHAR`，导致远程输入法、宿主机 IME、语音输入注入的文字无法进入客体；通过 `SDL_SetWindowsMessageHook` 在配置 `REIMS_GO_INPUT_URL` 时将非物理按键字符异步转发至本地回环桥，物理键码路径零影响 | 2026-11-28 新增补丁，待编入下一版 alpha 运行时实测验证后提上游 PR |
-| `reims-ctl-win32-random-bytes.patch` | `steelbrain/reims-vgpu` (`3731afd`) 的 `crates/reims-ctl/src/vm.rs` | `random_bytes()`（`vm.rs:849-864`）在打不开 `/dev/urandom` 时退回用「纳秒时间 ^ (pid << 64)」当种子。Windows 上永远走这条退路，于是新 VM 的 MAC 后 3 字节（也就是 OpenCore 的 ROM）只剩约 22 位、可预测的时钟熵，第 4 段永远是 4 的倍数。改成用 std `RandomState` 做哈希（它的密钥来自系统随机源 ProcessPrng），不加依赖，不改 Cargo 文件 | 2026-11-29 新增补丁，`git apply --check` 通过；本机没有 Rust 工具链，尚未编译，待编入下一版 alpha 运行时验证后提 PR |
-| `qemu-whpx-win10-compat.patch` | `steelbrain/qemu-reims-vgpu` (`4571bc5`) | 修复 Windows 10 19045 上 WHPX 两处必现崩溃：① `whpx_tsc_deadline_refused()` 在正式 partition 上删建 vCPU 0 导致 `WHvCreateVirtualProcessor` 返回 `0x80070057`；② `whpx_set_registers()` 调用 Win11 新增的 `WHvResetPartition` 未判空导致 `0xc0000005` 崩溃 | 待提交上游 PR |
-| `qemu-whpx-win10-startup-ipis.patch` | 同上，须在前一项之后应用 | Win10 开启内核 irqchip 时，将多核客体的 INIT/SIPI 经 `WHvRequestInterrupt` 转发，避免 XNU 启动从核时停住。8 核两次冷启动与 12 核冷启动均验证 x2APIC、FileVault、SSH 和图形登录，默认 8 核启动与正常关机也通过。多核整体性能收益和客体冷重启仍待验证 | 待提交上游 PR |
-| `qemu-whpx-nested-virt-nonfatal.patch` | 同上，须在前两项之后应用 | 部分 Windows 11 宿主（如 24H2/Home 或 Core Ultra 200）在 `WHvGetCapability` 报告 `Bank1.NestedVirtSupport=1`，但 `WHvSetPartitionProperty(NestedVirtualization)` 返回 `hr=0x80370302`（`WHV_E_UNKNOWN_PROPERTY`）。原代码将其视为致命错误直接中止启动，迫使退回 `kernel-irqchip=off`；改为 `warn_report` 并清零 `Bank1.NestedVirtSupport`，保留完整的 Hyper-V 内核态 x2APIC / SynIC 加速 | 待真机编译冒烟后提交上游 PR |
-| `qemu-win32-coroutine-fiber-commit.patch` | `steelbrain/qemu-reims-vgpu` (`4571bc5`) 的 `util/coroutine-windows.c` | 修复 Windows 下并发磁盘 I/O（如登录 Apple ID 触发 VA-API 解码 + iCloud/AHCI 并发读盘）时 `CreateFiber(1 MiB)` 提前提交整块 1 MiB 栈导致提交内存见底返回 `NULL`，且未判空直接进入 `SwitchToFiber(NULL)` 触发 `0xc0000005`（读 `0x10`）闪退；改为 `CreateFiberEx(64 KiB, 1 MiB, 0, ...)` 将初始提交降为 1/16，同时在 `qemu_coroutine_new()` 与 `qemu_coroutine_self()` 中处理 `IsThreadAFiber()` 并对 `NULL` 报错中止 | 待编译冒烟验证后提交上游 PR |
+| [`reims-vgpu-cargo-lock.patch`](reims-vgpu-cargo-lock.patch) | `reims-vgpu` (`Cargo.lock`) | 补齐 `metal2vulkan` 三个 crate 的 `source` 锁定信息，使源码包与实际 Cargo 构建逐字节一致 | 仅用于构建可复现；上游补齐 `Cargo.lock` 后删除 |
+| [`reims-vgpu-win32-unicode-input.patch`](reims-vgpu-win32-unicode-input.patch) | `reims-vgpu` (`crates/reims-vgpu-window`) | 通过 `SDL_SetWindowsMessageHook` 在设置 `REIMS_GO_INPUT_URL`（仅限 `127.0.0.1`）时转发非物理按键的 `WM_CHAR`/`WM_UNICHAR`/`WM_IME_CHAR`，解决 Windows IME 与中文输入被吞 | 待编入 `alpha` 冒烟验证后提 PR |
+| [`reims-ctl-win32-random-bytes.patch`](reims-ctl-win32-random-bytes.patch) | `reims-vgpu` (`crates/reims-ctl/src/vm.rs`) | 修复 Windows 下打不开 `/dev/urandom` 时回退到低熵时间戳种子的缺陷，改用标准库 `RandomState`（底层调用 `ProcessPrng`）生成 MAC/ROM 随机字节 | `git apply --check` 通过；待编入 `alpha` 验证后提 PR |
+| [`qemu-whpx-win10-compat.patch`](qemu-whpx-win10-compat.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 修复 Windows 10 19045 上两处 WHPX 必现崩溃（探测 TSC deadline 污染主分区、`WHvResetPartition` 未判空） | 已在 Win10 19045 真机验证并随稳定运行时发布；待提 PR |
+| [`qemu-whpx-win10-startup-ipis.patch`](qemu-whpx-win10-startup-ipis.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 在 Win10 开启 `kernel-irqchip` 且多核启动时经 `WHvRequestInterrupt` 转发 INIT/SIPI，避免 XNU 从核卡死（依赖上一项） | 8/12 核冷启动通过；客体软重启待验证，待提 PR |
+| [`qemu-whpx-nested-virt-nonfatal.patch`](qemu-whpx-nested-virt-nonfatal.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 部分 Win11 宿主设置嵌套虚拟化属性返回 `0x80370302` 时改为警告并清零特性位，保留 `kernel-irqchip=on` 加速（依赖前两项） | 待编入 `alpha` 并在 Win11 真机验证后提 PR |
+| [`qemu-win32-coroutine-fiber-commit.patch`](qemu-win32-coroutine-fiber-commit.patch) | `vendor/qemu` (`util/coroutine-windows.c`) | 改用 `CreateFiberEx(64 KiB, 1 MiB, ...)` 将协程初始提交降至 1/16，并判空与检查 `IsThreadAFiber()`，避免高并发 I/O 时 `SwitchToFiber(NULL)` 崩溃 | `git apply --check` 通过；待编入 `alpha` 真机验证后提 PR |
+
+---
+
+## 待上游化 PR 证据摘要
+
+### 1. `reims-vgpu-win32-unicode-input.patch`
+- **目标**：`steelbrain/reims-vgpu`（`crates/reims-vgpu-window`：`native/windows.rs`、`native/sdl_thread/ui.rs`）
+- **根因**：SDL3 窗口层未启用文本输入且仅转发 `0x04..=0xE7` 物理扫描码，扫描码为 0 的 `VK_PACKET` 及 `WM_CHAR`/`WM_UNICHAR`/`WM_IME_CHAR`（宿主机 IME、中文、语音与远程输入）全部被丢弃。
+- **最小修复**：仅在检测到 `REIMS_GO_INPUT_URL`（限定回环地址）时挂接 `SDL_SetWindowsMessageHook` 异步转发非物理字符，对物理键码路径零影响。
+
+### 2. `reims-ctl-win32-random-bytes.patch`
+- **目标**：`steelbrain/reims-vgpu`（`crates/reims-ctl/src/vm.rs:849-864`）
+- **根因**：`random_bytes()` 在 `/dev/urandom` 不可用时退回 `纳秒时间 ^ (pid << 64)`。Windows 始终走此分支，导致新 VM 的 MAC 后 3 字节（OpenCore ROM）熵值极低且可预测。
+- **最小修复**：改用标准库 `std::collections::hash_map::RandomState`（Windows 上基于 `ProcessPrng`）派生随机字节，不引入额外依赖。
+
+### 3. `qemu-whpx-win10-compat.patch`
+- **建议 PR 标题**：`whpx: probe TSC deadline on throwaway partition and guard WHvResetPartition`
+- **目标**：`steelbrain/qemu-reims-vgpu`（`target/i386/whpx/whpx-all.c`）
+- **影响环境**：Windows 10 22H2（Build 19045）启用 WHPX 的 x86-64 宿主。
+- **根因**：
+  1. `whpx_tsc_deadline_refused()`（`whpx-all.c:3211`）在正式分区上临时创建并删除 vCPU 0，导致随后 `whpx_init_vcpu()` 再次创建 vCPU 0 时 `WHvCreateVirtualProcessor` 必现 `E_INVALIDARG (0x80070057)`。
+  2. `whpx_set_registers()`（`whpx-all.c:530`）直接调用 Win11 新增的 `WHvResetPartition` 未判空，Win10 上触发空指针崩溃（`0xc0000005`）。
+- **最小修复**：在独立临时分区中完成 TSC deadline 探测并销毁；调用 `WHvResetPartition` 前判空。
+- **实测证据**：已在 Windows 10 19045 真机通过多轮冷启动与桌面运行验证。
+
+### 4. `qemu-whpx-win10-startup-ipis.patch`
+- **建议 PR 标题**：`whpx: forward INIT/SIPI via WHvRequestInterrupt on legacy Windows 10 with kernel-irqchip`
+- **目标**：`steelbrain/qemu-reims-vgpu`（`target/i386/whpx/whpx-all.c`，依赖补丁 3）
+- **影响环境**：Windows 10 19045 开启 `kernel-irqchip=on` 的多核 macOS 客体。
+- **根因**：Win10 内核态 APIC 仿真下，XNU 启动从核发出的第二次 SIPI 可能无法唤醒已 `HLT` 的从核，导致多核启动停住。
+- **最小修复**：仅在 `whpx_is_legacy_os() && whpx_irqchip_in_kernel() && ms->smp.max_cpus > 1` 且宿主支持 `X64ApicInitSipiExitTrap` 时捕获 INIT/SIPI 并经 `WHvRequestInterrupt` 转发（忽略 INIT level deassert）。
+- **实测证据**：Win10 19045 上 8 核与 12 核冷启动均通过 x2APIC、FileVault、SSH 与图形登录；纯补丁下客体软重启仍待进一步验证。
+
+### 5. `qemu-whpx-nested-virt-nonfatal.patch`
+- **建议 PR 标题**：`whpx: make nested virtualization property failure non-fatal`
+- **目标**：`steelbrain/qemu-reims-vgpu`（`target/i386/whpx/whpx-all.c`，依赖补丁 3、4）
+- **影响环境**：部分 Windows 11 宿主（如 24H2 / Home 或 Core Ultra 200 系列）。
+- **根因**：`WHvGetCapability` 报告支持嵌套虚拟化，但设置 `WHvPartitionPropertyCodeNestedVirtualization` 返回 `hr=0x80370302`（`WHV_E_UNKNOWN_PROPERTY`）。原代码将其视为致命错误并中止启动，迫使退回 `kernel-irqchip=off`。
+- **最小修复**：改为 `warn_report` 并清零 `Bank1.NestedVirtSupport`，保留 `kernel-irqchip=on` 加速。
+- **实测状态**：宿主探测已复现该错误码；含补丁的运行时待真机编译冒烟验证。
+
+### 6. `qemu-win32-coroutine-fiber-commit.patch`
+- **建议 PR 标题**：`util/coroutine-windows: reserve 1 MiB stack with 64 KiB initial commit and check fiber creation`
+- **目标**：`steelbrain/qemu-reims-vgpu`（`util/coroutine-windows.c`）
+- **影响环境**：Windows 10 / 11 高并发磁盘 I/O 与 VA-API 显存提交叠加场景（如登录 Apple ID 触发 iCloud / Spotlight 并发读盘与硬解）。
+- **根因**：`qemu_coroutine_new()`（`coroutine-windows.c:78`）调用 `CreateFiber(1 MiB, ...)` 预提交整块 1 MiB 协程栈，提交内存吃紧时返回 `NULL` 且未判空，进入 `SwitchToFiber(NULL)` 触发 `0xc0000005`（读 `0x10`）；`qemu_coroutine_self()` 未检查线程是否已是 Fiber。
+- **最小修复**：改用 `CreateFiberEx(64 * 1024, COROUTINE_STACK_SIZE, 0, ...)` 将初始提交降为 64 KiB；用 `IsThreadAFiber()` 复用已有 Fiber；对 `NULL` 打印 `GetLastError()` 并显式 `abort()`。
+- **实测状态**：已通过 `git apply --check`，待编入 `alpha` 运行时真机验证。
+
+---
+
+## 关注中的上游 PR 与演进
+
+跟踪仓库：[`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 与 [`steelbrain/reims-util`](https://github.com/steelbrain/reims-util)。
+
+| 上游方向 / PR | 价值与影响 | 合入后的跟进动作 |
+| :--- | :--- | :--- |
+| `#153` 图形呈现 | Windows NVIDIA MAILBOX/FIFO 首帧优化，改善高帧率与首帧延迟 | 随每日 `alpha` 构建进入冒烟验证 |
+| `#152` 平台层 | 原生 Windows Vulkan 后端，降低图形适配开销 | 升级运行时并对比帧率与稳定性 |
+| `#107` 图形内存 | 采样纹理回读就地消费，减少内存拷贝 | 随运行时升级纳入 |
+| `#123` 窗口体验 | `Ctrl+Alt+Enter` 运行中热切全屏 | 同步界面快捷键提示 |
+| `#172` 窗口体验 | Windows 拖动窗口动态贴合，消除缩放黑边 | 验证多显示器与高 DPI 缩放 |
+| `Win → Command` | 自由指针模式下 Windows 键映射 macOS Command | 合入后移除前端相关提示 |
+| `reims-util` 语言参数 | 支持 `opencore --lang` 并在重建 OpenCore 时保留 `prev-lang:kbd` | 合入后可逐步简化本仓 `internal/opencore` 补丁重写 |
+
+---
+
+## 补丁退役检查表
+
+当上游合入等价修复（每日构建会自动跳过该补丁并开 Issue 提醒）后，按以下步骤清理：
+
+1. 删除 `patches/` 下对应的 `.patch` 文件，并同步更新 [`series.txt`](series.txt) 与本文件。
+2. 等待次日定时构建或手动触发 [`.github/workflows/build-runtime.yml`](../.github/workflows/build-runtime.yml) 产出新的 `alpha` 运行时。
+3. 在真实宿主运行 [`scripts/smoke-runtime.ps1`](../scripts/smoke-runtime.ps1) 完成冒烟并人工确认后，将对应 Release 升级为 `stable`。

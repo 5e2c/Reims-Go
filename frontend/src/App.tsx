@@ -152,7 +152,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     refresh()
     const offState = events.onStateChanged(() => { refresh(true) })
-    // Logs never pop the panel open (docs/ui-redesign.md §5.2); errors only bump a badge.
+    // Logs never pop the panel open (docs/design-guidelines.md §7.3); errors only bump a badge.
     const offLog = events.onLog((entry) => {
       setLogLines((prev) => {
         const next = appendLog(prev, entry)
@@ -163,7 +163,7 @@ export const App: React.FC = () => {
         return next
       })
     })
-    // Tasks (docs/ui-redesign.md §6 B1): seed from the backend, then follow events.
+    // Tasks: seed from the backend, then follow events.
     api.GetTasks().then((list) => {
       setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
     }).catch(() => {})
@@ -552,7 +552,7 @@ export const App: React.FC = () => {
     refresh()
   }
 
-  // Global shortcuts (docs/ui-redesign.md §7.3). Dialogs own the keyboard while open.
+  // Global shortcuts (docs/design-guidelines.md §6). Dialogs own the keyboard while open.
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return

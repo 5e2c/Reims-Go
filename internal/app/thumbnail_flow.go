@@ -1,6 +1,6 @@
 package app
 
-// VM screen thumbnails for the VM page (docs/ui-audit.md): while a VM runs,
+// VM screen thumbnails for the VM page: while a VM runs,
 // grab one frame over its QMP socket (`screendump`), shrink it to a small
 // JPEG and keep it under <data root>\cache\thumbs, so a stopped VM can still
 // show its last screen. Nothing here touches vm.toml or the guest.
@@ -84,7 +84,7 @@ func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
 }
 
 // FocusVMWindow brings a running VM's QEMU display window to the foreground,
-// restoring it first if minimized (docs/ui-redesign.md §6 B5).
+// restoring it first if minimized.
 func (a *App) FocusVMWindow(name string) error {
 	vm, ok := a.polledVM(name)
 	if !ok || vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
