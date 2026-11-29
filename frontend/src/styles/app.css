@@ -474,6 +474,7 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--shadow-card);
 }
 .card-title { font-size: var(--fs-14); font-weight: var(--fw-strong); display: flex; align-items: center; gap: 8px; }
+.card-desc { font-size: var(--fs-13); color: var(--text-2); line-height: 1.5; }
 .card-foot { display: flex; justify-content: flex-end; gap: var(--sp-2); padding-top: 2px; }
 
 .notice {
@@ -493,22 +494,6 @@ h1, h2, h3, p { margin: 0; }
 .notice-sub { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .notice-info .notice-icon { color: var(--accent-soft-text); }
 
-/* Numbered visual stepper for Install / Recovery Guide */
-.guide-steps {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 12px;
-}
-.guide-step {
-  display: flex; align-items: flex-start; gap: 12px;
-  font-size: var(--fs-13); color: var(--text-2); line-height: 1.55;
-}
-.guide-step-num {
-  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; margin-top: 1px;
-  display: grid; place-items: center;
-  background: var(--accent-soft); color: var(--accent-soft-text);
-  font-size: var(--fs-11); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums;
-}
-.guide-step-body { flex: 1; min-width: 0; }
 .steps { margin: 0; padding-left: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-13); }
 
 /* ── Command line & technical details ──────────────────── */
@@ -1143,7 +1128,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .choice-other { align-self: flex-start; }
 .task-inline { display: flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
 
-.guide-cmd { margin-top: var(--sp-2); }
 
 /* ── Telemetry meter (GPU compositor scaleX) ───────────── */
 .resource-meter {
@@ -1405,18 +1389,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
   color: var(--accent-soft-text); font-size: var(--fs-13); font-weight: var(--fw-medium);
   backdrop-filter: var(--blur-overlay);
 }
-
-/* Interactive install stepper */
-.guide-step-btn {
-  width: 22px; height: 22px; padding: 0; border-radius: 50%; flex-shrink: 0; margin-top: 1px;
-  display: grid; place-items: center; border: none; cursor: pointer;
-  background: var(--accent-soft); color: var(--accent-soft-text);
-  font-size: var(--fs-11); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out);
-}
-.guide-step-btn:active { transform: scale(0.92); }
-.guide-step-btn.done { background: var(--ok-soft); color: var(--ok-text); }
-.guide-step.is-done .guide-step-body { opacity: 0.62; }
 
 /* Inline snapshot creation bar */
 .snap-create-bar {

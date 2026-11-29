@@ -93,6 +93,7 @@ func (a *App) FocusVMWindow(name string) error {
 	if !host.FocusProcessWindow(uint32(*vm.PID)) {
 		return fmt.Errorf("could not locate display window for %s", name)
 	}
+	a.unfoldInstallGuide(name, *vm.PID)
 	return nil
 }
 

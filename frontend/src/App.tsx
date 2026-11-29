@@ -109,8 +109,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    events.emitTheme(theme)
+  }, [theme])
+
+  useEffect(() => {
     document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full'
-  }, [theme, reducedMotion])
+  }, [reducedMotion])
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
@@ -862,6 +866,7 @@ export const App: React.FC = () => {
                   onDisplayNameSaved={(n) => setDisplayNames((m) => ({ ...m, [selectedVM.name]: n }))}
                   macosMajor={macosMajors[selectedVM.name] ?? null}
                   state={effectiveState}
+                  guideActive={state.active_guides?.includes(selectedVM.name) ?? false}
                   detail={detail}
                   host={state.host}
                   pending={pending}

@@ -6,7 +6,6 @@ import {
   AppWindow,
   Archive,
   Camera,
-  Check,
   ChevronRight,
   Code2,
   Copy,
@@ -73,9 +72,6 @@ export type VMAction =
   | 'delete'
   | 'openFolder'
 
-// Runs from reims-go's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
-// macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.
-const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
 
@@ -89,6 +85,8 @@ interface Props {
   /** macOS major version (26, 15, …) for the artwork shown before a first frame; null if unknown. */
   macosMajor: number | null
   state: string
+  /** Whether the native VM-window installation guide is currently active for this boot. */
+  guideActive: boolean
   detail: VMDetail | null
   host: HostReport
   pending: PendingChange[]
@@ -125,11 +123,12 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
+  locale, name, displayName, onDisplayNameSaved, macosMajor, state, guideActive, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
   const running = state === 'running'
+  const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping'
   // Polled here rather than in App so each tick re-renders only this page.
   const stats = useVMStats(name, running)
@@ -205,25 +204,6 @@ export const VMPage: React.FC<Props> = ({
     } catch (e) {
       onError(tr('failSSH'), e)
     }
-  }
-
-  // Interactive install guide step checkboxes (persisted per VM in localStorage)
-  const guideKey = `reims-go-guide:${name}`
-  const [doneSteps, setDoneSteps] = useState<number[]>([])
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(guideKey)
-      setDoneSteps(raw ? JSON.parse(raw) : [])
-    } catch {
-      setDoneSteps([])
-    }
-  }, [guideKey])
-  const toggleGuideStep = (step: number) => {
-    setDoneSteps((prev) => {
-      const next = prev.includes(step) ? prev.filter((x) => x !== step) : [...prev, step]
-      try { localStorage.setItem(guideKey, JSON.stringify(next)) } catch {}
-      return next
-    })
   }
 
   // Offline qcow2 restore points (snapshot_flow.go)
@@ -314,10 +294,11 @@ export const VMPage: React.FC<Props> = ({
   } else if (state === 'stopping') {
     primary = <Button busy>{tr('state_stopping')}</Button>
   } else if (running) {
+    const showLabel = tr(guideActive ? 'showInstallGuide' : 'showWindow')
     primary = (
-      <Tip label={tr('showWindow')} shortcut={PRIMARY_SHORTCUT}>
+      <Tip label={showLabel} shortcut={PRIMARY_SHORTCUT}>
         <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
-          {tr('showWindow')}
+          {showLabel}
         </Button>
       </Tip>
     )
@@ -329,7 +310,6 @@ export const VMPage: React.FC<Props> = ({
   }
 
   // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
-  const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const menu = (
     <Menu.Root>
       <Tip label={tr('more')}>
@@ -655,7 +635,7 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
-      {detail && installing && (() => {
+      {detail && installing && state === 'stopped' && (() => {
         const hasInstaller = detail.has_installer
         const isOffline = hasInstaller && /offline-installer/i.test(detail.installer_path ?? '')
         const badgeKey: I18nKey = !hasInstaller
@@ -663,88 +643,28 @@ export const VMPage: React.FC<Props> = ({
           : isOffline
             ? 'guideKindOffline'
             : 'guideKindOnline'
-        const finish = (
-          <Button
-            variant={running ? 'primary' : 'secondary'}
-            busy={busyAction === 'finishInstall'}
-            disabled={busy}
-            onClick={() => onAction('finishInstall')}
-          >
-            {tr('finishInstall')}
-          </Button>
-        )
-        // Each step's number is a checkbox the user ticks off (kept per VM).
-        const step = (n: number, body: React.ReactNode) => {
-          const done = doneSteps.includes(n)
-          return (
-            <li className={`guide-step${done ? ' is-done' : ''}`}>
-              <button
-                type="button"
-                className={`guide-step-btn${done ? ' done' : ''}`}
-                aria-pressed={done}
-                onClick={() => toggleGuideStep(n)}
-              >
-                {done ? <Check size={12} aria-hidden="true" /> : n}
-              </button>
-              <span className="guide-step-body">{body}</span>
-            </li>
-          )
-        }
         return (
           <section className="card" aria-labelledby="guide-title">
             <h2 className="card-title" id="guide-title">
               {tr('guideTitle')}{' '}
-              <span className={`badge ${isOffline ? 'badge-ok' : ''}`}>{tr(badgeKey)}</span>
+              <span className="badge">{tr(badgeKey)}</span>
             </h2>
-            {!hasInstaller ? (
-              <>
-                <ol className="guide-steps">
-                  {step(1, tr('guideBuiltIn1'))}
-                  {step(2, tr('guideBuiltIn2'))}
-                  {step(3, tr('guideBuiltIn3'))}
-                </ol>
-                <div className="card-foot">
-                  <Button
-                    icon={<Disc size={14} aria-hidden="true" />}
-                    busy={busyAction === 'attachInstaller'}
-                    disabled={busy}
-                    onClick={() => onAction('attachInstaller')}
-                  >
-                    {tr('attachInstaller')}
-                  </Button>
-                  {finish}
-                </div>
-              </>
-            ) : isOffline ? (
-              <>
-                <ol className="guide-steps">
-                  {step(1, tr('guideOffline1'))}
-                  {step(2, (
-                    <>
-                      {tr('guideOffline2')}
-                      <div className="cmd-line guide-cmd">
-                        <code>{OFFLINE_INSTALL_CMD}</code>
-                        <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
-                        {running && (
-                          <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={14} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(OFFLINE_INSTALL_CMD)} />
-                        )}
-                      </div>
-                    </>
-                  ))}
-                  {step(3, tr('guideOffline3'))}
-                </ol>
-                <div className="card-foot">{finish}</div>
-              </>
-            ) : (
-              <>
-                <ol className="guide-steps">
-                  {step(1, tr('guideStep1'))}
-                  {step(2, tr('guideStep2'))}
-                  {step(3, tr('guideStep3'))}
-                </ol>
-                <div className="card-foot">{finish}</div>
-              </>
-            )}
+            <p className="card-desc">{tr('guideStartHint')}</p>
+            <div className="card-foot">
+              {!hasInstaller && (
+                <Button
+                  icon={<Disc size={14} aria-hidden="true" />}
+                  busy={busyAction === 'attachInstaller'}
+                  disabled={busy}
+                  onClick={() => onAction('attachInstaller')}
+                >
+                  {tr('attachInstaller')}
+                </Button>
+              )}
+              <Button busy={busyAction === 'finishInstall'} disabled={busy} onClick={() => onAction('finishInstall')}>
+                {tr('finishInstall')}
+              </Button>
+            </div>
           </section>
         )
       })()}
