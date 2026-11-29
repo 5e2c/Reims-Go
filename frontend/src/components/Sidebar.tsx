@@ -1,10 +1,10 @@
 import * as Ctx from '@radix-ui/react-context-menu'
-import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Monitor, Play, Plus, Power, RotateCw, Settings, Square, Trash } from 'lucide-react'
-import React, { useEffect, useRef, useState } from 'react'
+import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Play, Plus, Power, RotateCw, Settings, Square, Trash } from 'lucide-react'
+import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
-import { api } from '../wails'
+import { VersionArt } from './VersionArt'
 import { VMAction } from './VMPage'
 
 export const HOST_ID = '__host__'
@@ -20,6 +20,8 @@ interface Props {
   onSelect: (id: string) => void
   /** VM name → display name (its note); empty or missing shows the name. */
   displayNames?: Record<string, string>
+  /** VM name → macOS major version for its icon; null shows the name's initial. */
+  macosMajors?: Record<string, number | null>
   /** Double-click on a VM: its main action (start, or show its window). */
   onActivate?: (name: string) => void
   onNew: () => void
@@ -28,33 +30,12 @@ interface Props {
   downloading?: boolean
 }
 
-/**
- * Each VM's last screen as its sidebar icon, so several VMs are told apart at
- * a glance. Fetched once per VM and again when its state changes; never polled.
- */
-function useVMIcons(vms: VMListItem[], transitions: Record<string, string>) {
-  const [icons, setIcons] = useState<Record<string, string>>({})
-  const key = vms.map((v) => `${v.name}:${transitions[v.name] ?? v.state}`).join('|')
-  useEffect(() => {
-    let live = true
-    for (const vm of vms) {
-      api.GetVMThumbnail(vm.name)
-        .then((th) => { if (live && th.data_url) setIcons((m) => (m[vm.name] === th.data_url ? m : { ...m, [vm.name]: th.data_url })) })
-        .catch(() => {})
-    }
-    return () => { live = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  return icons
-}
-
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, onActivate, onNew, onVMContextAction, downloading,
+  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading,
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
   const ids = [...vms.map((v) => v.name), INSTALLERS_ID, HOST_ID, SETTINGS_ID]
-  const icons = useVMIcons(vms, transitions)
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -115,12 +96,12 @@ export const Sidebar: React.FC<Props> = ({
             const running = st === 'running'
             const stopped = st === 'stopped'
             const transitioning = st === 'starting' || st === 'stopping'
-            const src = icons[vm.name]
+            const label = displayNames[vm.name] || vm.name
             const trigger = navBtn(
               vm.name,
-              displayNames[vm.name] || vm.name,
-              src ? <img src={src} alt="" draggable={false} /> : <Monitor size={13} />,
-              src ? 'nav-icon-thumb' : 'nav-icon-vm',
+              label,
+              <VersionArt shape="tile" major={macosMajors[vm.name] ?? null} name={label} />,
+              'nav-icon-art',
               t(locale, `state_${st}` as I18nKey),
               statusKind(st),
               onActivate ? () => onActivate(vm.name) : undefined,

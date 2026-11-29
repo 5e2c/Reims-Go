@@ -72,6 +72,8 @@ export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
 
+export function GetVMMacOS(arg1:string):Promise<string>;
+
 export function GetVMNote(arg1:string):Promise<string>;
 
 export function GetVMSSHUser(arg1:string):Promise<string>;

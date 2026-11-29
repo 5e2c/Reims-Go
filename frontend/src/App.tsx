@@ -13,6 +13,7 @@ import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
+import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { latestVMStats } from './lib/vmStats'
 import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail } from './types'
@@ -204,6 +205,22 @@ export const App: React.FC = () => {
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vmNamesKey])
+
+  // Each VM's macOS major version for its icon: the release recorded at
+  // creation (.reims-go-macos), else a guess from its name or display name.
+  const [releases, setReleases] = useState<Record<string, string>>({})
+  useEffect(() => {
+    let live = true
+    for (const vm of vms) {
+      api.GetVMMacOS(vm.name)
+        .then((r) => { if (live) setReleases((m) => ({ ...m, [vm.name]: (r ?? '').trim() })) })
+        .catch(() => {})
+    }
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vmNamesKey])
+  const macosMajors: Record<string, number | null> = {}
+  for (const vm of vms) macosMajors[vm.name] = macOSMajor(releases[vm.name], vm.name, displayNames[vm.name])
 
   // Live VM stats are polled by lib/vmStats.ts and read where they are shown
   // (VMPage), so a 3-second tick no longer re-renders the whole App.
@@ -679,6 +696,7 @@ export const App: React.FC = () => {
             hostReady={hostReady}
             onSelect={setSelected}
             displayNames={displayNames}
+            macosMajors={macosMajors}
             onActivate={primaryAction}
             onNew={openWizard}
             onVMContextAction={onSidebarContextAction}
@@ -707,6 +725,7 @@ export const App: React.FC = () => {
                   name={selectedVM.name}
                   displayName={displayNames[selectedVM.name] ?? ''}
                   onDisplayNameSaved={(n) => setDisplayNames((m) => ({ ...m, [selectedVM.name]: n }))}
+                  macosMajor={macosMajors[selectedVM.name] ?? null}
                   state={effectiveState}
                   detail={detail}
                   host={state.host}

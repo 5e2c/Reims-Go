@@ -134,6 +134,10 @@ export function GetVMDriveShareSettings(arg1) {
   return window['go']['app']['App']['GetVMDriveShareSettings'](arg1);
 }
 
+export function GetVMMacOS(arg1) {
+  return window['go']['app']['App']['GetVMMacOS'](arg1);
+}
+
 export function GetVMNote(arg1) {
   return window['go']['app']['App']['GetVMNote'](arg1);
 }

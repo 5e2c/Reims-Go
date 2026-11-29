@@ -169,12 +169,12 @@ h1, h2, h3, p { margin: 0; }
   font-weight: var(--fw-medium);
   box-shadow: 0 1px 2px rgba(0, 122, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.nav-item[aria-selected="true"] .nav-icon-thumb { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7); }
 .nav-item[aria-selected="true"] .nav-icon-badge {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
   box-shadow: none;
 }
+.nav-item[aria-selected="true"] .nav-icon-art { background: #8d95a9; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7); }
 .nav-item[aria-selected="true"] .status-running {
   background: #ffffff;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
@@ -199,10 +199,9 @@ h1, h2, h3, p { margin: 0; }
   display: grid; place-items: center; color: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
-.nav-icon-vm { background: linear-gradient(145deg, #32a0ff 0%, #007aff 100%); }
-/* A VM's last screen as its icon. */
-.nav-icon-thumb { overflow: hidden; background: #111216; }
-.nav-icon-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A VM's macOS version artwork (VersionArt) as its icon. */
+.nav-icon-art { overflow: hidden; background: #8d95a9; }
+.nav-icon-art svg { width: 100%; height: 100%; display: block; }
 .nav-icon-host { background: linear-gradient(145deg, #6e7cf0 0%, #4d5be0 100%); }
 .nav-icon-settings { background: linear-gradient(145deg, #8e8e93 0%, #636366 100%); }
 .nav-icon-installers { background: linear-gradient(145deg, #34c759 0%, #248a3d 100%); }
@@ -269,18 +268,6 @@ h1, h2, h3, p { margin: 0; }
 :root[data-theme="dark"] .vm-display-stand::after {
   background: linear-gradient(180deg, #5d606c 0%, #3d4049 100%);
   box-shadow: 0 5px 14px rgba(0, 0, 0, 0.52);
-}
-.vm-imac-wrap {
-  position: relative; display: inline-grid; place-items: center;
-  margin-bottom: 2px;
-}
-.vm-imac-svg {
-  width: clamp(128px, 22vh, 156px); height: auto; aspect-ratio: 120 / 96; display: block;
-  filter: drop-shadow(0 10px 20px rgba(15, 23, 42, 0.14));
-  transition: transform var(--dur) var(--ease-out), filter var(--dur) var(--ease-out);
-}
-:root[data-theme="dark"] .vm-imac-svg {
-  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.48));
 }
 .vm-hero-name {
   margin: 0; max-width: 100%;
@@ -622,6 +609,50 @@ h1, h2, h3, p { margin: 0; }
   color: var(--text-3); font-size: var(--fs-13);
 }
 .empty-panel > svg { opacity: 0.6; }
+
+/* Installers: one major-version card per system, older point releases folded away. */
+.installers-page { max-width: 780px; }
+.installers-page .page-head { align-items: flex-start; }
+.installers-page-title { flex-direction: column; align-items: flex-start; gap: 1px; }
+.installers-page-title > span { color: var(--text-3); font-size: var(--fs-12); line-height: 1.45; }
+.section-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-active); color: var(--text-3); font-size: 11px; font-weight: var(--fw-medium); text-align: center; }
+.installer-row { min-height: 62px; }
+.installer-art, .release-art { display: block; flex-shrink: 0; overflow: hidden; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 2px 5px rgba(15, 23, 42, 0.12); }
+.installer-art { width: 36px; height: 36px; }
+.installer-art svg, .release-art svg { display: block; width: 100%; height: 100%; }
+.release-list { display: flex; flex-direction: column; gap: 10px; }
+.release-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-card); overflow: hidden; }
+.release-latest { display: flex; align-items: center; gap: 13px; min-height: 76px; padding: 13px 16px; }
+.release-art { width: 46px; height: 46px; border-radius: 12px; }
+.release-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.release-title { flex-wrap: wrap; gap: 7px; }
+.release-title > strong { font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
+.release-history { border-top: 1px solid var(--border); }
+.release-history summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 8px 16px; color: var(--text-2); font-size: var(--fs-12); cursor: pointer; user-select: none; list-style: none; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.release-history summary::-webkit-details-marker { display: none; }
+.release-history summary:hover { background: var(--surface-hover); color: var(--text); }
+.release-history summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.release-history summary svg { transition: transform var(--dur) var(--ease-out); }
+.release-history[open] summary svg { transform: rotate(180deg); }
+.release-history-list { border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-canvas) 42%, transparent); }
+.release-history-row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 9px 16px 9px 75px; position: relative; }
+.release-history-row + .release-history-row::before { content: ""; position: absolute; top: 0; left: 75px; right: 16px; height: 1px; background: var(--border); }
+.release-history-row .btn { min-height: 28px; }
+@media (max-width: 700px) {
+  .release-latest { align-items: flex-start; flex-wrap: wrap; gap: 10px 12px; }
+  .release-copy { min-width: calc(100% - 60px); }
+  .release-latest > .row-right { width: 100%; padding-left: 58px; }
+  .release-history-row { padding-left: 16px; flex-wrap: wrap; gap: 8px; }
+  .release-history-row + .release-history-row::before { left: 16px; }
+  .release-history-row > .row-right { width: 100%; }
+  .installer-row { flex-wrap: wrap; gap: 10px 12px; }
+  .installer-row .row-main { min-width: calc(100% - 50px); }
+  .installer-row > .row-right { width: 100%; padding-left: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .release-history summary, .release-history summary svg { transition: none; }
+}
+
 
 /* macOS Tahoe Switch (spring thumb + Apple active stretch) */
 .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
@@ -1168,6 +1199,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
   transition: filter 420ms var(--ease-out);
 }
 .vm-screen.is-idle .vm-screen-img { filter: saturate(0.50) brightness(0.65); }
+.vm-screen-art { display: block; width: 100%; height: 100%; }
 .vm-screen-live {
   position: absolute; top: 8px; right: 8px; z-index: 2;
   width: 8px; height: 8px; border-radius: 50%;
@@ -1193,8 +1225,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
   opacity: 0; transform: translateY(4px);
   transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
 }
-.vm-imac-wrap .vm-screen-play { bottom: 22%; }
-.vm-imac-wrap .vm-screen-chip { bottom: 30%; }
 
 /* New-VM wizard: source cards */
 .source-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1348,10 +1378,15 @@ button.status-issue + .status-metric { margin-left: 6px; }
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
     align-items: center; gap: 28px; padding: 6px 0 4px;
   }
-  .vm-spec-card { grid-template-columns: minmax(0, 1fr); row-gap: 14px; padding: 16px 18px; }
-  .vm-spec-cell { grid-template-columns: auto 4.5em minmax(0, 1fr); }
+  .vm-spec-card { grid-template-columns: minmax(0, 1fr); row-gap: 12px; padding: 16px 18px; }
+  /* One line per fact: icon · label · value · short usage bar at the end.
+     Every row has the same height, and a bar appearing or hiding when the VM
+     starts or stops doesn't move anything. */
+  .vm-spec-cell { grid-template-columns: auto 4.5em minmax(0, 1fr) 56px; column-gap: 10px; min-height: 22px; }
   .vm-spec-label { display: block; font-size: var(--fs-13); color: var(--text-3); white-space: nowrap; }
-  .vm-spec-meter { grid-column: 3; }
+  .vm-spec-meter { grid-column: 4; grid-row: 1; align-self: center; }
+  /* Rows without a bar (graphics, network, language) give its column to the value. */
+  .vm-spec-cell:not(:has(.vm-spec-meter)) .vm-spec-val { grid-column: 3 / 5; }
   .vm-screen { width: clamp(220px, 34vh, 300px); }
 }
 

@@ -106,13 +106,23 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 	if guestLang == "" && opts.SourceMode != "disk" {
 		guestLang = opencore.DefaultGuestLang(cfgCopy.Locale)
 	}
-	if guestLang != "" {
-		vmDir := strings.TrimSpace(opts.Dir)
+	release := ""
+	if opts.SourceMode != "disk" {
+		release = strings.TrimSpace(opts.MacOS)
+	}
+	vmDir := ""
+	if guestLang != "" || release != "" {
+		vmDir = strings.TrimSpace(opts.Dir)
 		if d, serr := c.Show(ctx, opts.Name); serr == nil && d.Directory != "" {
 			vmDir = d.Directory
 		} else if vmDir == "" {
 			vmDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
 		}
+	}
+	if werr := writeVMMacOS(vmDir, release); werr != nil {
+		a.emitLog(opts.Name, fmt.Sprintf("Warning: could not record macOS release (%s): %v", release, werr))
+	}
+	if guestLang != "" {
 		prep, lerr := a.prep(opts.Name)
 		if lerr == nil {
 			lerr = prep.ApplyGuestLang(ctx, vmDir, guestLang, false)

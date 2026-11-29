@@ -127,6 +127,9 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 					a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone language (%s): %v", src.GuestLang, lerr))
 				}
 			}
+			if werr := writeVMMacOS(cloned.Directory, readVMMacOS(src.Directory)); werr != nil {
+				a.emitLog(cloneName, fmt.Sprintf("Warning: could not copy macOS release: %v", werr))
+			}
 			if vmstart.HasSavedVMAffinity(src.Directory) {
 				if _, aerr := vmstart.SaveVMAffinity(cloned.Directory, vmstart.ReadVMAffinity(src.Directory), rep.LogicalCPUs); aerr != nil {
 					a.emitLog(cloneName, fmt.Sprintf("Warning: could not copy CPU affinity setting: %v", aerr))

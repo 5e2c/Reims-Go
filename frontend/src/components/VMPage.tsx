@@ -49,6 +49,7 @@ import { DiskSnapshot, HostReport, Locale, PendingChange, VMDetail, VMThumbnail 
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
+import { VersionArt } from './VersionArt'
 
 export type VMAction =
   | 'start'
@@ -85,6 +86,8 @@ interface Props {
   /** What the user calls it (its note); empty shows `name`. */
   displayName: string
   onDisplayNameSaved: (displayName: string) => void
+  /** macOS major version (26, 15, …) for the artwork shown before a first frame; null if unknown. */
+  macosMajor: number | null
   state: string
   detail: VMDetail | null
   host: HostReport
@@ -121,7 +124,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping,
+  locale, name, displayName, onDisplayNameSaved, macosMajor, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -501,6 +504,7 @@ export const VMPage: React.FC<Props> = ({
       <section className="vm-hero" aria-labelledby="vm-name">
         <VMScreen
           thumb={thumb}
+          art={<VersionArt shape="screen" className="vm-screen-art" major={macosMajor} name={shownName} />}
           running={running}
           startLabel={tr('start')}
           showLabel={tr('showWindow')}
@@ -1043,11 +1047,12 @@ export const VMPage: React.FC<Props> = ({
  * The VM's own screen as its picture (as UTM and Parallels do): live while it
  * runs (click to bring its window forward; a camera button copies a
  * screenshot), the last frame dimmed while it is stopped (hover shows a start
- * button), and the iMac drawing until a frame exists. Each new frame fades in
- * over the previous one.
+ * button), and its macOS version artwork until a frame exists. Each new frame
+ * fades in over the previous one.
  */
 const VMScreen: React.FC<{
   thumb: VMThumbnail | null
+  art: React.ReactNode
   running: boolean
   startLabel: string
   showLabel: string
@@ -1055,7 +1060,7 @@ const VMScreen: React.FC<{
   onStart?: () => void
   onShow?: () => void
   onScreenshot?: () => void
-}> = ({ thumb, running, startLabel, showLabel, shotLabel, onStart, onShow, onScreenshot }) => {
+}> = ({ thumb, art, running, startLabel, showLabel, shotLabel, onStart, onShow, onScreenshot }) => {
   const prev = useRef<string>('')
   const shown = thumb?.data_url ?? ''
   const under = prev.current !== shown ? prev.current : ''
@@ -1075,77 +1080,27 @@ const VMScreen: React.FC<{
       onClick={act}
       title={onShow ? showLabel : onStart ? startLabel : undefined}
     >
-      {shown ? (
-        <>
-          <div className={`vm-screen${running ? ' is-live' : ' is-idle'}`} style={under ? { backgroundImage: `url(${under})` } : undefined}>
-            <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} />
-            {running && <span className="vm-screen-live" aria-hidden="true" />}
-            {running && onScreenshot && (
-              <Tip label={shotLabel} side="left">
-                <button
-                  type="button"
-                  className="vm-screen-shot"
-                  aria-label={shotLabel}
-                  onClick={(e) => { e.stopPropagation(); onScreenshot() }}
-                >
-                  <Camera size={14} aria-hidden="true" />
-                </button>
-              </Tip>
-            )}
-            {overlay}
-          </div>
-          <div className="vm-display-stand" aria-hidden="true" />
-        </>
-      ) : (
-        <div className="vm-imac-wrap">
-          <IMacIcon running={running} />
-          {overlay}
-        </div>
-      )}
+      <div
+        className={`vm-screen${running ? ' is-live' : ' is-idle'}`}
+        style={shown && under ? { backgroundImage: `url(${under})` } : undefined}
+      >
+        {shown ? <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} /> : art}
+        {running && <span className="vm-screen-live" aria-hidden="true" />}
+        {running && shown && onScreenshot && (
+          <Tip label={shotLabel} side="left">
+            <button
+              type="button"
+              className="vm-screen-shot"
+              aria-label={shotLabel}
+              onClick={(e) => { e.stopPropagation(); onScreenshot() }}
+            >
+              <Camera size={14} aria-hidden="true" />
+            </button>
+          </Tip>
+        )}
+        {overlay}
+      </div>
+      <div className="vm-display-stand" aria-hidden="true" />
     </div>
   )
 }
-
-const IMacIcon: React.FC<{ running: boolean }> = ({ running }) => (
-  <svg className="vm-imac-svg" viewBox="0 0 120 96" fill="none" aria-hidden="true">
-    <defs>
-      <linearGradient id="tahoeScreenOn" x1="14" y1="8" x2="106" y2="62" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#63d2ff" />
-        <stop offset="52%" stopColor="#1d86f2" />
-        <stop offset="100%" stopColor="#0d4db3" />
-      </linearGradient>
-      <linearGradient id="tahoeScreenOff" x1="14" y1="8" x2="106" y2="62" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#2e3139" />
-        <stop offset="100%" stopColor="#16181d" />
-      </linearGradient>
-      <linearGradient id="screenSheen" x1="14" y1="9" x2="66" y2="54" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
-        <stop offset="100%" stopColor="rgba(255,255,255,0)" />
-      </linearGradient>
-      <linearGradient id="imacChin" x1="10" y1="61" x2="110" y2="74" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#eff1f5" />
-        <stop offset="50%" stopColor="#e2e5eb" />
-        <stop offset="100%" stopColor="#d3d7df" />
-      </linearGradient>
-      <linearGradient id="imacStand" x1="50" y1="73" x2="70" y2="90" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#bfc4cd" />
-        <stop offset="55%" stopColor="#dde0e7" />
-        <stop offset="100%" stopColor="#c7ccd5" />
-      </linearGradient>
-    </defs>
-    <path d="M51 73H69L72 88H48L51 73Z" fill="url(#imacStand)" />
-    <rect x="42" y="87" width="36" height="3.5" rx="1.75" fill="#cfd4dc" />
-    <rect x="10" y="6" width="100" height="68" rx="6.5" fill="#1b1c21" />
-    <rect x="10.5" y="6.5" width="99" height="67" rx="6" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
-    <path d="M10 61H110V68C110 71.3137 107.314 74 104 74H16C12.6863 74 10 71.3137 10 68V61Z" fill="url(#imacChin)" />
-    <rect x="13.5" y="9.5" width="93" height="49" rx="2.5" fill={running ? 'url(#tahoeScreenOn)' : 'url(#tahoeScreenOff)'} />
-    {running && (
-      <>
-        <path d="M13.5 46C34 37 56 49 79 39.5C92 34 100 36 106.5 38.5V58.5H13.5V46Z" fill="rgba(255,255,255,0.20)" />
-        <path d="M13.5 51.5C38 45 64 53 106.5 46.5V58.5H13.5V51.5Z" fill="rgba(255,255,255,0.12)" />
-      </>
-    )}
-    <path d="M13.5 9.5H68L42 58.5H13.5V9.5Z" fill="url(#screenSheen)" />
-    <circle cx="60" cy="67.5" r="1.7" fill="#8b9099" />
-  </svg>
-)
