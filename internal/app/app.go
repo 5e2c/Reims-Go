@@ -19,6 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/installguide"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
@@ -45,6 +46,9 @@ type AppState struct {
 	VMs            []reims.VMListItem         `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
+	ActiveGuides   []string                   `json:"active_guides,omitempty"`
+	// InstallGuideEnabled is true while the builtin.install-guide plugin is active.
+	InstallGuideEnabled bool `json:"install_guide_enabled,omitempty"`
 	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
 	NeedsSetup          bool   `json:"needs_setup"`
 	AppVersion          string `json:"app_version"`
@@ -84,6 +88,7 @@ type App struct {
 	driverRouter   *driver.Router
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
+	themeMode      installguide.Theme
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -129,6 +134,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	pollCtx, cancel := context.WithCancel(ctx)
 	a.stopPoll = cancel
+	a.bindGuideEvents(ctx)
 	a.startTray()
 	a.initPlugins()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
@@ -228,6 +234,8 @@ func (a *App) pollVMs(ctx context.Context) {
 	cachedHost := host.Inspect(initRoot)
 	var lastSig string
 	pinnedPIDs := make(map[int]bool)
+	guideCheckedPIDs := make(map[int]bool)
+	var lastGuideMgr *installguide.Manager
 	exitWatched := make(map[int]bool)
 
 	for {
@@ -244,7 +252,11 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		a.mu.Unlock()
 		timer.Reset(next)
-		vms, err := a.listVMsInternal(ctx)
+		c, err := a.client()
+		if err != nil {
+			continue
+		}
+		vms, err := c.List(ctx)
 		if err != nil {
 			continue
 		}
@@ -327,6 +339,22 @@ func (a *App) pollVMs(ctx context.Context) {
 		a.lastVMsAt = time.Now()
 		a.mu.Unlock()
 		prunePinnedPIDs(pinnedPIDs, vms)
+		prunePinnedPIDs(guideCheckedPIDs, vms)
+		guideMgr := a.getInstallGuideManager()
+		if guideMgr != lastGuideMgr {
+			clear(guideCheckedPIDs)
+			lastGuideMgr = guideMgr
+		}
+		runningPIDs := make(map[int]bool, len(vms))
+		for _, vm := range vms {
+			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+				runningPIDs[*vm.PID] = true
+			}
+		}
+		guidesChanged := false
+		if guideMgr != nil {
+			guidesChanged = guideMgr.CancelStopped(runningPIDs)
+		}
 		for name := range removedVMs {
 			a.mu.Lock()
 			delete(a.transitions, name)
@@ -353,22 +381,53 @@ func (a *App) pollVMs(ctx context.Context) {
 				tm.UpdateTooltip("Reims-Go")
 			}
 		}
+		shownDetails := make(map[string]reims.VMDetail, len(toPin))
 		for _, cand := range toPin {
-			vmCPUs := 0
-			vmDir := cand.dir
-			if c, cerr := a.client(); cerr == nil {
-				if det, derr := c.Show(ctx, cand.name); derr == nil {
-					vmCPUs = det.CPUs
-					if vmDir == "" {
-						vmDir = det.Directory
-					}
-				}
+			det, err := c.Show(ctx, cand.name)
+			if err != nil {
+				// Retry boot discovery if the runtime was still starting.
+				delete(pinnedPIDs, cand.pid)
+				continue
 			}
-			if line, _ := vmstart.ApplyVMAffinity(loc, cachedHost, vmDir, autoPin, cand.pid, vmCPUs, false); line != "" {
+			vmDir := cand.dir
+			if vmDir == "" {
+				vmDir = det.Directory
+			}
+			if det.Directory == "" {
+				det.Directory = vmDir
+			}
+			shownDetails[cand.name] = det
+			if line, _ := vmstart.ApplyVMAffinity(loc, cachedHost, vmDir, autoPin, cand.pid, det.CPUs, false); line != "" {
 				a.emitLog(cand.name, line)
 			}
 		}
-		if sig != lastSig {
+		if guideMgr != nil {
+			for _, vm := range vms {
+				if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+					continue
+				}
+				pid := *vm.PID
+				if guideCheckedPIDs[pid] {
+					continue
+				}
+				det, ok := shownDetails[vm.Name]
+				if !ok {
+					d, err := c.Show(ctx, vm.Name)
+					if err != nil {
+						continue
+					}
+					if d.Directory == "" {
+						d.Directory = vm.Dir
+					}
+					det = d
+				}
+				guideCheckedPIDs[pid] = true
+				if a.maybeStartInstallGuide(ctx, guideMgr, vm.Name, pid, det, loc) {
+					guidesChanged = true
+				}
+			}
+		}
+		if sig != lastSig || guidesChanged {
 			lastSig = sig
 			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}
@@ -573,6 +632,13 @@ func (a *App) GetState() AppState {
 		crashDetected = mgr.CrashDetected()
 	}
 
+	guideMgr := a.getInstallGuideManager()
+	installGuideEnabled := guideMgr != nil
+	var activeGuides []string
+	if guideMgr != nil {
+		activeGuides = guideMgr.ActiveNames()
+	}
+
 	return AppState{
 		Config:              &cfgCopy,
 		Host:                rep,
@@ -582,6 +648,8 @@ func (a *App) GetState() AppState {
 		VMs:                 vms,
 		Transitions:         trCopy,
 		PendingChanges:      pcCopy,
+		ActiveGuides:        activeGuides,
+		InstallGuideEnabled: installGuideEnabled,
 		NeedsSetup:          needsSetup,
 		AppVersion:          version.Version,
 		SafeMode:            safeMode,
@@ -1259,10 +1327,15 @@ func (a *App) StopVM(name string, force bool) error {
 }
 
 func (a *App) RestartVM(name string) error {
+	_, err := a.restartVM(name)
+	return err
+}
+
+func (a *App) restartVM(name string) (stopped bool, err error) {
 	if err := a.StopVM(name, false); err != nil {
-		return err
+		return false, err
 	}
-	return a.StartVM(name)
+	return true, a.StartVM(name)
 }
 
 func (a *App) EjectInstaller(name string) error {

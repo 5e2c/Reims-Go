@@ -161,4 +161,5 @@ export const events = {
   onUIPing: (cb: () => void) => eventsOn('reims:ui-ping', cb),
   emitUIPong: () => eventsEmit('reims:ui-pong'),
   emitUIError: (detail: string) => eventsEmit('reims:ui-error', detail),
+  emitTheme: (theme: 'light' | 'dark') => eventsEmit('reims:theme', theme),
 }

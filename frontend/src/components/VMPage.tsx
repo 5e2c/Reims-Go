@@ -89,6 +89,10 @@ interface Props {
   /** macOS major version (26, 15, …) for the artwork shown before a first frame; null if unknown. */
   macosMajor: number | null
   state: string
+  /** Whether the native VM-window installation guide is currently active for this boot. */
+  guideActive: boolean
+  /** Whether the builtin.install-guide plugin is enabled. */
+  installGuideEnabled: boolean
   detail: VMDetail | null
   host: HostReport
   pending: PendingChange[]
@@ -125,11 +129,12 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
+  locale, name, displayName, onDisplayNameSaved, macosMajor, state, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
   const running = state === 'running'
+  const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping'
   // Polled here rather than in App so each tick re-renders only this page.
   const stats = useVMStats(name, running)
@@ -314,10 +319,11 @@ export const VMPage: React.FC<Props> = ({
   } else if (state === 'stopping') {
     primary = <Button busy>{tr('state_stopping')}</Button>
   } else if (running) {
+    const showLabel = tr(guideActive ? 'showInstallGuide' : 'showWindow')
     primary = (
-      <Tip label={tr('showWindow')} shortcut={PRIMARY_SHORTCUT}>
+      <Tip label={showLabel} shortcut={PRIMARY_SHORTCUT}>
         <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
-          {tr('showWindow')}
+          {showLabel}
         </Button>
       </Tip>
     )
@@ -329,7 +335,6 @@ export const VMPage: React.FC<Props> = ({
   }
 
   // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
-  const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const menu = (
     <Menu.Root>
       <Tip label={tr('more')}>
@@ -655,7 +660,7 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
-      {detail && installing && (() => {
+      {detail && installing && (!installGuideEnabled || state === 'stopped') && (() => {
         const hasInstaller = detail.has_installer
         const isOffline = hasInstaller && /offline-installer/i.test(detail.installer_path ?? '')
         const badgeKey: I18nKey = !hasInstaller
@@ -663,6 +668,32 @@ export const VMPage: React.FC<Props> = ({
           : isOffline
             ? 'guideKindOffline'
             : 'guideKindOnline'
+        if (installGuideEnabled) {
+          return (
+            <section className="card" aria-labelledby="guide-title">
+              <h2 className="card-title" id="guide-title">
+                {tr('guideTitle')}{' '}
+                <span className="badge">{tr(badgeKey)}</span>
+              </h2>
+              <p className="card-desc">{tr('guideStartHint')}</p>
+              <div className="card-foot">
+                {!hasInstaller && (
+                  <Button
+                    icon={<Disc size={14} aria-hidden="true" />}
+                    busy={busyAction === 'attachInstaller'}
+                    disabled={busy}
+                    onClick={() => onAction('attachInstaller')}
+                  >
+                    {tr('attachInstaller')}
+                  </Button>
+                )}
+                <Button busy={busyAction === 'finishInstall'} disabled={busy} onClick={() => onAction('finishInstall')}>
+                  {tr('finishInstall')}
+                </Button>
+              </div>
+            </section>
+          )
+        }
         const finish = (
           <Button
             variant={running ? 'primary' : 'secondary'}

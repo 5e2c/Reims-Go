@@ -537,6 +537,7 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--shadow-card);
 }
 .card-title { font-size: var(--fs-14); font-weight: var(--fw-strong); display: flex; align-items: center; gap: 8px; }
+.card-desc { font-size: var(--fs-13); color: var(--text-2); line-height: 1.5; }
 .card-foot { display: flex; justify-content: flex-end; gap: var(--sp-2); padding-top: 2px; }
 
 .notice {

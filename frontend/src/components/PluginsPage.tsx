@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, BadgeCheck, Boxes, Clipboard, Code2, Cpu, Disc3, FolderOpen, Keyboard,
+  AlertTriangle, BadgeCheck, Boxes, Clipboard, Code2, Compass, Cpu, Disc3, FolderOpen, Keyboard,
   Layers, Monitor, PackagePlus, Palette, Puzzle, RefreshCw, RotateCcw, Search,
   Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2,
 } from 'lucide-react'
@@ -53,6 +53,9 @@ function resolvePluginVisual(p: PluginInfo): PluginVisual {
   }
   if (id.includes('whpx') || id.includes('irq')) {
     return { tone: 'emerald', icon: <Cpu size={19} aria-hidden="true" /> }
+  }
+  if (id.includes('guide')) {
+    return { tone: 'teal', icon: <Compass size={19} aria-hidden="true" /> }
   }
   if (id.includes('offline') || id.includes('installer') || id.includes('helper')) {
     return { tone: 'teal', icon: <Disc3 size={19} aria-hidden="true" /> }

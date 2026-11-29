@@ -9,6 +9,8 @@ export namespace app {
 	    vms: reims.VMListItem[];
 	    transitions: Record<string, string>;
 	    pending_changes: Record<string, Array<PendingChange>>;
+	    active_guides?: string[];
+	    install_guide_enabled?: boolean;
 	    needs_setup: boolean;
 	    app_version: string;
 	    safe_mode?: boolean;
@@ -28,6 +30,8 @@ export namespace app {
 	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
 	        this.transitions = source["transitions"];
 	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
+	        this.active_guides = source["active_guides"];
+	        this.install_guide_enabled = source["install_guide_enabled"];
 	        this.needs_setup = source["needs_setup"];
 	        this.app_version = source["app_version"];
 	        this.safe_mode = source["safe_mode"];

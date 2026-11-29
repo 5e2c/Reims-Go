@@ -149,6 +149,14 @@ func (a *App) initPlugins() {
 		GuestToolsImg: func(vmName string) string {
 			return a.guestToolsImagePath(vmName)
 		},
+		OnInstallGuidesChanged: func() {
+			if a.ctx != nil {
+				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+			}
+		},
+		SyncInstallGuides: func() {
+			a.wakePoll()
+		},
 		GetSetting: func(pluginID, vmName, key string) (any, bool) {
 			v, ok := mgr.GetSettings(pluginID, vmName, false)[key]
 			return v, ok

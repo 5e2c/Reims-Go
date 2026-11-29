@@ -49,8 +49,10 @@ type HostCallbacks struct {
 	OnIMEText           func(target host.IMETarget, text string)
 	StartColdReboot  func(vmName, qmpAddr string)
 	CancelColdReboot func(vmName string)
-	VMSharedDir      func(vmName string) string
-	GuestToolsImg    func(vmName string) string
+	VMSharedDir            func(vmName string) string
+	GuestToolsImg          func(vmName string) string
+	OnInstallGuidesChanged func()
+	SyncInstallGuides      func()
 	// GetSetting returns a saved plugin setting value (empty vmName = app scope).
 	GetSetting func(pluginID, vmName, key string) (any, bool)
 }
@@ -75,6 +77,7 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 		defGuestTools(ver, cb, desiredFn),
 		defClipboard(ver, cb, desiredFn),
 		defInput(ver, cb, desiredFn),
+		defInstallGuide(ver, cb, desiredFn),
 	}
 	for _, d := range defs {
 		if err := reg.Register(d); err != nil {
