@@ -20,12 +20,12 @@
 <br />
 
 <p align="center">
-  <img src="./.github/readme/hero.webp" width="100%" alt="Reims-Go 主窗口：浅色外观下的虚拟机详情页与深色外观下的宿主与运行时页" />
+  <img src="./.github/readme/hero.webp" width="100%" alt="Reims-Go 主窗口：浅色外观下的虚拟机页与深色外观下的内核页" />
 </p>
 
 <br />
 
-Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。环境体检、运行时安装、下载 macOS 到创建并管理虚拟机，都在一个窗口里完成。
+Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 桌面应用。从检查电脑、安装运行时、下载 macOS，到创建和日常使用虚拟机，都在一个窗口里完成。
 
 > 早期迭代中，功能与界面仍在持续打磨。
 
@@ -33,11 +33,43 @@ Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 
 
 ## 特性
 
-- **开箱即用** — 预编译便携运行时一键在线安装，无需配置 MSYS2、Rust 或本地编译。
-- **体检与调优** — 一键启用 WHPX、启动前校验提交内存、混合架构智能绑核（P-Core / 避开 LP-E 核），新建默认 NVMe。
-- **离线装机** — 宿主机直连 Apple 断点续传下载；内置离线辅助盘与「粘贴为键入」，装机无需手敲长命令。
-- **随时调整** — 运行中即可修改配置并标明生效时机，支持一键进出恢复模式；全部数据留在指定目录，不占 C 盘。
-- **双端一致** — 浅色 / 深色外观与中英双语，GUI 与命令行共用同一套内核。
+### 开箱即用
+
+- **不用编译** — 运行时在应用里一键下载安装，不用装 MSYS2、Rust，也不用自己编译。GitHub 连不上时自动改从 GitCode 国内镜像下载，并沿用 Windows 的系统代理设置。
+- **先检查再开工** — 首次打开会检查虚拟化、显卡和内存；虚拟化没开的话可以一键开启。
+- **不占 C 盘** — 运行时、安装包、虚拟磁盘和临时文件都放在你选的数据目录里。
+
+### 装机
+
+- **安装包直接从 Apple 下载** — 在 Windows 上下载完整安装包，可以暂停和续传；装机过程不用联网。
+- **不用手敲命令** — 装机命令点一下就自动键入到 macOS 的恢复终端，抹盘和安装都会自动完成。
+- **按本机配置推荐** — 内存大小按电脑的空闲内存推荐，分辨率按显示器和缩放推荐清晰的 HiDPI 档位。
+- **装机界面用中文** — 可以提前选好 macOS 系统语言，恢复模式和设置助理不再只有英文。
+- **导入已有磁盘** — 新建时可以直接用现成的 VMDK 或 RAW 磁盘。
+
+### 日常使用
+
+- **和 Windows 互通** — 双向剪贴板（包括图片）和共享文件夹，把文件拖到窗口里就能传进 macOS；还可以把 Windows 磁盘以只读方式共享给 macOS。
+- **直接打中文** — 中文、emoji 和 Windows 输入法都能直接输入到虚拟机。
+- **一眼看清状态** — 页面上有屏幕预览，以及 CPU、内存、磁盘的实时占用；一键截屏并复制。
+- **常驻托盘** — 关掉窗口后剪贴板和共享照常工作，可以从托盘启动或关闭虚拟机，也可以让 macOS 保持唤醒。
+- **随时修改设置** — 虚拟机运行时也能改设置，界面会说明改动是立即生效还是下次启动生效；一键进入或退出恢复模式。
+- **浅色、深色外观，中英双语**。
+
+### 性能
+
+- **显卡加速** — 用 Windows 上的独立显卡加速 macOS 的图形显示。
+- **自动挑选性能核** — 在大小核处理器上，虚拟机自动跑在性能核上，减少卡顿；也可以给每台虚拟机单独指定用哪些核，运行中修改立即生效。
+- **启动前检查内存** — 内存不够时会先提示，避免启动到一半失败。
+
+### 进阶
+
+- **秒级派生副本** — 已关机的虚拟机可以秒级派生出一台独立副本，副本只记录与原机的差异，刚派生时几乎不占额外空间。
+- **恢复点** — 升级系统或大改环境前留一个恢复点，出问题时一键回滚。
+- **磁盘管理** — 关机后可以给虚拟磁盘扩容，或回收没有用到的空间。
+- **SSH** — 端口转发，一键打开终端、写入 `~/.ssh/config` 或用 VS Code 远程连接。
+- **命令行** — 检查环境、安装运行时、下载安装包，以及新建、修改、启动和关闭虚拟机，都能在命令行里完成，方便写脚本。
+- **排障** — 一键导出已去掉隐私信息的日志包；Windows 10 上 macOS 自己重启时也能正常回到系统。
 
 <br />
 
@@ -45,9 +77,10 @@ Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 
 
 ### 环境要求
 
-- Windows 10 / 11（64 位），支持 WHPX 虚拟化
+- Windows 10 / 11（64 位），处理器支持虚拟化，并已在 BIOS 里开启 Intel VT-x / AMD-V
 - 支持 Vulkan 的独立显卡（推荐 NVIDIA RTX 系列）
-- 150 GB 以上可用磁盘空间（建议非 C 盘）
+- 内存建议 16 GB 以上
+- 可用磁盘空间建议 150 GB 以上，至少 60 GB（一个安装包约 20 GB，虚拟磁盘会随使用增长）；最好不要放在系统盘或外置盘
 
 ### 安装
 
@@ -70,24 +103,26 @@ wails build
 
 ### 上手步骤
 
-1. **初始化** — 首次打开按引导选好数据目录、完成宿主机体检（未开 WHPX 可一键启用并重启），在线安装运行时。
-2. **新建虚拟机** — 点侧边栏 **+**，选择「离线安装包（推荐）」或先在「安装包」页下载镜像，设定 CPU、内存与磁盘。
-3. **安装 macOS** — 启动后在恢复终端点右侧键盘图标一键键入安装命令，脚本会自动抹盘并完成离线安装；看到「设置助理」后点「退出恢复模式」。
-4. **日常管理** — 点齿轮图标随时调整设置，或在「更多」菜单中使用「粘贴为键入」与「进入恢复模式」。
+1. **初始化** — 首次打开时按引导选好数据目录，完成电脑检查（虚拟化没开可以一键开启，之后需要重启 Windows），再在线安装运行时。
+2. **新建虚拟机** — 点侧边栏的 **+**，安装来源选「离线安装包」（也可以先到「安装包」页下载好），再设好 CPU、内存和磁盘。
+3. **安装 macOS** — 启动虚拟机，按页面上的装机引导操作：在恢复终端里点键盘图标，装机命令会自动键入，抹盘和安装随即开始；看到「设置助理」后点「退出恢复模式」。
+4. **安装 Guest Tools** — 进入 macOS 桌面后，在虚拟机页 Guest Tools 一行点「安装…」，再到 macOS 终端里运行页面给出的命令。装好后剪贴板、共享文件夹和中文输入就能用了。
+5. **日常管理** — 设置、恢复点和 SSH 都在虚拟机页上；「更多」菜单里还有发送文本、进入恢复模式、派生副本、导出排障日志等操作。
 
 ### 命令行
 
-命令行模式就在同一个 `reims-go.exe` 里：不带参数打开窗口，带子命令就在终端里执行。
+命令行就在同一个 `reims-go.exe` 里：不带参数会打开窗口，带上子命令就在终端里执行。
 
 ```powershell
-reims-go doctor | Out-Host                    # 环境体检
+reims-go doctor | Out-Host                    # 检查电脑环境
 reims-go runtime fetch | Out-Host             # 在线安装运行时
-reims-go installer download tahoe | Out-Host  # 下载离线安装包（支持续传）
+reims-go installer download tahoe | Out-Host  # 下载安装包（支持续传）
 reims-go vm create macos-tahoe | Out-Host     # 新建虚拟机
-reims-go vm start macos-tahoe | Out-Host      # 启动虚拟机（交给托盘里的 Reims-Go，带剪贴板与共享目录）
+reims-go vm start macos-tahoe | Out-Host      # 启动虚拟机
+reims-go vm stop macos-tahoe | Out-Host       # 关闭虚拟机
 ```
 
-`reims-go.exe` 是窗口程序，交互式 PowerShell / cmd 不会等它结束；加 `| Out-Host`（或任何管道、重定向）就会等命令执行完并给出退出码。脚本和 Agent 通过管道调用，不受影响。运行 `reims-go help` 查看全部子命令，加 `--lang en-US` 切换英文输出。
+在 PowerShell 或 cmd 里直接输入命令时，要加上 `| Out-Host`，终端才会等命令执行完再返回。运行 `reims-go help` 可以查看全部子命令，加 `--lang en-US` 会改成英文输出。
 
 <br />
 
@@ -98,16 +133,16 @@ reims-go vm start macos-tahoe | Out-Host      # 启动虚拟机（交给托盘�
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/host-dark.webp" />
-        <img src="./.github/readme/host-light.webp" alt="宿主与运行时页" />
+        <img src="./.github/readme/host-light.webp" alt="内核页" />
       </picture>
-      <p align="center"><sub>宿主与运行时</sub></p>
+      <p align="center"><sub>内核</sub></p>
     </td>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/vm-dark.webp" />
-        <img src="./.github/readme/vm-light.webp" alt="关于此虚拟机页" />
+        <img src="./.github/readme/vm-light.webp" alt="虚拟机页" />
       </picture>
-      <p align="center"><sub>关于此虚拟机</sub></p>
+      <p align="center"><sub>虚拟机</sub></p>
     </td>
   </tr>
   <tr>
