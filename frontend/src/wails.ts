@@ -20,4 +20,7 @@ export const events = {
   onTask: (cb: (task: Task) => void) => EventsOn('reims:task', cb),
   onStateChanged: (cb: () => void) => EventsOn('reims:state-changed', cb),
   onLog: (cb: (entry: LogEntry) => void) => EventsOn('reims:log', cb),
+  // Tray menu (internal/app/app.go trayVMAction): "Show in Reims-Go" and "New VM…".
+  onTraySelectVM: (cb: (name: string) => void) => EventsOn('reims:tray-select-vm', cb),
+  onTrayNewVM: (cb: () => void) => EventsOn('reims:tray-new-vm', cb),
 }

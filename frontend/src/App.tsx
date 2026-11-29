@@ -549,6 +549,16 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', h)
   }, [])
 
+  // Tray menu: "Show in Reims-Go" selects that VM; "New VM…" opens the wizard.
+  // The backend has already brought the window to the front.
+  const openWizardRef = useRef(openWizard)
+  openWizardRef.current = openWizard
+  useEffect(() => {
+    const offSelect = events.onTraySelectVM((name) => { setSelected(name) })
+    const offNew = events.onTrayNewVM(() => { openWizardRef.current() })
+    return () => { offSelect(); offNew() }
+  }, [])
+
   // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
   const dropTargetRef = useRef<{ name: string; ready: boolean }>({ name: '', ready: false })
   dropTargetRef.current = {

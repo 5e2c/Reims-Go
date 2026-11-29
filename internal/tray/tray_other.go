@@ -9,5 +9,6 @@ func Start(_ []byte, _ string, _ Callbacks) (*Manager, error) {
 	return &Manager{}, nil
 }
 
-func (m *Manager) UpdateTooltip(_ string) {}
-func (m *Manager) Close()                 {}
+func (m *Manager) UpdateTooltip(_ string)     {}
+func (m *Manager) Notify(_, _ string, _ bool) {}
+func (m *Manager) Close()                     {}

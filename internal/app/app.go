@@ -562,15 +562,13 @@ func (a *App) startTray() {
 		OnShow: func() {
 			a.ShowMainWindow()
 		},
-		OnStartVM: func(name string) {
-			_ = a.StartVM(name)
+		OnNewVM: func() {
+			a.ShowMainWindow()
+			if a.ctx != nil {
+				wailsRuntime.EventsEmit(a.ctx, "reims:tray-new-vm")
+			}
 		},
-		OnStopVM: func(name string) {
-			_ = a.StopVM(name, false)
-		},
-		OnOpenSharedDir: func(name string) {
-			_ = a.OpenSharedFolder(name)
-		},
+		OnVMAction: a.trayVMAction,
 		OnQuit: func() {
 			a.QuitApp()
 		},
@@ -578,6 +576,10 @@ func (a *App) startTray() {
 			a.mu.Lock()
 			loc := a.cfg.Locale
 			cached := append([]reims.VMListItem(nil), a.lastVMs...)
+			transitions := make(map[string]string, len(a.transitions))
+			for k, v := range a.transitions {
+				transitions[k] = v
+			}
 			a.mu.Unlock()
 			if len(cached) == 0 {
 				if vms, err := a.listVMsInternal(context.Background()); err == nil {
@@ -586,10 +588,19 @@ func (a *App) startTray() {
 			}
 			items := make([]tray.VMItem, 0, len(cached))
 			for _, vm := range cached {
-				items = append(items, tray.VMItem{
-					Name:    vm.Name,
-					Running: vm.State == "running",
-				})
+				state := vm.State
+				if t := transitions[vm.Name]; t != "" {
+					state = t
+				}
+				// The display name is the VM's note, read straight from its
+				// folder (no reims-ctl call while the menu is opening).
+				label := ""
+				if vm.Dir != "" {
+					if b, err := os.ReadFile(filepath.Join(vm.Dir, vmNoteFileName)); err == nil {
+						label = sanitizeVMNote(string(b))
+					}
+				}
+				items = append(items, tray.VMItem{Name: vm.Name, Label: label, State: state})
 			}
 			return tray.Snapshot{
 				LocaleZh: loc == i18n.ZhCN,
@@ -604,6 +615,54 @@ func (a *App) startTray() {
 	a.mu.Lock()
 	a.trayMgr = mgr
 	a.mu.Unlock()
+}
+
+// trayVMAction runs a command picked from the tray menu. The main window may
+// be hidden, so failures (and a copied screenshot, which has no other visible
+// result) are reported as a Windows notification from the tray icon.
+func (a *App) trayVMAction(name string, act tray.Action) {
+	a.mu.Lock()
+	zh := a.cfg.Locale == i18n.ZhCN
+	tm := a.trayMgr
+	a.mu.Unlock()
+	pick := func(cn, en string) string {
+		if zh {
+			return cn
+		}
+		return en
+	}
+	var err error
+	var failTitle string
+	switch act {
+	case tray.ActStart:
+		err, failTitle = a.StartVM(name), pick("无法启动 ", "Couldn't start ")+name
+	case tray.ActStop:
+		err, failTitle = a.StopVM(name, false), pick("无法关机 ", "Couldn't shut down ")+name
+	case tray.ActForceStop:
+		err, failTitle = a.StopVM(name, true), pick("无法强制关机 ", "Couldn't force shut down ")+name
+	case tray.ActRestart:
+		err, failTitle = a.RestartVM(name), pick("无法重启 ", "Couldn't restart ")+name
+	case tray.ActShowWindow:
+		err, failTitle = a.FocusVMWindow(name), pick("找不到 ", "Couldn't find the window of ")+name+pick(" 的窗口", "")
+	case tray.ActScreenshot:
+		if err = a.CopyVMScreenshot(name); err == nil && tm != nil {
+			tm.Notify(pick("已复制屏幕截图", "Screenshot copied"), name, false)
+		}
+		failTitle = pick("截图失败：", "Screenshot failed: ") + name
+	case tray.ActSharedFolder:
+		err, failTitle = a.OpenSharedFolder(name), pick("无法打开共享文件夹", "Couldn't open the shared folder")
+	case tray.ActOpenInApp:
+		a.ShowMainWindow()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:tray-select-vm", name)
+		}
+	}
+	if err != nil {
+		a.emitLog(name, failTitle+": "+err.Error())
+		if tm != nil {
+			tm.Notify(failTitle, err.Error(), true)
+		}
+	}
 }
 
 func (a *App) SetDataRoot(dir string) error {

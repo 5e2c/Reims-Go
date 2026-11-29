@@ -8,6 +8,9 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -32,6 +35,13 @@ var (
 	procLoadIconW                = user32.NewProc("LoadIconW")
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
+	procSetMenuItemInfoW         = user32.NewProc("SetMenuItemInfoW")
+	procSetMenuInfo              = user32.NewProc("SetMenuInfo")
+	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
+
+	gdi32                = syscall.NewLazyDLL("gdi32.dll")
+	procCreateDIBSection = gdi32.NewProc("CreateDIBSection")
+	procDeleteObject     = gdi32.NewProc("DeleteObject")
 
 	kernel32            = syscall.NewLazyDLL("kernel32.dll")
 	procGetModuleHandle = kernel32.NewProc("GetModuleHandleW")
@@ -59,10 +69,22 @@ const (
 	nifMessage = 0x00000001
 	nifIcon    = 0x00000002
 	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifInfo  = 0x00000001
+	niifError = 0x00000003
 
 	mfString    = 0x00000000
+	mfGrayed    = 0x00000001
 	mfPopup     = 0x00000010
 	mfSeparator = 0x00000800
+
+	miimBitmap    = 0x00000080
+	mimStyle      = 0x00000010
+	mnsCheckOrBmp = 0x04000000
+	smCxMenuCheck = 71
+	dibRGBColors  = 0
+	biRGB         = 0
 
 	tpmRightButton = 0x0002
 	tpmBottomAlign = 0x0020
@@ -70,11 +92,6 @@ const (
 	tpmNonotify    = 0x0080
 
 	idiApplication = 32512
-
-	cmdShow        = 1001
-	cmdQuit        = 1002
-	cmdVMBase      = 2000 // per-VM slots: base + i*10 + {0: start/stop, 1: shared folder}
-	maxTrayVMs     = 16
 	trayIconUID    = 1
 )
 
@@ -122,6 +139,46 @@ type notifyIconDataW struct {
 	DwInfoFlags       uint32
 	GuidItem          [16]byte
 	HBalloonIcon      uintptr
+}
+
+type menuItemInfoW struct {
+	CbSize        uint32
+	FMask         uint32
+	FType         uint32
+	FState        uint32
+	WID           uint32
+	HSubMenu      uintptr
+	HbmpChecked   uintptr
+	HbmpUnchecked uintptr
+	DwItemData    uintptr
+	DwTypeData    *uint16
+	Cch           uint32
+	HbmpItem      uintptr
+}
+
+type menuInfoW struct {
+	CbSize          uint32
+	FMask           uint32
+	DwStyle         uint32
+	CyMax           uint32
+	HbrBack         uintptr
+	DwContextHelpID uint32
+	DwMenuData      uintptr
+}
+
+type bitmapInfo struct {
+	BiSize          uint32
+	BiWidth         int32
+	BiHeight        int32
+	BiPlanes        uint16
+	BiBitCount      uint16
+	BiCompression   uint32
+	BiSizeImage     uint32
+	BiXPelsPerMeter int32
+	BiYPelsPerMeter int32
+	BiClrUsed       uint32
+	BiClrImportant  uint32
+	BmiColors       [1]uint32
 }
 
 var (
@@ -317,74 +374,151 @@ func appendMenuString(menu uintptr, flags uintptr, id uintptr, label string) {
 	_, _, _ = procAppendMenuW.Call(menu, flags, id, uintptr(unsafe.Pointer(u16)))
 }
 
+// Menu theme: tray menus sit next to the taskbar, so they follow the Windows
+// *system* theme (SystemUsesLightTheme), as the shell's own tray menus do.
+// uxtheme's SetPreferredAppMode (ordinal 135) forces dark or light for this
+// process's popup menus and FlushMenuThemes (ordinal 136) applies a change
+// made while running. Both are undocumented but stable since Windows 10 1903;
+// where they are missing the menu keeps the default light look.
+const (
+	appModeForceDark  = 2
+	appModeForceLight = 3
+)
+
+var (
+	themeOnce      sync.Once
+	setAppMode     uintptr
+	flushMenuTheme uintptr
+)
+
+func systemUsesLightTheme() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return true
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("SystemUsesLightTheme")
+	return err != nil || v != 0
+}
+
+func applyMenuTheme() {
+	themeOnce.Do(func() {
+		h, err := windows.LoadLibrary("uxtheme.dll")
+		if err != nil {
+			return
+		}
+		setAppMode, _ = windows.GetProcAddressByOrdinal(h, 135)
+		flushMenuTheme, _ = windows.GetProcAddressByOrdinal(h, 136)
+	})
+	if setAppMode == 0 {
+		return
+	}
+	mode := uintptr(appModeForceDark)
+	if systemUsesLightTheme() {
+		mode = appModeForceLight
+	}
+	_, _, _ = syscall.SyscallN(setAppMode, mode)
+	if flushMenuTheme != 0 {
+		_, _, _ = syscall.SyscallN(flushMenuTheme)
+	}
+}
+
+// dotBitmap makes a 32-bit premultiplied-alpha DIB of a status dot, sized to
+// the menu's check-mark cell. The caller deletes it once the menu is gone.
+func dotBitmap(kind dotKind) uintptr {
+	size, _, _ := procGetSystemMetrics.Call(smCxMenuCheck)
+	if size < 12 {
+		size = 16
+	}
+	px := dotPixels(int(size), kind)
+	bi := bitmapInfo{BiWidth: int32(size), BiHeight: -int32(size), BiPlanes: 1, BiBitCount: 32, BiCompression: biRGB}
+	bi.BiSize = uint32(unsafe.Sizeof(bi) - unsafe.Sizeof(bi.BmiColors))
+	var bits unsafe.Pointer
+	hbm, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bi)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if hbm == 0 || bits == nil {
+		return 0
+	}
+	copy(unsafe.Slice((*byte)(bits), len(px)), px)
+	return hbm
+}
+
+// renderMenu turns menu entries into a Win32 popup menu. Bitmaps it creates
+// are appended to *bitmaps for the caller to free after TrackPopupMenu.
+func renderMenu(entries []menuEntry, bitmaps *[]uintptr, dots map[dotKind]uintptr) uintptr {
+	h, _, _ := procCreatePopupMenu.Call()
+	if h == 0 {
+		return 0
+	}
+	// One column for check marks and bitmaps, not two.
+	mi := menuInfoW{FMask: mimStyle, DwStyle: mnsCheckOrBmp}
+	mi.CbSize = uint32(unsafe.Sizeof(mi))
+	_, _, _ = procSetMenuInfo.Call(h, uintptr(unsafe.Pointer(&mi)))
+
+	for pos, e := range entries {
+		switch {
+		case e.Separator:
+			_, _, _ = procAppendMenuW.Call(h, mfSeparator, 0, 0)
+			continue
+		case len(e.Sub) > 0:
+			sub := renderMenu(e.Sub, bitmaps, dots)
+			if sub == 0 {
+				continue
+			}
+			appendMenuString(h, mfPopup, sub, e.Label)
+		default:
+			flags := uintptr(mfString)
+			if e.Disabled {
+				flags |= mfGrayed
+			}
+			appendMenuString(h, flags, uintptr(e.ID), e.Label)
+			if e.Default {
+				_, _, _ = procSetMenuDefaultItem.Call(h, uintptr(e.ID), 0)
+			}
+		}
+		if e.Dot != dotNone {
+			hbm, ok := dots[e.Dot]
+			if !ok {
+				hbm = dotBitmap(e.Dot)
+				dots[e.Dot] = hbm
+				if hbm != 0 {
+					*bitmaps = append(*bitmaps, hbm)
+				}
+			}
+			if hbm != 0 {
+				ii := menuItemInfoW{FMask: miimBitmap, HbmpItem: hbm}
+				ii.CbSize = uint32(unsafe.Sizeof(ii))
+				_, _, _ = procSetMenuItemInfoW.Call(h, uintptr(pos), 1, uintptr(unsafe.Pointer(&ii)))
+			}
+		}
+	}
+	return h
+}
+
 func (m *Manager) showContextMenu() {
 	var snap Snapshot
 	if m.cb.GetSnapshot != nil {
 		snap = m.cb.GetSnapshot()
 	}
-	zh := snap.LocaleZh
+	if len(snap.VMs) > maxTrayVMs {
+		snap.VMs = snap.VMs[:maxTrayVMs]
+	}
+	m.mu.Lock()
+	m.menuVMs = append([]VMItem(nil), snap.VMs...)
+	m.mu.Unlock()
 
-	hMenu, _, _ := procCreatePopupMenu.Call()
+	applyMenuTheme()
+	var bitmaps []uintptr
+	hMenu := renderMenu(buildMenu(snap), &bitmaps, map[dotKind]uintptr{})
 	if hMenu == 0 {
 		return
 	}
-	defer procDestroyMenu.Call(hMenu)
-
-	showLabel := "Show Reims-Go"
-	quitLabel := "Quit Reims-Go"
-	startLabel := "Start"
-	stopLabel := "Stop"
-	sharedLabel := "Open Shared Folder"
-	runningTag := "Running"
-	stoppedTag := "Stopped"
-	if zh {
-		showLabel = "显示 Reims-Go"
-		quitLabel = "退出 Reims-Go"
-		startLabel = "启动"
-		stopLabel = "停止"
-		sharedLabel = "打开共享目录"
-		runningTag = "运行中"
-		stoppedTag = "已停止"
-	}
-
-	appendMenuString(hMenu, mfString, cmdShow, showLabel)
-	_, _, _ = procSetMenuDefaultItem.Call(hMenu, cmdShow, 0)
-
-	vms := snap.VMs
-	if len(vms) > maxTrayVMs {
-		vms = vms[:maxTrayVMs]
-	}
-	m.mu.Lock()
-	m.menuVMs = append([]VMItem(nil), vms...)
-	m.mu.Unlock()
-
-	if len(vms) > 0 {
-		_, _, _ = procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
-		for i, vm := range vms {
-			sub, _, _ := procCreatePopupMenu.Call()
-			if sub == 0 {
-				continue
-			}
-			base := uintptr(cmdVMBase + i*10)
-			if vm.Running {
-				appendMenuString(sub, mfString, base+0, stopLabel)
-			} else {
-				appendMenuString(sub, mfString, base+0, startLabel)
-			}
-			appendMenuString(sub, mfString, base+1, sharedLabel)
-
-			dot := "○"
-			stateTag := stoppedTag
-			if vm.Running {
-				dot = "●"
-				stateTag = runningTag
-			}
-			appendMenuString(hMenu, mfPopup, sub, fmt.Sprintf("%s %s (%s)", dot, vm.Name, stateTag))
+	// DestroyMenu also destroys the submenus; bitmaps are freed separately.
+	defer func() {
+		_, _, _ = procDestroyMenu.Call(hMenu)
+		for _, hbm := range bitmaps {
+			_, _, _ = procDeleteObject.Call(hbm)
 		}
-	}
-
-	_, _, _ = procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
-	appendMenuString(hMenu, mfString, cmdQuit, quitLabel)
+	}()
 
 	var pt winPoint
 	_, _, _ = procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -410,42 +544,62 @@ func (m *Manager) dispatchCommand(cmd int) {
 		if m.cb.OnShow != nil {
 			go m.cb.OnShow()
 		}
+	case cmdNewVM:
+		if m.cb.OnNewVM != nil {
+			go m.cb.OnNewVM()
+		}
 	case cmdQuit:
 		if m.cb.OnQuit != nil {
 			go m.cb.OnQuit()
 		}
 	default:
-		if cmd >= cmdVMBase {
-			idx := (cmd - cmdVMBase) / 10
-			act := (cmd - cmdVMBase) % 10
-			m.mu.Lock()
-			var item VMItem
-			valid := idx >= 0 && idx < len(m.menuVMs)
-			if valid {
-				item = m.menuVMs[idx]
-			}
-			m.mu.Unlock()
-			if !valid {
-				return
-			}
-			switch act {
-			case 0:
-				if item.Running {
-					if m.cb.OnStopVM != nil {
-						go m.cb.OnStopVM(item.Name)
-					}
-				} else {
-					if m.cb.OnStartVM != nil {
-						go m.cb.OnStartVM(item.Name)
-					}
-				}
-			case 1:
-				if m.cb.OnOpenSharedDir != nil {
-					go m.cb.OnOpenSharedDir(item.Name)
-				}
-			}
+		idx, act, ok := decodeVMCmd(cmd)
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		var item VMItem
+		valid := idx < len(m.menuVMs)
+		if valid {
+			item = m.menuVMs[idx]
+		}
+		m.mu.Unlock()
+		if valid && m.cb.OnVMAction != nil {
+			go m.cb.OnVMAction(item.Name, act)
 		}
 	}
+}
+
+// Notify shows a Windows notification from the tray icon, used for results
+// of tray actions while the main window may be hidden.
+func (m *Manager) Notify(title, text string, isError bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if m.closed || m.hwnd == 0 {
+		m.mu.Unlock()
+		return
+	}
+	nid := m.buildNID(nifInfo)
+	m.mu.Unlock()
+	copyUTF16(nid.SzInfoTitle[:], title)
+	copyUTF16(nid.SzInfo[:], text)
+	nid.DwInfoFlags = niifInfo
+	if isError {
+		nid.DwInfoFlags = niifError
+	}
+	_, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+}
+
+func copyUTF16(dst []uint16, s string) {
+	u, _ := syscall.UTF16FromString(s)
+	n := len(u)
+	if n > len(dst)-1 {
+		n = len(dst) - 1
+	}
+	copy(dst, u[:n])
+	dst[n] = 0
 }
 
 func trayWndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {

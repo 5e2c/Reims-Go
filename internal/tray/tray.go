@@ -9,8 +9,16 @@ import (
 
 // VMItem is a lightweight summary shown inside the system tray menu.
 type VMItem struct {
-	Name    string
-	Running bool
+	Name  string // identifier passed back to callbacks
+	Label string // display name (the VM's note); empty shows Name
+	State string // running | stopped | starting | stopping | broken
+}
+
+func (v VMItem) title() string {
+	if v.Label != "" {
+		return v.Label
+	}
+	return v.Name
 }
 
 // Snapshot holds the live state read each time the user opens the tray menu.
@@ -19,14 +27,218 @@ type Snapshot struct {
 	VMs      []VMItem
 }
 
-// Callbacks wires tray actions back into the Wails application.
+// Action is a per-VM command picked from the tray menu.
+type Action int
+
+const (
+	ActStart Action = iota + 1
+	ActStop
+	ActForceStop
+	ActRestart
+	ActShowWindow
+	ActScreenshot
+	ActSharedFolder
+	ActOpenInApp
+)
+
+// Callbacks wires tray actions back into the Wails application. Each runs
+// on its own goroutine, never on the tray's window thread.
 type Callbacks struct {
-	OnShow          func()
-	OnStartVM       func(name string)
-	OnStopVM        func(name string)
-	OnOpenSharedDir func(name string)
-	OnQuit          func()
-	GetSnapshot     func() Snapshot
+	OnShow      func()
+	OnNewVM     func()
+	OnVMAction  func(name string, act Action)
+	OnQuit      func()
+	GetSnapshot func() Snapshot
+}
+
+// Menu command IDs. A VM's commands are cmdVMBase + index*vmSlot + Action.
+const (
+	cmdShow    = 1001
+	cmdQuit    = 1002
+	cmdNewVM   = 1003
+	cmdVMBase  = 2000
+	vmSlot     = 20
+	maxTrayVMs = 16
+)
+
+// dotKind is the coloured status mark drawn beside a VM, as in the sidebar.
+type dotKind int
+
+const (
+	dotNone dotKind = iota
+	dotRunning
+	dotStopped
+	dotBusy
+	dotBroken
+)
+
+// menuEntry is one row of the tray menu, built by buildMenu and drawn by the
+// platform code, so the structure is testable without Win32.
+type menuEntry struct {
+	ID        int
+	Label     string // "\t" right-aligns what follows, like a shortcut
+	Default   bool
+	Disabled  bool
+	Separator bool
+	Dot       dotKind
+	Sub       []menuEntry
+}
+
+type texts struct {
+	show, newVM, quit                                     string
+	start, stop, forceStop, restart, showWindow, shot     string
+	shared, openInApp                                     string
+	running, stopped, starting, stopping, broken, unknown string
+}
+
+func menuTexts(zh bool) texts {
+	if zh {
+		return texts{
+			show: "显示 Reims-Go", newVM: "新建虚拟机…", quit: "退出 Reims-Go",
+			start: "启动", stop: "关机", forceStop: "强制关机", restart: "重启",
+			showWindow: "显示窗口", shot: "复制屏幕截图",
+			shared: "打开共享文件夹", openInApp: "在 Reims-Go 中查看",
+			running: "运行中", stopped: "已停止", starting: "启动中…", stopping: "正在关机…",
+			broken: "配置损坏", unknown: "未知",
+		}
+	}
+	return texts{
+		show: "Show Reims-Go", newVM: "New Virtual Machine…", quit: "Quit Reims-Go",
+		start: "Start", stop: "Shut Down", forceStop: "Force Shut Down", restart: "Restart",
+		showWindow: "Show Window", shot: "Copy Screenshot",
+		shared: "Open Shared Folder", openInApp: "Show in Reims-Go",
+		running: "Running", stopped: "Stopped", starting: "Starting…", stopping: "Shutting down…",
+		broken: "Broken", unknown: "Unknown",
+	}
+}
+
+func vmCmd(i int, act Action) int { return cmdVMBase + i*vmSlot + int(act) }
+
+// decodeVMCmd splits a VM command ID into the VM's index and the action.
+func decodeVMCmd(id int) (int, Action, bool) {
+	if id < cmdVMBase || id >= cmdVMBase+maxTrayVMs*vmSlot {
+		return 0, 0, false
+	}
+	off := id - cmdVMBase
+	act := Action(off % vmSlot)
+	if act < ActStart || act > ActOpenInApp {
+		return 0, 0, false
+	}
+	return off / vmSlot, act, true
+}
+
+// buildMenu lays out the tray menu for a snapshot: Show (default), New VM,
+// one submenu per VM whose default item is the state's main action (Start,
+// or Show Window while running), then Quit.
+func buildMenu(snap Snapshot) []menuEntry {
+	t := menuTexts(snap.LocaleZh)
+	menu := []menuEntry{
+		{ID: cmdShow, Label: t.show, Default: true},
+		{ID: cmdNewVM, Label: t.newVM},
+	}
+	vms := snap.VMs
+	if len(vms) > maxTrayVMs {
+		vms = vms[:maxTrayVMs]
+	}
+	if len(vms) > 0 {
+		menu = append(menu, menuEntry{Separator: true})
+	}
+	sep := menuEntry{Separator: true}
+	for i, vm := range vms {
+		cmd := func(act Action, label string) menuEntry { return menuEntry{ID: vmCmd(i, act), Label: label} }
+		var sub []menuEntry
+		var dot dotKind
+		var state string
+		switch vm.State {
+		case "running":
+			dot, state = dotRunning, t.running
+			show := cmd(ActShowWindow, t.showWindow)
+			show.Default = true
+			sub = []menuEntry{
+				show, cmd(ActScreenshot, t.shot), cmd(ActSharedFolder, t.shared), sep,
+				cmd(ActRestart, t.restart), cmd(ActStop, t.stop), cmd(ActForceStop, t.forceStop), sep,
+				cmd(ActOpenInApp, t.openInApp),
+			}
+		case "starting", "stopping":
+			dot, state = dotBusy, t.starting
+			if vm.State == "stopping" {
+				state = t.stopping
+			}
+			sub = []menuEntry{cmd(ActForceStop, t.forceStop), sep, cmd(ActOpenInApp, t.openInApp)}
+		case "broken":
+			dot, state = dotBroken, t.broken
+			sub = []menuEntry{cmd(ActOpenInApp, t.openInApp)}
+		case "stopped":
+			dot, state = dotStopped, t.stopped
+			start := cmd(ActStart, t.start)
+			start.Default = true
+			sub = []menuEntry{start, cmd(ActSharedFolder, t.shared), sep, cmd(ActOpenInApp, t.openInApp)}
+		default:
+			dot, state = dotStopped, t.unknown
+			sub = []menuEntry{cmd(ActOpenInApp, t.openInApp)}
+		}
+		menu = append(menu, menuEntry{Label: vm.title() + "\t" + state, Dot: dot, Sub: sub})
+	}
+	return append(menu, menuEntry{Separator: true}, menuEntry{ID: cmdQuit, Label: t.quit})
+}
+
+// dotPixels draws a status dot as size×size premultiplied BGRA pixels (the
+// layout a 32-bit menu bitmap wants): a filled, anti-aliased circle, or a
+// ring for "stopped" so the state differs by shape as well as colour.
+func dotPixels(size int, kind dotKind) []byte {
+	px := make([]byte, size*size*4)
+	var r, g, b uint8
+	switch kind {
+	case dotRunning:
+		r, g, b = 0x30, 0xD1, 0x58
+	case dotBusy:
+		r, g, b = 0xFF, 0x9F, 0x0A
+	case dotBroken:
+		r, g, b = 0xFF, 0x45, 0x3A
+	case dotStopped:
+		r, g, b = 0x8E, 0x8E, 0x93
+	default:
+		return px
+	}
+	c := float64(size) / 2
+	outer := float64(size) * 0.28 // dot diameter ≈ 56% of the check-mark cell
+	inner := 0.0
+	if kind == dotStopped {
+		inner = outer - maxf(1.4, float64(size)*0.09)
+	}
+	const ss = 4 // 4×4 supersampling for smooth edges
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			hits := 0
+			for sy := 0; sy < ss; sy++ {
+				for sx := 0; sx < ss; sx++ {
+					dx := float64(x) + (float64(sx)+0.5)/ss - c
+					dy := float64(y) + (float64(sy)+0.5)/ss - c
+					d2 := dx*dx + dy*dy
+					if d2 <= outer*outer && d2 >= inner*inner {
+						hits++
+					}
+				}
+			}
+			if hits == 0 {
+				continue
+			}
+			a := hits * 255 / (ss * ss)
+			off := (y*size + x) * 4
+			px[off+0] = uint8(int(b) * a / 255)
+			px[off+1] = uint8(int(g) * a / 255)
+			px[off+2] = uint8(int(r) * a / 255)
+			px[off+3] = uint8(a)
+		}
+	}
+	return px
+}
+
+func maxf(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // resizePNGIcon scales an embedded PNG (e.g. assets/logo.png) to size×size PNG
