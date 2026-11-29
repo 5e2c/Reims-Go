@@ -19,8 +19,8 @@ type VMStorageItem struct {
 	Bytes int64  `json:"bytes"`
 }
 
-// StorageBreakdown summarizes how DataRoot space is distributed across VMs,
-// cached macOS installers, and portable runtimes.
+// StorageBreakdown summarizes how DataRoot space is distributed across VM files,
+// cached macOS installers, and all other Reims-Go data.
 type StorageBreakdown struct {
 	VMsBytes        int64           `json:"vms_bytes"`
 	InstallersBytes int64           `json:"installers_bytes"`
@@ -76,11 +76,11 @@ func (a *App) GetStorageBreakdown() StorageBreakdown {
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
-	vmsDir := filepath.Join(cfgCopy.XDGDataDir(), "reims-vgpu", "vms")
-	return computeStorageBreakdown(vmsDir, installer.Dir(&cfgCopy), cfgCopy.RuntimesDir(), cfgCopy.ImagesDir())
+	vmsDir := filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms")
+	return computeStorageBreakdown(cfgCopy.DataRoot, vmsDir, installer.Dir(&cfgCopy), cfgCopy.ImagesDir())
 }
 
-func computeStorageBreakdown(vmsDir, installersDir, runtimesDir, imagesDir string) StorageBreakdown {
+func computeStorageBreakdown(dataRoot, vmsDir, installersDir, imagesDir string) StorageBreakdown {
 	var out StorageBreakdown
 	if entries, err := os.ReadDir(vmsDir); err == nil {
 		for _, e := range entries {
@@ -99,7 +99,12 @@ func computeStorageBreakdown(vmsDir, installersDir, runtimesDir, imagesDir strin
 		return out.VMs[i].Bytes > out.VMs[j].Bytes
 	})
 	out.InstallersBytes = dirSizeBytes(installersDir)
-	out.RuntimesBytes = dirSizeBytes(runtimesDir)
+	// Keep the existing JSON field for frontend compatibility, but attribute all
+	// remaining DataRoot usage (runtimes, config, cache, releases, etc.) to Reims-Go.
+	out.RuntimesBytes = dirSizeBytes(dataRoot) - out.VMsBytes - out.InstallersBytes
+	if out.RuntimesBytes < 0 {
+		out.RuntimesBytes = 0
+	}
 	out.TotalBytes = out.VMsBytes + out.InstallersBytes + out.RuntimesBytes
 	return out
 }

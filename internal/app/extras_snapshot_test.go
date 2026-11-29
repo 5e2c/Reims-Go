@@ -49,13 +49,16 @@ func TestSanitizeVMNoteAndStorageBreakdown(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(vms, "mac-b"), 0o755)
 	_ = os.MkdirAll(inst, 0o755)
 	_ = os.MkdirAll(rtDir, 0o755)
+	_ = os.MkdirAll(filepath.Join(root, "cache"), 0o755)
 	_ = os.WriteFile(filepath.Join(vms, "mac-a", "disk.qcow2"), make([]byte, 200), 0o644)
 	_ = os.WriteFile(filepath.Join(vms, "mac-b", "disk.qcow2"), make([]byte, 500), 0o644)
 	_ = os.WriteFile(filepath.Join(inst, "tahoe.img"), make([]byte, 1000), 0o644)
 	_ = os.WriteFile(filepath.Join(rtDir, "qemu.exe"), make([]byte, 300), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "cache", "download.tmp"), make([]byte, 75), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "reims-go.json"), make([]byte, 25), 0o644)
 
-	bd := computeStorageBreakdown(vms, inst, rtDir, "")
-	if bd.VMsBytes != 700 || bd.InstallersBytes != 1000 || bd.RuntimesBytes != 300 || bd.TotalBytes != 2000 {
+	bd := computeStorageBreakdown(root, vms, inst, "")
+	if bd.VMsBytes != 700 || bd.InstallersBytes != 1000 || bd.RuntimesBytes != 400 || bd.TotalBytes != 2100 {
 		t.Fatalf("breakdown = %+v", bd)
 	}
 	if len(bd.VMs) != 2 || bd.VMs[0].Name != "mac-b" || bd.VMs[0].Bytes != 500 {
