@@ -173,4 +173,4 @@ reims-runtime-<commit>/
   - **内容**：`repo.msys2.org/mingw/sources/` 上原样的 `<base>-<version>.src.tar.zst`，内含 PKGBUILD、上游源码和 MSYS2 的补丁。每个都附 `.sig` 签名文件；打包时用 `gpgv` 和 MSYS2 密钥逐个校验，校验不过就停止。同时附一份 README，列出全部 55 个包的许可证，以及哪些附了源码。
   - **`runtime-3731afd` 的结果**：22 个源码包，110 MB，签名全部通过。下载的源码缓存在 `D:\Data\reims-go\releases\msys2-sources-cache`，下次打包会复用。
 
-`reims-go` 外壳用 MIT，前提是它和这些组件只通过独立进程交互，不链接它们。
+`reims-go` 外壳用 Apache-2.0，前提是它和这些组件只通过独立进程交互，不链接它们。

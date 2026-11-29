@@ -30,7 +30,7 @@
 
 ## 开源合规边界
 
-- `reims-go` 自身代码（Go 后端 + 前端外壳）采用 **MIT** 协议，见 [`LICENSE`](LICENSE)。
+- `reims-go` 自身代码（Go 后端 + 前端外壳）采用 **Apache-2.0** 协议，见 [`LICENSE`](LICENSE)。
 - 运行时组件（`qemu-system-x86_64.exe` 为 GPLv2，`reims-ctl` / `reims-vgpu` / `metal2vulkan` 为 `GPL-2.0-or-later OR LGPL-3.0-or-later`，以及 CLANG64/libva 动态库）以**独立子进程与独立运行时压缩包**形态集成。发布二进制时必须同时提供**对应源码包**（含本地补丁，只给上游链接不够）和完整许可证文本（`NOTICE.md` / `licenses/`），见 `docs/portable-runtime-spec.md` 第 7 节。
 - 不打包、不托管任何 Apple 系统文件；macOS 恢复镜像一律由用户端运行 `reims-util` 直连 Apple 服务器拉取或本地导入。
 - macOS 的软件许可只允许在 Apple 硬件上虚拟化。上游也处在同样的位置，但一键工具公开发布会放大风险。**是否公开发布由人决定**，在此之前 Release 保持私有。

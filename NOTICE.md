@@ -1,9 +1,9 @@
 # Third-Party Notices
 
-`Reims-Go` itself (Go backend and desktop frontend) is licensed under the MIT
-License (see `LICENSE`). That license applies to Reims-Go's own code only and
-is separate from the portable runtime bundle it invokes as an external child
-process.
+`Reims-Go` itself (Go backend and desktop frontend) is licensed under the Apache
+License, Version 2.0 (see `LICENSE`). That license applies to Reims-Go's own code
+only and is separate from the portable runtime bundle it invokes as an external
+child process.
 
 The portable runtime bundle (`reims-runtime-win-x64-<commit>.tar.zst`) contains
 precompiled binaries built from the following upstream open-source projects.

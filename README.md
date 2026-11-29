@@ -132,7 +132,7 @@ reims-go vm start macos-tahoe | Out-Host      # 启动虚拟机（交给托盘�
 
 ## 许可与声明
 
-- **开源协议**：Reims-Go 本体采用 [MIT](./LICENSE) 协议；独立调用的便携运行时组件及其许可证见 [`NOTICE.md`](./NOTICE.md)，每个运行时 Release 均附带对应源码包。
+- **开源协议**：Reims-Go 本身采用 [Apache-2.0](./LICENSE) 协议。运行时里的 QEMU 等组件作为独立程序随附，各自的许可证见 [`NOTICE.md`](./NOTICE.md)；每个运行时 Release 都附带对应的源码包。
 - **关于 macOS**：Reims-Go 不包含、不分发任何 Apple 系统文件，安装包由本机直连 Apple 服务器获取。**macOS 软件许可协议仅允许在 Apple 硬件上虚拟化**，在非 Apple 硬件上使用请自行评估合规责任。本项目与 Apple Inc. 无关，macOS 为 Apple Inc. 注册商标。
 
 ## 友情链接
