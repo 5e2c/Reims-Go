@@ -42,6 +42,12 @@ func main() {
 		MinWidth:  920,
 		MinHeight: 600,
 		Frameless: true,
+		DragAndDrop: &options.DragAndDrop{
+			EnableFileDrop:     true,
+			DisableWebViewDrop: true,
+			CSSDropProperty:    "--wails-drop-target",
+			CSSDropValue:       "drop",
+		},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

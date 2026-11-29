@@ -5,8 +5,10 @@ package host
 import (
 	"encoding/binary"
 	"fmt"
+	"math/bits"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -20,6 +22,8 @@ var (
 	procDeviceIoControl                  = kernel32.NewProc("DeviceIoControl")
 	procOpenProcess                      = kernel32.NewProc("OpenProcess")
 	procSetProcessAffinityMask           = kernel32.NewProc("SetProcessAffinityMask")
+	procGetProcessAffinityMask           = kernel32.NewProc("GetProcessAffinityMask")
+	procSetProcessInformation            = kernel32.NewProc("SetProcessInformation")
 	procCloseHandle                      = kernel32.NewProc("CloseHandle")
 
 	advapi32             = syscall.NewLazyDLL("advapi32.dll")
@@ -37,8 +41,12 @@ const (
 	regSZ                   = 1
 	regExpandSZ             = 2
 	regMultiSZ              = 7
-	processSetInformation   = 0x0200
-	whvCapHypervisorPresent = 0x00000001
+	processSetInformation          = 0x0200
+	processQueryLimitedInformation = 0x1000
+	processPowerThrottlingClass    = 4
+	powerThrottlingCurrentVersion  = 1
+	powerThrottlingExecutionSpeed  = 0x1
+	whvCapHypervisorPresent        = 0x00000001
 )
 
 type memoryStatusEx struct {
@@ -84,6 +92,10 @@ func Inspect(dataRoot string) Report {
 			rep.NonLPEMaskHex = fmt.Sprintf("0x%X", topo.nonLPEMask)
 			rep.NonLPELogicalCPUs = topo.nonLPELPs
 		}
+		rep.CPUTopology = topo.cpus
+	}
+	if len(rep.CPUTopology) == 0 {
+		rep.CPUTopology = DefaultCPUTopology(rep.LogicalCPUs)
 	}
 	if totalGB, availGB, ok := probeMemoryGB(); ok {
 		rep.TotalRAMGB = totalGB
@@ -110,8 +122,13 @@ func Inspect(dataRoot string) Report {
 	return rep
 }
 
-// PinProcessToPCores restricts the given PID's affinity mask to P-cores.
+// PinProcessToPCores restricts the given PID's affinity mask to the given bitmask.
 func PinProcessToPCores(pid uint32, mask uint64) error {
+	return SetProcessAffinityMask(pid, mask)
+}
+
+// SetProcessAffinityMask sets the Win32 processor affinity mask for pid.
+func SetProcessAffinityMask(pid uint32, mask uint64) error {
 	if mask == 0 {
 		return fmt.Errorf("invalid affinity mask 0")
 	}
@@ -123,6 +140,60 @@ func PinProcessToPCores(pid uint32, mask uint64) error {
 	r, _, err := procSetProcessAffinityMask.Call(h, uintptr(mask))
 	if r == 0 {
 		return fmt.Errorf("SetProcessAffinityMask(%d, 0x%X): %w", pid, mask, err)
+	}
+	return nil
+}
+
+// GetProcessAffinityMask reads the current process and system affinity masks for pid.
+func GetProcessAffinityMask(pid uint32) (uint64, uint64, error) {
+	h, _, err := procOpenProcess.Call(uintptr(processQueryLimitedInformation), 0, uintptr(pid))
+	if h == 0 {
+		return 0, 0, fmt.Errorf("OpenProcess(%d): %w", pid, err)
+	}
+	defer procCloseHandle.Call(h)
+	var procMask, sysMask uintptr
+	r, _, err := procGetProcessAffinityMask.Call(
+		h,
+		uintptr(unsafe.Pointer(&procMask)),
+		uintptr(unsafe.Pointer(&sysMask)),
+	)
+	if r == 0 {
+		return 0, 0, fmt.Errorf("GetProcessAffinityMask(%d): %w", pid, err)
+	}
+	return uint64(procMask), uint64(sysMask), nil
+}
+
+type processPowerThrottlingState struct {
+	Version     uint32
+	ControlMask uint32
+	StateMask   uint32
+}
+
+// DisableProcessPowerThrottling opts pid out of Windows EcoQoS execution-speed
+// power throttling so background / unfocused QEMU threads are not parked onto
+// efficiency or LP-E cores by the scheduler.
+func DisableProcessPowerThrottling(pid uint32) error {
+	if err := procSetProcessInformation.Find(); err != nil {
+		return err
+	}
+	h, _, err := procOpenProcess.Call(uintptr(processSetInformation), 0, uintptr(pid))
+	if h == 0 {
+		return fmt.Errorf("OpenProcess(%d): %w", pid, err)
+	}
+	defer procCloseHandle.Call(h)
+	state := processPowerThrottlingState{
+		Version:     powerThrottlingCurrentVersion,
+		ControlMask: powerThrottlingExecutionSpeed,
+		StateMask:   0,
+	}
+	r, _, err := procSetProcessInformation.Call(
+		h,
+		uintptr(processPowerThrottlingClass),
+		uintptr(unsafe.Pointer(&state)),
+		uintptr(unsafe.Sizeof(state)),
+	)
+	if r == 0 {
+		return fmt.Errorf("SetProcessInformation(ProcessPowerThrottling, %d): %w", pid, err)
 	}
 	return nil
 }
@@ -194,6 +265,7 @@ type hybridTopology struct {
 	pLPs       []int
 	eLPs       []int
 	nonLPELPs  []int
+	cpus       []LogicalCPUInfo
 }
 
 func probeHybridTopology() (topo hybridTopology, ok bool) {
@@ -240,22 +312,43 @@ func probeHybridTopology() (topo hybridTopology, ok bool) {
 		return
 	}
 	hasThreeTiers := len(effSet) >= 3
+	isHybrid := len(effSet) >= 2
 	topo.phys = len(cores)
 	var eMask uint64
-	for _, c := range cores {
+	for coreIdx, c := range cores {
+		tier := "standard"
 		switch {
 		case c.eff == maxEff:
 			topo.pCount++
 			topo.pMask |= c.mask
 			topo.nonLPEMask |= c.mask
+			if isHybrid {
+				tier = "p"
+			}
 		case hasThreeTiers && c.eff == minEff:
 			topo.lpeCount++
+			tier = "lpe"
 		default:
 			topo.eCount++
 			eMask |= c.mask
 			topo.nonLPEMask |= c.mask
+			tier = "e"
+		}
+		smt := bits.OnesCount64(c.mask) > 1
+		for i := 0; i < 64; i++ {
+			if c.mask&(uint64(1)<<uint(i)) != 0 {
+				topo.cpus = append(topo.cpus, LogicalCPUInfo{
+					Index:     i,
+					CoreIndex: coreIdx,
+					Tier:      tier,
+					SMT:       smt,
+				})
+			}
 		}
 	}
+	sort.Slice(topo.cpus, func(i, j int) bool {
+		return topo.cpus[i].Index < topo.cpus[j].Index
+	})
 	if !hasThreeTiers {
 		topo.nonLPEMask = 0
 	}

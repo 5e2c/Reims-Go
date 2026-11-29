@@ -20,6 +20,7 @@ export type DisplayInfo = host.DisplayInfo
 export type DisplayPreset = host.DisplayPreset
 export type AudioInfo = host.AudioInfo
 export type WHPXCapabilities = host.WHPXCapabilities
+export type LogicalCPUInfo = host.LogicalCPUInfo
 
 export type GPUInfo = Model<host.GPUInfo> & {
   kind: 'discrete' | 'integrated' | 'virtual' | 'unknown'
@@ -65,11 +66,23 @@ export type AppUpdateInfo = version.UpdateInfo
 export type VMDetail = reims.VMDetail
 export type VMStats = app.VMStats
 export type DriveShareSettings = Model<app.DriveShareSettings>
+export type VMAffinityMode = 'auto' | 'all' | 'pcores' | 'non_lpe' | 'custom'
+export type VMAffinityUpdate = {
+  mode: VMAffinityMode
+  cpus?: number[]
+  disable_eco_qos: boolean
+}
+export type VMAffinityStatus = Omit<Model<app.VMAffinityStatus>, 'mode' | 'effective_mode'> & {
+  mode: VMAffinityMode
+  effective_mode: VMAffinityMode
+}
 /** One frame of a VM's screen (internal/app/thumbnail_flow.go). Empty data_url: none yet. */
 export type VMThumbnail = app.VMThumbnail
 export type ValidationIssue = reims.ValidationIssue
 export type DiskResizeResult = reims.DiskResizeResult
 export type DiskCompactResult = reims.DiskCompactResult
+export type DiskSnapshot = reims.DiskSnapshot
+export type StorageBreakdown = Model<app.StorageBreakdown>
 export type SetOpts = reims.SetOpts
 
 export type CreateOpts = Model<reims.CreateOpts> & {

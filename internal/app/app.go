@@ -221,6 +221,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		watchExits(ctx, vms, exitWatched, a.wakePoll)
 		type pinCandidate struct {
 			name string
+			dir  string
 			pid  int
 		}
 		var toPin []pinCandidate
@@ -252,11 +253,9 @@ func (a *App) pollVMs(ctx context.Context) {
 					}
 				}
 			}
-			if autoPin && vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
-				if cachedHost.HasHybridCores && cachedHost.PCoreMask > 0 {
-					pinnedPIDs[*vm.PID] = true
-					toPin = append(toPin, pinCandidate{name: vm.Name, pid: *vm.PID})
-				}
+			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
+				pinnedPIDs[*vm.PID] = true
+				toPin = append(toPin, pinCandidate{name: vm.Name, dir: vm.Dir, pid: *vm.PID})
 			}
 			fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
 		}
@@ -279,12 +278,18 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		for _, cand := range toPin {
 			vmCPUs := 0
+			vmDir := cand.dir
 			if c, cerr := a.client(); cerr == nil {
 				if det, derr := c.Show(ctx, cand.name); derr == nil {
 					vmCPUs = det.CPUs
+					if vmDir == "" {
+						vmDir = det.Directory
+					}
 				}
 			}
-			a.emitLog(cand.name, vmstart.PinQEMU(loc, cachedHost, cand.pid, vmCPUs))
+			if line, _ := vmstart.ApplyVMAffinity(loc, cachedHost, vmDir, autoPin, cand.pid, vmCPUs, false); line != "" {
+				a.emitLog(cand.name, line)
+			}
 		}
 		if sig != lastSig {
 			lastSig = sig

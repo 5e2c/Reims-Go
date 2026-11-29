@@ -1,3 +1,4 @@
+import * as Alert from '@radix-ui/react-alert-dialog'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
   Activity,
@@ -5,29 +6,37 @@ import {
   AppWindow,
   Archive,
   Camera,
+  Check,
   ChevronRight,
+  Code2,
   Copy,
   CopyPlus,
   Cpu,
   Disc,
   Ellipsis,
+  FileCode2,
   FolderOpen,
   Globe,
   HardDrive,
+  History,
   Info,
   Keyboard,
   LifeBuoy,
   MemoryStick,
   Monitor,
   Network,
+  Pencil,
   Play,
+  Plus,
   Power,
+  RotateCcw,
   RotateCw,
   Settings,
   Square,
   Terminal,
   Trash,
   Upload,
+  UserRound,
 } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
@@ -35,8 +44,8 @@ import {
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel, guestLangLabel,
   parseMemoryGB, pendingChangeText, splitLangLabel, sshCommand,
 } from '../lib/format'
-import { HostReport, Locale, PendingChange, VMDetail, VMStats, VMThumbnail } from '../types'
-import { api, optionalApi } from '../wails'
+import { DiskSnapshot, HostReport, Locale, PendingChange, VMDetail, VMStats, VMThumbnail } from '../types'
+import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
 
@@ -45,8 +54,8 @@ export type VMAction =
   | 'stop'
   | 'forceStop'
   | 'restart'
-  | 'showWindow'
-  | 'copyScreenshot'
+  | 'focus'
+  | 'screenshot'
   | 'eject'
   | 'finishInstall'
   | 'enterRecovery'
@@ -68,9 +77,6 @@ const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
 
-/** Whether the running backend can bring a VM's window to the front. */
-export const canShowVMWindow = () => !!optionalApi('FocusVMWindow')
-
 interface Props {
   locale: Locale
   name: string
@@ -82,6 +88,7 @@ interface Props {
   busyAction?: VMAction
   onAction: (action: VMAction) => void
   onSettings: () => void
+  onOpenAffinity: () => void
   onDelete: () => void
   onViewLogs: () => void
   onCopy: (text: string) => void
@@ -89,6 +96,9 @@ interface Props {
   onToggleBorderless: (enabled: boolean) => void
   onTogglePreventSleep: (enabled: boolean) => void
   onDeliverFile: () => void
+  onToast: (title: string) => void
+  onError: (title: string, e: unknown) => void
+  dropping?: boolean
 }
 
 type Tone = '' | ' warn' | ' high'
@@ -105,14 +115,12 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, state, detail, stats, host, pending, busyAction, onAction, onSettings, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile,
+  locale, name, state, detail, stats, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
   const running = state === 'running'
   const transitioning = state === 'starting' || state === 'stopping'
-  const canShow = canShowVMWindow()
-  const canScreenshot = !!optionalApi('CopyVMScreenshot')
 
   // Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
   // runs, otherwise the last frame saved. Skipped while this window is hidden;
@@ -129,6 +137,151 @@ export const VMPage: React.FC<Props> = ({
     const timer = running ? window.setInterval(pull, 15000) : undefined
     return () => { live = false; if (timer) window.clearInterval(timer) }
   }, [name, running])
+
+  // Optional single-line VM note (.reims-go-note)
+  const [note, setNote] = useState('')
+  const [editingNote, setEditingNote] = useState(false)
+  const [noteDraft, setNoteDraft] = useState('')
+  useEffect(() => {
+    let live = true
+    setEditingNote(false)
+    api.GetVMNote(name).then((n) => { if (live) setNote(n ?? '') }).catch(() => { if (live) setNote('') })
+    return () => { live = false }
+  }, [name])
+  const saveNote = async () => {
+    const cleaned = noteDraft.trim()
+    setEditingNote(false)
+    if (cleaned === note) return
+    try {
+      await api.SetVMNote(name, cleaned)
+      setNote(cleaned)
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    }
+  }
+
+  // Remembered SSH username (.reims-go-ssh-user)
+  const [sshUser, setSshUser] = useState('')
+  const [sshUserDialog, setSshUserDialog] = useState(false)
+  const [sshUserDraft, setSshUserDraft] = useState('')
+  useEffect(() => {
+    let live = true
+    api.GetVMSSHUser(name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
+    return () => { live = false }
+  }, [name])
+
+  const openSSHTerminal = () => {
+    api.OpenSSHTerminal(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+  }
+  const writeSSHConfig = () => {
+    api.WriteSSHConfig(name, sshUser)
+      .then((alias) => onToast(tr('toastSSHConfigWritten', { alias })))
+      .catch((e) => onError(tr('failSSH'), e))
+  }
+  const openVSCodeSSH = () => {
+    api.OpenVSCodeSSH(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+  }
+  const saveSSHUser = async () => {
+    const next = sshUserDraft.trim()
+    setSshUserDialog(false)
+    try {
+      await api.SetVMSSHUser(name, next)
+      setSshUser(next)
+      onToast(tr('toastSSHUserSaved'))
+    } catch (e) {
+      onError(tr('failSSH'), e)
+    }
+  }
+
+  // Interactive install guide step checkboxes (persisted per VM in localStorage)
+  const guideKey = `reims-go-guide:${name}`
+  const [doneSteps, setDoneSteps] = useState<number[]>([])
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(guideKey)
+      setDoneSteps(raw ? JSON.parse(raw) : [])
+    } catch {
+      setDoneSteps([])
+    }
+  }, [guideKey])
+  const toggleGuideStep = (step: number) => {
+    setDoneSteps((prev) => {
+      const next = prev.includes(step) ? prev.filter((x) => x !== step) : [...prev, step]
+      try { localStorage.setItem(guideKey, JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
+
+  // Offline qcow2 restore points (snapshot_flow.go)
+  const isQcow2 = !!detail && /\.qcow2$/i.test(detail.disk ?? '')
+  const showSnapshots = !!detail && !detail.has_installer && !detail.recovery_mode && isQcow2
+  const [snapshots, setSnapshots] = useState<DiskSnapshot[]>([])
+  const [creatingSnap, setCreatingSnap] = useState(false)
+  const [snapDraft, setSnapDraft] = useState('')
+  const [snapBusy, setSnapBusy] = useState('')
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null)
+
+  const loadSnapshots = () => {
+    if (!showSnapshots) { setSnapshots([]); return }
+    api.ListSnapshots(name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
+  }
+  useEffect(() => {
+    setCreatingSnap(false)
+    setSnapDraft('')
+    setRestoreTarget(null)
+    loadSnapshots()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, showSnapshots, state])
+
+  const handleCreateSnapshot = async () => {
+    const label = snapDraft.trim()
+    if (!label) return
+    setSnapBusy('create')
+    try {
+      await api.CreateSnapshot(name, label)
+      setSnapDraft('')
+      setCreatingSnap(false)
+      onToast(tr('toastSnapshotCreated', { name: label }))
+      loadSnapshots()
+    } catch (e) {
+      onError(tr('failSnapshot'), e)
+    } finally {
+      setSnapBusy('')
+    }
+  }
+  const handleRestoreSnapshot = async (snapName: string) => {
+    setRestoreTarget(null)
+    setSnapBusy(`restore:${snapName}`)
+    try {
+      await api.RestoreSnapshot(name, snapName)
+      onToast(tr('toastSnapshotRestored', { name: snapName }))
+      loadSnapshots()
+    } catch (e) {
+      onError(tr('failSnapshot'), e)
+    } finally {
+      setSnapBusy('')
+    }
+  }
+  const handleDeleteSnapshot = async (snapName: string) => {
+    setSnapBusy(`delete:${snapName}`)
+    try {
+      await api.DeleteSnapshot(name, snapName)
+      onToast(tr('toastSnapshotDeleted', { name: snapName }))
+      loadSnapshots()
+    } catch (e) {
+      onError(tr('failSnapshot'), e)
+    } finally {
+      setSnapBusy('')
+    }
+  }
+  const formatSnapTime = (sec: number) => {
+    if (!sec) return ''
+    try {
+      return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(sec * 1000))
+    } catch {
+      return ''
+    }
+  }
 
   // One primary action per state (docs/ui-redesign.md §3.2): Start while
   // stopped, Show Window while running. Ctrl+Enter triggers it (App.tsx).
@@ -147,15 +300,13 @@ export const VMPage: React.FC<Props> = ({
   } else if (state === 'stopping') {
     primary = <Button busy>{tr('state_stopping')}</Button>
   } else if (running) {
-    if (canShow) {
-      primary = (
-        <Tip label={tr('showWindow')} shortcut={PRIMARY_SHORTCUT}>
-          <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'showWindow'} disabled={busy} onClick={() => onAction('showWindow')}>
-            {tr('showWindow')}
-          </Button>
-        </Tip>
-      )
-    }
+    primary = (
+      <Tip label={tr('showWindow')} shortcut={PRIMARY_SHORTCUT}>
+        <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
+          {tr('showWindow')}
+        </Button>
+      </Tip>
+    )
     secondary = (
       <Button icon={<Square size={12} aria-hidden="true" />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
     )
@@ -187,11 +338,9 @@ export const VMPage: React.FC<Props> = ({
               <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('type')}>
                 <Keyboard size={14} /> {tr('typeClipboard')}
               </Menu.Item>
-              {canScreenshot && (
-                <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('copyScreenshot')}>
-                  <Camera size={14} /> {tr('copyScreenshot')}
-                </Menu.Item>
-              )}
+              <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('screenshot')}>
+                <Camera size={14} /> {tr('copyScreenshot')}
+              </Menu.Item>
               <Menu.Separator className="menu-sep" />
             </>
           )}
@@ -211,6 +360,9 @@ export const VMPage: React.FC<Props> = ({
                   </Menu.Item>
                 </>
               )}
+              <Menu.Item className="menu-item" onSelect={onOpenAffinity}>
+                <Cpu size={14} /> {tr('affinityMenu')}
+              </Menu.Item>
               <Menu.Separator className="menu-sep" />
             </>
           )}
@@ -308,19 +460,57 @@ export const VMPage: React.FC<Props> = ({
   }
 
   const pillClass = running ? ' is-running' : state === 'broken' ? ' is-broken' : transitioning ? ' is-busy' : ''
+  const dropStyle = detail && !installing
+    ? ({ '--wails-drop-target': 'drop' } as React.CSSProperties)
+    : undefined
 
   return (
-    <div className="page vm-page">
+    <div className="page vm-page vm-page-drop" style={dropStyle}>
+      {dropping && (
+        <div className="drop-banner" role="status" aria-live="polite">
+          <Upload size={16} aria-hidden="true" />
+          <span>{tr('dropFilesHint')}</span>
+        </div>
+      )}
       <section className="vm-hero" aria-labelledby="vm-name">
         <VMScreen
           thumb={thumb}
           running={running}
           startLabel={tr('start')}
           showLabel={tr('showWindow')}
+          shotLabel={tr('copyScreenshot')}
           onStart={state === 'stopped' && !busy ? () => onAction('start') : undefined}
-          onShow={running && canShow && !busy ? () => onAction('showWindow') : undefined}
+          onShow={running && !busy ? () => onAction('focus') : undefined}
+          onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
         />
         <h1 className="vm-hero-name" id="vm-name">{name}</h1>
+        <div className="vm-note-row">
+          {editingNote ? (
+            <input
+              className="vm-note-input"
+              value={noteDraft}
+              maxLength={120}
+              placeholder={tr('vmNotePlaceholder')}
+              aria-label={tr('vmNoteEdit')}
+              autoFocus
+              onChange={(e) => setNoteDraft(e.target.value)}
+              onBlur={() => void saveNote()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); void saveNote() }
+                if (e.key === 'Escape') { e.preventDefault(); setEditingNote(false) }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="vm-note-btn"
+              onClick={() => { setNoteDraft(note); setEditingNote(true) }}
+            >
+              <Pencil size={11} aria-hidden="true" />
+              <span>{note || tr('vmNotePlaceholder')}</span>
+            </button>
+          )}
+        </div>
         <div className={`vm-hero-pill${pillClass}`} role="status">
           <StatusShape kind={statusKind(state)} />
           <span>{tr(`state_${state}` as I18nKey)}</span>
@@ -428,9 +618,23 @@ export const VMPage: React.FC<Props> = ({
             {tr('finishInstall')}
           </Button>
         )
-        const step = (n: number, body: React.ReactNode) => (
-          <li className="guide-step"><span className="guide-step-num">{n}</span><span className="guide-step-body">{body}</span></li>
-        )
+        // Each step's number is a checkbox the user ticks off (kept per VM).
+        const step = (n: number, body: React.ReactNode) => {
+          const done = doneSteps.includes(n)
+          return (
+            <li className={`guide-step${done ? ' is-done' : ''}`}>
+              <button
+                type="button"
+                className={`guide-step-btn${done ? ' done' : ''}`}
+                aria-pressed={done}
+                onClick={() => toggleGuideStep(n)}
+              >
+                {done ? <Check size={12} aria-hidden="true" /> : n}
+              </button>
+              <span className="guide-step-body">{body}</span>
+            </li>
+          )
+        }
         return (
           <section className="card" aria-labelledby="guide-title">
             <h2 className="card-title" id="guide-title">
@@ -514,6 +718,7 @@ export const VMPage: React.FC<Props> = ({
           gtStatus = tr('gtStatusNone'); gtTip = tr('gtNotInstalledDesc')
         }
         const showInstallCmd = detail.guest_tools_attached && (!gtConnected || needsUpgrade)
+        const sshText = sshUser ? `ssh -p ${detail.ssh_port} ${sshUser}@127.0.0.1` : sshCommand(detail.ssh_port)
 
         return (
           <section className="section" aria-labelledby="conn-title">
@@ -526,9 +731,35 @@ export const VMPage: React.FC<Props> = ({
                   </div>
                   <div className="conn-ctrl">
                     <div className="ssh-pill">
-                      <code>{sshCommand(detail.ssh_port)}</code>
-                      <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(sshCommand(detail.ssh_port))} />
+                      <code>{sshText}</code>
+                      <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(sshText)} />
                     </div>
+                    <Button icon={<Terminal size={13} aria-hidden="true" />} onClick={openSSHTerminal}>
+                      {tr('sshOpenTerminal')}
+                    </Button>
+                    <Menu.Root>
+                      <Tip label={tr('sshMore')}>
+                        <Menu.Trigger asChild>
+                          <button type="button" className="icon-btn sm" aria-label={tr('sshMore')}>
+                            <Ellipsis size={14} />
+                          </button>
+                        </Menu.Trigger>
+                      </Tip>
+                      <Menu.Portal>
+                        <Menu.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
+                          <Menu.Item className="menu-item" onSelect={writeSSHConfig}>
+                            <FileCode2 size={14} /> {tr('sshWriteConfig')}
+                          </Menu.Item>
+                          <Menu.Item className="menu-item" onSelect={openVSCodeSSH}>
+                            <Code2 size={14} /> {tr('sshOpenVSCode')}
+                          </Menu.Item>
+                          <Menu.Separator className="menu-sep" />
+                          <Menu.Item className="menu-item" onSelect={() => { setSshUserDraft(sshUser); setSshUserDialog(true) }}>
+                            <UserRound size={14} /> {tr('sshSetUser')}
+                          </Menu.Item>
+                        </Menu.Content>
+                      </Menu.Portal>
+                    </Menu.Root>
                   </div>
                 </div>
               )}
@@ -608,6 +839,86 @@ export const VMPage: React.FC<Props> = ({
         )
       })()}
 
+      {showSnapshots && (
+        <section className="section">
+          <div className="section-title">
+            <span className="hstack">
+              <History size={14} aria-hidden="true" />
+              <span>{tr('snapshotsTitle')}</span>
+              <span className="snap-meta-hint">· {tr('snapshotHint')}</span>
+            </span>
+            <Tip label={running || transitioning ? tr('snapshotStopFirst') : tr('snapshotCreate')}>
+              <span>
+                <Button
+                  variant="ghost"
+                  icon={<Plus size={13} aria-hidden="true" />}
+                  disabled={running || transitioning || !!snapBusy}
+                  onClick={() => setCreatingSnap((v) => !v)}
+                >
+                  {tr('snapshotCreate')}
+                </Button>
+              </span>
+            </Tip>
+          </div>
+          <div className="conn-list">
+            {creatingSnap && (
+              <div className="snap-create-bar">
+                <input
+                  className="input"
+                  value={snapDraft}
+                  maxLength={64}
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder={tr('snapshotNamePlaceholder')}
+                  autoFocus
+                  onChange={(e) => setSnapDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && snapDraft.trim()) { e.preventDefault(); void handleCreateSnapshot() }
+                    if (e.key === 'Escape') { e.preventDefault(); setCreatingSnap(false) }
+                  }}
+                />
+                <Button variant="primary" busy={snapBusy === 'create'} disabled={!snapDraft.trim() || !!snapBusy} onClick={() => void handleCreateSnapshot()}>
+                  {tr('save')}
+                </Button>
+                <Button variant="ghost" onClick={() => setCreatingSnap(false)}>{tr('cancel')}</Button>
+              </div>
+            )}
+            {snapshots.length === 0 ? (
+              <div className="conn-row">
+                <span className="conn-meta">{tr('snapshotEmpty')}</span>
+              </div>
+            ) : (
+              snapshots.map((s) => (
+                <div className="conn-row" key={s.id || s.name}>
+                  <div className="conn-main">
+                    <span className="conn-title">{s.name}</span>
+                    {s.created_at > 0 && <span className="conn-meta tnum">{formatSnapTime(s.created_at)}</span>}
+                  </div>
+                  <div className="conn-ctrl">
+                    <Button
+                      icon={<RotateCcw size={13} aria-hidden="true" />}
+                      busy={snapBusy === `restore:${s.name}`}
+                      disabled={running || transitioning || !!snapBusy}
+                      onClick={() => setRestoreTarget(s.name)}
+                    >
+                      {tr('snapshotRestore')}
+                    </Button>
+                    <IconButton
+                      small
+                      label={tr('snapshotDelete')}
+                      icon={<Trash size={14} />}
+                      busy={snapBusy === `delete:${s.name}`}
+                      disabled={running || transitioning || !!snapBusy}
+                      onClick={() => void handleDeleteSnapshot(s.name)}
+                    />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
       {detail && (
         <details className="tech">
           <summary><ChevronRight size={14} aria-hidden="true" /> {tr('techInfo')}</summary>
@@ -642,24 +953,81 @@ export const VMPage: React.FC<Props> = ({
           <kbd>Ctrl+Alt+Win</kbd> {tr('shortcutBarRelease')}
         </p>
       ) : null)}
+
+      {sshUserDialog && (
+        <Alert.Root open onOpenChange={(open) => { if (!open) setSshUserDialog(false) }}>
+          <Alert.Portal>
+            <Alert.Overlay className="overlay" />
+            <Alert.Content className="dialog sm">
+              <div className="dialog-body">
+                <Alert.Title className="dialog-title">{tr('sshUserTitle')}</Alert.Title>
+                <Alert.Description className="dialog-desc">{tr('sshUserDesc')}</Alert.Description>
+                <div className="field field-spaced">
+                  <input
+                    className="input mono"
+                    value={sshUserDraft}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder={tr('sshUserPlaceholder')}
+                    autoFocus
+                    onChange={(e) => setSshUserDraft(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveSSHUser() } }}
+                  />
+                </div>
+              </div>
+              <div className="dialog-foot">
+                <Alert.Cancel asChild><button type="button" className="btn">{tr('cancel')}</button></Alert.Cancel>
+                <Alert.Action asChild>
+                  <button type="button" className="btn btn-primary" onClick={() => void saveSSHUser()}>{tr('save')}</button>
+                </Alert.Action>
+              </div>
+            </Alert.Content>
+          </Alert.Portal>
+        </Alert.Root>
+      )}
+
+      {restoreTarget && (
+        <Alert.Root open onOpenChange={(open) => { if (!open) setRestoreTarget(null) }}>
+          <Alert.Portal>
+            <Alert.Overlay className="overlay" />
+            <Alert.Content className="dialog sm">
+              <div className="dialog-body">
+                <Alert.Title className="dialog-title">{tr('snapshotRestoreTitle', { name: restoreTarget })}</Alert.Title>
+                <Alert.Description className="dialog-desc">{tr('snapshotRestoreDesc')}</Alert.Description>
+              </div>
+              <div className="dialog-foot">
+                <Alert.Cancel asChild><button type="button" className="btn">{tr('cancel')}</button></Alert.Cancel>
+                <Alert.Action asChild>
+                  <button type="button" className="btn btn-danger" onClick={() => void handleRestoreSnapshot(restoreTarget)}>
+                    {tr('snapshotRestore')}
+                  </button>
+                </Alert.Action>
+              </div>
+            </Alert.Content>
+          </Alert.Portal>
+        </Alert.Root>
+      )}
     </div>
   )
 }
 
 /**
  * The VM's own screen as its picture (as UTM and Parallels do): live while it
- * runs (click to bring its window forward), the last frame dimmed while it is
- * stopped (hover shows a start button), and the iMac drawing until a frame
- * exists. Each new frame fades in over the previous one.
+ * runs (click to bring its window forward; a camera button copies a
+ * screenshot), the last frame dimmed while it is stopped (hover shows a start
+ * button), and the iMac drawing until a frame exists. Each new frame fades in
+ * over the previous one.
  */
 const VMScreen: React.FC<{
   thumb: VMThumbnail | null
   running: boolean
   startLabel: string
   showLabel: string
+  shotLabel: string
   onStart?: () => void
   onShow?: () => void
-}> = ({ thumb, running, startLabel, showLabel, onStart, onShow }) => {
+  onScreenshot?: () => void
+}> = ({ thumb, running, startLabel, showLabel, shotLabel, onStart, onShow, onScreenshot }) => {
   const prev = useRef<string>('')
   const shown = thumb?.data_url ?? ''
   const under = prev.current !== shown ? prev.current : ''
@@ -684,6 +1052,18 @@ const VMScreen: React.FC<{
           <div className={`vm-screen${running ? ' is-live' : ' is-idle'}`} style={under ? { backgroundImage: `url(${under})` } : undefined}>
             <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} />
             {running && <span className="vm-screen-live" aria-hidden="true" />}
+            {running && onScreenshot && (
+              <Tip label={shotLabel} side="left">
+                <button
+                  type="button"
+                  className="vm-screen-shot"
+                  aria-label={shotLabel}
+                  onClick={(e) => { e.stopPropagation(); onScreenshot() }}
+                >
+                  <Camera size={14} aria-hidden="true" />
+                </button>
+              </Tip>
+            )}
             {overlay}
           </div>
           <div className="vm-display-stand" aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { CreateWizard, WizardDraft } from './components/CreateWizard'
+import { AffinityDialog } from './components/AffinityDialog'
 import { DeleteDialog } from './components/DeleteDialog'
 import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
@@ -12,7 +13,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { Setup } from './components/Setup'
 import { HOST_ID, INSTALLERS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
-import { VMAction, VMPage, canShowVMWindow } from './components/VMPage'
+import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
@@ -20,18 +21,18 @@ import { currentTask, upsertTask } from './lib/tasks'
 import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail, VMStats } from './types'
 import { Tip, TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
-import { api, events, optionalApi } from './wails'
-import { WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
+import { api, events } from './wails'
+import { OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
 
 const failKey: Record<VMAction, I18nKey> = {
   start: 'failStart',
+  focus: 'failFocus',
+  screenshot: 'failScreenshot',
   stop: 'failStop',
   forceStop: 'failStop',
   restart: 'failRestart',
-  showWindow: 'failShowWindow',
-  copyScreenshot: 'failScreenshot',
   eject: 'failEject',
   finishInstall: 'failFinishInstall',
   enterRecovery: 'failEnterRecovery',
@@ -56,11 +57,14 @@ export const App: React.FC = () => {
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  const [affinityTarget, setAffinityTarget] = useState<string | null>(null)
+  const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [cloneSource, setCloneSource] = useState<string | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
+  const [dropping, setDropping] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
     try {
@@ -331,32 +335,11 @@ export const App: React.FC = () => {
     }
   }
 
-  const onVMAction = (action: VMAction) => {
-    if (selectedVM) vmAction(selectedVM.name, action)
-  }
-
-  // The state's own main action (Start, or Show Window while running), shared by
-  // Ctrl+Enter and a double-click in the sidebar.
-  const primaryAction = (name: string) => {
-    const vm = vms.find((v) => v.name === name)
-    if (!vm || busy[name]) return
-    const st = state?.transitions[name] ?? vm.state
-    if (st === 'stopped') vmAction(name, 'start')
-    else if (st === 'running' && canShowVMWindow()) vmAction(name, 'showWindow')
-  }
-
-  const vmAction = (name: string, action: VMAction) => {
-    const isRunning = vms.find((v) => v.name === name)?.state === 'running'
+  const onVMActionFor = (name: string, action: VMAction, isRunning: boolean) => {
     switch (action) {
-      case 'showWindow': {
-        const focus = optionalApi('FocusVMWindow')
-        return focus ? runVMAction(name, action, () => focus(name)) : undefined
-      }
-      case 'copyScreenshot': {
-        const shot = optionalApi('CopyVMScreenshot')
-        return shot ? runVMAction(name, action, () => shot(name), tr('toastScreenshotCopied')) : undefined
-      }
       case 'start': return runVMAction(name, action, () => api.StartVM(name))
+      case 'focus': return api.FocusVMWindow(name).catch((e) => fail(tr('failFocus'), e))
+      case 'screenshot': return runVMAction(name, action, () => api.CopyVMScreenshot(name), tr('toastScreenshotCopied'))
       case 'stop': return runVMAction(name, action, () => api.StopVM(name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => api.StopVM(name, true), tr('toastStopped', { name }))
       case 'restart': return runVMAction(name, action, () => api.RestartVM(name))
@@ -380,6 +363,32 @@ export const App: React.FC = () => {
         return api.OpenVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
       case 'delete': return setDeleteTarget(name)
     }
+  }
+
+  const onVMAction = (action: VMAction) => {
+    if (!selectedVM) return
+    return onVMActionFor(selectedVM.name, action, selectedVM.state === 'running')
+  }
+
+  const onSidebarContextAction = (name: string, action: VMAction | 'settings') => {
+    if (action === 'settings') {
+      setSelected(name)
+      api.GetVMDetail(name).then((d) => { setDetail(d); setShowSettings(true) }).catch((e) => fail(tr('failGeneric'), e))
+      return
+    }
+    const vm = vms.find((v) => v.name === name)
+    const st = state?.transitions[name] ?? vm?.state ?? 'stopped'
+    onVMActionFor(name, action, st === 'running')
+  }
+
+  // The state's own main action (Start, or Show Window while running), shared by
+  // Ctrl+Enter and a double-click in the sidebar.
+  const primaryAction = (name: string) => {
+    const vm = vms.find((v) => v.name === name)
+    if (!vm || busy[name]) return
+    const st = state?.transitions[name] ?? vm.state
+    if (st === 'stopped') onVMActionFor(name, 'start', false)
+    else if (st === 'running') onVMActionFor(name, 'focus', true)
   }
 
   const confirmDelete = (keepFiles: boolean) => {
@@ -501,7 +510,7 @@ export const App: React.FC = () => {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
-    if (showWizard || showSettings || deleteTarget || sendTextTarget) return
+    if (showWizard || showSettings || affinityTarget || deleteTarget || sendTextTarget) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
@@ -512,6 +521,47 @@ export const App: React.FC = () => {
     const h = (e: KeyboardEvent) => shortcutRef.current(e)
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
+  }, [])
+
+  // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
+  const dropTargetRef = useRef<{ name: string; ready: boolean }>({ name: '', ready: false })
+  dropTargetRef.current = {
+    name: selectedVM?.name ?? '',
+    ready: !!selectedVM && !!detail && !detail.has_installer && !detail.recovery_mode,
+  }
+  useEffect(() => {
+    let depth = 0
+    const onEnter = (e: DragEvent) => {
+      if (!dropTargetRef.current.ready) return
+      if (e.dataTransfer?.types?.includes('Files')) { depth++; setDropping(true) }
+    }
+    const onLeave = () => {
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDropping(false)
+    }
+    const onDropEnd = () => { depth = 0; setDropping(false) }
+    window.addEventListener('dragenter', onEnter)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('drop', onDropEnd)
+    OnFileDrop((_x, _y, paths) => {
+      depth = 0
+      setDropping(false)
+      const cur = dropTargetRef.current
+      if (!cur.ready || !cur.name || !paths || paths.length === 0) return
+      api.DeliverPathsToGuest(cur.name, paths)
+        .then((delivered) => {
+          if (!delivered || delivered.length === 0) return
+          if (delivered.length === 1) toasts.push({ kind: 'ok', title: tr('toastFileDelivered', { name: delivered[0] }) })
+          else toasts.push({ kind: 'ok', title: tr('toastFilesDelivered', { n: delivered.length }) })
+        })
+        .catch((e) => fail(tr('failGuestTools'), e))
+    }, true)
+    return () => {
+      window.removeEventListener('dragenter', onEnter)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('drop', onDropEnd)
+      OnFileDropOff()
+    }
   }, [])
 
   return (
@@ -568,6 +618,7 @@ export const App: React.FC = () => {
             onSelect={setSelected}
             onActivate={primaryAction}
             onNew={openWizard}
+            onVMContextAction={onSidebarContextAction}
             downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
           />
 
@@ -598,6 +649,7 @@ export const App: React.FC = () => {
                   busyAction={busy[selectedVM.name]}
                   onAction={onVMAction}
                   onSettings={() => setShowSettings(true)}
+                  onOpenAffinity={() => setAffinityTarget(selectedVM.name)}
                   onDelete={() => setDeleteTarget(selectedVM.name)}
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
                   onCopy={copy}
@@ -625,6 +677,9 @@ export const App: React.FC = () => {
                       })
                       .catch((e) => fail(tr('failGuestTools'), e))
                   }}
+                  onToast={(title) => toasts.push({ kind: 'ok', title })}
+                  onError={fail}
+                  dropping={dropping}
                 />
               ) : selected === SETTINGS_ID ? (
                 <AppSettingsPage
@@ -641,6 +696,7 @@ export const App: React.FC = () => {
                   state={state}
                   locale={locale}
                   onRefresh={refresh}
+                  onNewVM={openWizard}
                   onError={fail}
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
@@ -674,6 +730,7 @@ export const App: React.FC = () => {
             onCancelTask={cancelTask}
             host={state?.host}
             runningVMs={runningVMCount}
+            onCopy={copy}
           />
         )}
 
@@ -697,10 +754,36 @@ export const App: React.FC = () => {
             running={effectiveState === 'running'}
             onCopy={copy}
             onDiskChanged={refresh}
+            onOpenAffinity={() => setAffinityTarget(detail.name)}
+            affinityVersion={affinityVersion}
             onClose={() => setShowSettings(false)}
             onSaved={() => {
               setShowSettings(false)
               toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastSavedNextStart' : 'toastSaved') })
+              refresh()
+            }}
+          />
+        )}
+
+        {affinityTarget && state && (
+          <AffinityDialog
+            locale={locale}
+            vmName={affinityTarget}
+            vcpus={detail?.name === affinityTarget ? detail.cpus : 4}
+            host={state.host}
+            globalAutoPin={state.config.auto_pin_pcores}
+            onClose={() => setAffinityTarget(null)}
+            onApplied={(st) => {
+              setAffinityTarget(null)
+              setAffinityVersion((v) => v + 1)
+              const count = st.effective_cpus?.length ?? 0
+              const mask = st.live_mask_hex || st.effective_mask_hex || '0x0'
+              toasts.push({
+                kind: 'ok',
+                title: st.running
+                  ? tr('toastAffinityApplied', { count, mask })
+                  : tr('toastAffinitySaved'),
+              })
               refresh()
             }}
           />

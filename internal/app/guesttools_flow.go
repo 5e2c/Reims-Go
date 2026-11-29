@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
@@ -311,6 +312,43 @@ func (a *App) DeliverFileToGuest(name string) (string, error) {
 	if err != nil || picked == "" {
 		return "", err
 	}
+	return a.deliverHostFile(name, picked)
+}
+
+// DeliverPathsToGuest copies one or more dropped host file paths into
+// `<DataRoot>/shared/<vmName>`, skipping directories.
+func (a *App) DeliverPathsToGuest(name string, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	var delivered []string
+	var lastErr error
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		st, err := os.Stat(p)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if st.IsDir() {
+			continue
+		}
+		base, err := a.deliverHostFile(name, p)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		delivered = append(delivered, base)
+	}
+	if len(delivered) == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	return delivered, nil
+}
+
+func (a *App) deliverHostFile(name, picked string) (string, error) {
 	sharedDir := a.vmSharedDir(name)
 	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
 		return "", err

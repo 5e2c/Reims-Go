@@ -1,9 +1,11 @@
-import { Cpu, Download, Monitor, Plus, Settings } from 'lucide-react'
+import * as Ctx from '@radix-ui/react-context-menu'
+import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Monitor, Play, Plus, Power, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { api } from '../wails'
+import { VMAction } from './VMPage'
 
 export const HOST_ID = '__host__'
 export const INSTALLERS_ID = '__installers__'
@@ -19,6 +21,7 @@ interface Props {
   /** Double-click on a VM: its main action (start, or show its window). */
   onActivate?: (name: string) => void
   onNew: () => void
+  onVMContextAction?: (name: string, action: VMAction | 'settings') => void
   /** An installer download is running (busy dot on the Installers entry). */
   downloading?: boolean
 }
@@ -43,7 +46,10 @@ function useVMIcons(vms: VMListItem[], transitions: Record<string, string>) {
   return icons
 }
 
-export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, hostReady, onSelect, onActivate, onNew, downloading }) => {
+export const Sidebar: React.FC<Props> = ({
+  locale, vms, transitions, selected, hostReady, onSelect, onActivate, onNew, onVMContextAction, downloading,
+}) => {
+  const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
   const ids = [...vms.map((v) => v.name), INSTALLERS_ID, HOST_ID, SETTINGS_ID]
   const icons = useVMIcons(vms, transitions)
@@ -62,7 +68,7 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
     listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(ids[next])}"]`)?.focus()
   }
 
-  const item = (
+  const navBtn = (
     id: string,
     label: string,
     icon: React.ReactNode,
@@ -97,15 +103,18 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
     <div className="sidebar-wrap">
       <aside className="sidebar">
         <div className="sidebar-head">
-          <span>{t(locale, 'sidebarVMs')}</span>
-          <IconButton small label={t(locale, 'newVM')} shortcut="Ctrl+N" icon={<Plus size={15} />} onClick={onNew} tipSide="right" />
+          <span>{tr('sidebarVMs')}</span>
+          <IconButton small label={tr('newVM')} shortcut="Ctrl+N" icon={<Plus size={15} />} onClick={onNew} tipSide="right" />
         </div>
-        <div className="nav" role="listbox" aria-label={t(locale, 'sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
-          {vms.length === 0 && <div className="nav-empty">{t(locale, 'emptyVMs')}</div>}
+        <div className="nav" role="listbox" aria-label={tr('sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
+          {vms.length === 0 && <div className="nav-empty">{tr('emptyVMs')}</div>}
           {vms.map((vm) => {
             const st = transitions[vm.name] ?? vm.state
+            const running = st === 'running'
+            const stopped = st === 'stopped'
+            const transitioning = st === 'starting' || st === 'stopping'
             const src = icons[vm.name]
-            return item(
+            const trigger = navBtn(
               vm.name,
               vm.name,
               src ? <img src={src} alt="" draggable={false} /> : <Monitor size={13} />,
@@ -114,28 +123,83 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
               statusKind(st),
               onActivate ? () => onActivate(vm.name) : undefined,
             )
+            if (!onVMContextAction) return trigger
+            return (
+              <Ctx.Root key={vm.name}>
+                <Ctx.Trigger asChild>{trigger}</Ctx.Trigger>
+                <Ctx.Portal>
+                  <Ctx.Content className="menu">
+                    {stopped && (
+                      <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'start')}>
+                        <Play size={14} /> {tr('start')}
+                      </Ctx.Item>
+                    )}
+                    {running && (
+                      <>
+                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'focus')}>
+                          <AppWindow size={14} /> {tr('showWindow')}
+                        </Ctx.Item>
+                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'screenshot')}>
+                          <Camera size={14} /> {tr('copyScreenshot')}
+                        </Ctx.Item>
+                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'stop')}>
+                          <Square size={14} /> {tr('stop')}
+                        </Ctx.Item>
+                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'restart')}>
+                          <RotateCw size={14} /> {tr('restart')}
+                        </Ctx.Item>
+                      </>
+                    )}
+                    {(running || transitioning) && (
+                      <Ctx.Item className="menu-item danger" onSelect={() => onVMContextAction(vm.name, 'forceStop')}>
+                        <Power size={14} /> {tr('forceStop')}
+                      </Ctx.Item>
+                    )}
+                    <Ctx.Separator className="menu-sep" />
+                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'settings')}>
+                      <Settings size={14} /> {tr('settingsEllipsis')}
+                    </Ctx.Item>
+                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'openSharedFolder')}>
+                      <FolderOpen size={14} /> {tr('openSharedFolder')}
+                    </Ctx.Item>
+                    {stopped && (
+                      <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'cloneVM')}>
+                        <CopyPlus size={14} /> {tr('cloneVM')}
+                      </Ctx.Item>
+                    )}
+                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'openFolder')}>
+                      <FolderOpen size={14} /> {tr('openFolder')}
+                    </Ctx.Item>
+                    <Ctx.Separator className="menu-sep" />
+                    <Ctx.Item className="menu-item danger" disabled={running || transitioning} onSelect={() => onVMContextAction(vm.name, 'delete')}>
+                      <Trash size={14} /> {tr('delete')}
+                    </Ctx.Item>
+                  </Ctx.Content>
+                </Ctx.Portal>
+              </Ctx.Root>
+            )
           })}
           <div className="sidebar-sep" role="presentation" />
-          <div className="sidebar-section-label" aria-hidden="true">{t(locale, 'sidebarSystem')}</div>
-          {item(
+          <div className="sidebar-section-label" aria-hidden="true">{tr('sidebarSystem')}</div>
+          {navBtn(
             INSTALLERS_ID,
-            t(locale, 'sidebarInstallers'),
+            tr('sidebarInstallers'),
             <Download size={13} />,
             'nav-icon-installers',
-            downloading ? t(locale, 'state_starting') : '',
+            downloading ? tr('state_starting') : '',
             downloading ? 'busy' : null,
           )}
-          {item(
+          {navBtn(
             HOST_ID,
-            t(locale, 'sidebarHost'),
+            tr('sidebarHost'),
             <Cpu size={13} />,
             'nav-icon-host',
-            t(locale, hostReady ? 'hostReady' : 'hostNeedsAction'),
+            tr(hostReady ? 'hostReady' : 'hostNeedsAction'),
             hostReady ? 'running' : 'warn',
           )}
-          {item(
+          {navBtn(
             SETTINGS_ID,
-            t(locale, 'sidebarSettings'),
+            tr('sidebarSettings'),
             <Settings size={13} />,
             'nav-icon-settings',
             '',

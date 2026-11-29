@@ -51,16 +51,19 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	}); err != nil {
 		return err
 	}
-	if !cfg.AutoPinPCores || !rep.HasHybridCores || rep.PCoreMask == 0 {
-		return nil
-	}
 	vms, err := prep.Client.List(ctx)
 	if err != nil {
 		return nil
 	}
 	for _, vm := range vms {
 		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			fmt.Fprintln(os.Stderr, vmstart.PinQEMU(cfg.Locale, rep, *vm.PID, d.CPUs))
+			vmDir := vm.Dir
+			if vmDir == "" {
+				vmDir = d.Directory
+			}
+			if line, _ := vmstart.ApplyVMAffinity(cfg.Locale, rep, vmDir, cfg.AutoPinPCores, *vm.PID, d.CPUs, false); line != "" {
+				fmt.Fprintln(os.Stderr, line)
+			}
 		}
 	}
 	return nil

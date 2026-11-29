@@ -34,22 +34,30 @@ type WHPXCapabilities struct {
 	NestedVirtProbeError   string `json:"nested_virt_probe_error,omitempty"`
 }
 
+type LogicalCPUInfo struct {
+	Index     int    `json:"index"`
+	CoreIndex int    `json:"core_index"`
+	Tier      string `json:"tier"` // "p" | "e" | "lpe" | "standard"
+	SMT       bool   `json:"smt"`
+}
+
 type Report struct {
-	OS                string  `json:"os"`
-	Arch              string  `json:"arch"`
-	LogicalCPUs       int     `json:"logical_cpus"`
-	PhysicalCores     int     `json:"physical_cores"`
-	HasHybridCores    bool    `json:"has_hybrid_cores"`
-	PCoreCount        int     `json:"p_core_count"`
-	ECoreCount        int     `json:"e_core_count"`
-	LPECoreCount      int     `json:"lpe_core_count,omitempty"`
-	PCoreMask         uint64  `json:"p_core_mask"`
-	PCoreMaskHex      string  `json:"p_core_mask_hex"`
-	PCoreLogicalCPUs  []int   `json:"p_core_logical_cpus,omitempty"`
-	ECoreLogicalCPUs  []int   `json:"e_core_logical_cpus,omitempty"`
-	NonLPEMask        uint64  `json:"non_lpe_mask,omitempty"`
-	NonLPEMaskHex     string  `json:"non_lpe_mask_hex,omitempty"`
-	NonLPELogicalCPUs []int   `json:"non_lpe_logical_cpus,omitempty"`
+	OS                string           `json:"os"`
+	Arch              string           `json:"arch"`
+	LogicalCPUs       int              `json:"logical_cpus"`
+	PhysicalCores     int              `json:"physical_cores"`
+	HasHybridCores    bool             `json:"has_hybrid_cores"`
+	PCoreCount        int              `json:"p_core_count"`
+	ECoreCount        int              `json:"e_core_count"`
+	LPECoreCount      int              `json:"lpe_core_count,omitempty"`
+	PCoreMask         uint64           `json:"p_core_mask"`
+	PCoreMaskHex      string           `json:"p_core_mask_hex"`
+	PCoreLogicalCPUs  []int            `json:"p_core_logical_cpus,omitempty"`
+	ECoreLogicalCPUs  []int            `json:"e_core_logical_cpus,omitempty"`
+	NonLPEMask        uint64           `json:"non_lpe_mask,omitempty"`
+	NonLPEMaskHex     string           `json:"non_lpe_mask_hex,omitempty"`
+	NonLPELogicalCPUs []int            `json:"non_lpe_logical_cpus,omitempty"`
+	CPUTopology       []LogicalCPUInfo `json:"cpu_topology,omitempty"`
 	TotalRAMGB        float64 `json:"total_ram_gb"`
 	AvailRAMGB        float64 `json:"avail_ram_gb"`
 	MemoryLoadPct     int     `json:"memory_load_pct"`
@@ -119,4 +127,68 @@ func PickRecommendedGPU(gpus []GPUInfo) *GPUInfo {
 		}
 	}
 	return nil
+}
+
+// AllCPUsMask returns the 64-bit affinity mask covering logical CPUs 0..n-1
+// (capped at 64 bits, matching Win32 SetProcessAffinityMask group 0).
+func AllCPUsMask(logicalCPUs int) uint64 {
+	if logicalCPUs <= 0 {
+		return 0
+	}
+	if logicalCPUs >= 64 {
+		return ^uint64(0)
+	}
+	return (uint64(1) << uint(logicalCPUs)) - 1
+}
+
+// CPUsToMask encodes a list of logical CPU indices (0..maxCPUs-1, max 63) into
+// an affinity bitmask and returns the normalized sorted CPU list alongside it.
+func CPUsToMask(cpus []int, maxCPUs int) (uint64, []int) {
+	limit := maxCPUs
+	if limit <= 0 || limit > 64 {
+		limit = 64
+	}
+	var mask uint64
+	for _, idx := range cpus {
+		if idx >= 0 && idx < limit {
+			mask |= uint64(1) << uint(idx)
+		}
+	}
+	return mask, MaskToCPUs(mask, limit)
+}
+
+// MaskToCPUs decodes an affinity bitmask into sorted logical CPU indices.
+func MaskToCPUs(mask uint64, maxCPUs int) []int {
+	limit := maxCPUs
+	if limit <= 0 || limit > 64 {
+		limit = 64
+	}
+	var out []int
+	for i := 0; i < limit; i++ {
+		if mask&(uint64(1)<<uint(i)) != 0 {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// DefaultCPUTopology constructs a homogeneous fallback topology when detailed
+// OS processor-core probing is unavailable.
+func DefaultCPUTopology(logicalCPUs int) []LogicalCPUInfo {
+	limit := logicalCPUs
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > 64 {
+		limit = 64
+	}
+	out := make([]LogicalCPUInfo, limit)
+	for i := 0; i < limit; i++ {
+		out[i] = LogicalCPUInfo{
+			Index:     i,
+			CoreIndex: i,
+			Tier:      "standard",
+		}
+	}
+	return out
 }

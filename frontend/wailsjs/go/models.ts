@@ -160,6 +160,58 @@ export namespace app {
 	        this.to = source["to"];
 	    }
 	}
+	export class VMStorageItem {
+	    name: string;
+	    bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMStorageItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.bytes = source["bytes"];
+	    }
+	}
+	export class StorageBreakdown {
+	    vms_bytes: number;
+	    installers_bytes: number;
+	    runtimes_bytes: number;
+	    total_bytes: number;
+	    vms: VMStorageItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StorageBreakdown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.vms_bytes = source["vms_bytes"];
+	        this.installers_bytes = source["installers_bytes"];
+	        this.runtimes_bytes = source["runtimes_bytes"];
+	        this.total_bytes = source["total_bytes"];
+	        this.vms = this.convertValues(source["vms"], VMStorageItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Task {
 	    id: string;
 	    kind: string;
@@ -200,6 +252,58 @@ export namespace app {
 	        this.updated_at = source["updated_at"];
 	    }
 	}
+	export class VMAffinityStatus {
+	    mode: string;
+	    cpus: number[];
+	    disable_eco_qos: boolean;
+	    effective_mode: string;
+	    effective_cpus: number[];
+	    effective_mask_hex: string;
+	    vcpus: number;
+	    oversubscribed: boolean;
+	    running: boolean;
+	    pid?: number;
+	    live_cpus?: number[];
+	    live_mask_hex?: string;
+	    live_read_error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMAffinityStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.cpus = source["cpus"];
+	        this.disable_eco_qos = source["disable_eco_qos"];
+	        this.effective_mode = source["effective_mode"];
+	        this.effective_cpus = source["effective_cpus"];
+	        this.effective_mask_hex = source["effective_mask_hex"];
+	        this.vcpus = source["vcpus"];
+	        this.oversubscribed = source["oversubscribed"];
+	        this.running = source["running"];
+	        this.pid = source["pid"];
+	        this.live_cpus = source["live_cpus"];
+	        this.live_mask_hex = source["live_mask_hex"];
+	        this.live_read_error = source["live_read_error"];
+	    }
+	}
+	export class VMAffinityUpdate {
+	    mode: string;
+	    cpus?: number[];
+	    disable_eco_qos: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMAffinityUpdate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.cpus = source["cpus"];
+	        this.disable_eco_qos = source["disable_eco_qos"];
+	    }
+	}
 	export class VMStats {
 	    name: string;
 	    running: boolean;
@@ -236,6 +340,7 @@ export namespace app {
 	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
 	    }
 	}
+	
 	export class VMThumbnail {
 	    data_url: string;
 	    captured_at: number;
@@ -368,6 +473,24 @@ export namespace host {
 	        this.kind = source["kind"];
 	    }
 	}
+	export class LogicalCPUInfo {
+	    index: number;
+	    core_index: number;
+	    tier: string;
+	    smt: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogicalCPUInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.core_index = source["core_index"];
+	        this.tier = source["tier"];
+	        this.smt = source["smt"];
+	    }
+	}
 	export class Optimization {
 	    id: string;
 	    status: string;
@@ -424,6 +547,7 @@ export namespace host {
 	    non_lpe_mask?: number;
 	    non_lpe_mask_hex?: string;
 	    non_lpe_logical_cpus?: number[];
+	    cpu_topology?: LogicalCPUInfo[];
 	    total_ram_gb: number;
 	    avail_ram_gb: number;
 	    memory_load_pct: number;
@@ -467,6 +591,7 @@ export namespace host {
 	        this.non_lpe_mask = source["non_lpe_mask"];
 	        this.non_lpe_mask_hex = source["non_lpe_mask_hex"];
 	        this.non_lpe_logical_cpus = source["non_lpe_logical_cpus"];
+	        this.cpu_topology = this.convertValues(source["cpu_topology"], LogicalCPUInfo);
 	        this.total_ram_gb = source["total_ram_gb"];
 	        this.avail_ram_gb = source["avail_ram_gb"];
 	        this.memory_load_pct = source["memory_load_pct"];
@@ -658,6 +783,24 @@ export namespace reims {
 	        this.old_virtual_bytes = source["old_virtual_bytes"];
 	        this.new_virtual_bytes = source["new_virtual_bytes"];
 	        this.guest_expand_cmd = source["guest_expand_cmd"];
+	    }
+	}
+	export class DiskSnapshot {
+	    id: string;
+	    name: string;
+	    created_at: number;
+	    vm_state_bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiskSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.created_at = source["created_at"];
+	        this.vm_state_bytes = source["vm_state_bytes"];
 	    }
 	}
 	export class SetOpts {

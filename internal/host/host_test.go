@@ -22,3 +22,16 @@ func TestGPUClassificationAndRecommendation(t *testing.T) {
 		t.Fatalf("expected NVIDIA discrete GPU to be recommended, got %#v", rec)
 	}
 }
+
+func TestAffinityMaskHelpers(t *testing.T) {
+	if got := AllCPUsMask(8); got != 0xFF {
+		t.Fatalf("AllCPUsMask(8) = 0x%X, want 0xFF", got)
+	}
+	if got := AllCPUsMask(64); got != ^uint64(0) {
+		t.Fatalf("AllCPUsMask(64) = 0x%X, want all-ones", got)
+	}
+	mask, cpus := CPUsToMask([]int{4, 1, 4, -1, 16}, 16)
+	if mask != 0x12 || len(cpus) != 2 || cpus[0] != 1 || cpus[1] != 4 {
+		t.Fatalf("CPUsToMask = (0x%X, %v), want (0x12, [1 4])", mask, cpus)
+	}
+}

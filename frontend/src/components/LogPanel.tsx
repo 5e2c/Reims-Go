@@ -1,5 +1,5 @@
-import { ArrowDown, ChevronDown, ChevronUp, Eraser, HardDrive, LoaderCircle, MemoryStick, Pause, RefreshCw } from 'lucide-react'
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowDown, ChevronDown, ChevronUp, Copy, Eraser, HardDrive, LoaderCircle, MemoryStick, Pause, RefreshCw } from 'lucide-react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { LogLine } from '../lib/logs'
 import { taskDetail, taskTitle } from '../lib/tasks'
@@ -27,6 +27,7 @@ interface Props {
   onCancelTask: (id: string) => void
   host?: HostReport
   runningVMs?: number
+  onCopy?: (text: string) => void
 }
 
 /** Sticks to the bottom until the user scrolls up; offers "jump to latest" then. */
@@ -59,10 +60,38 @@ const MAX_LOG_HEIGHT = 520
 
 export const LogPanel: React.FC<Props> = ({
   locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, qemuText, showSerial, onRefreshSerial, onRefreshQemu,
-  task, runningTasks, onCancelTask, host, runningVMs = 0,
+  task, runningTasks, onCancelTask, host, runningVMs = 0, onCopy,
 }) => {
   const tr = (k: Parameters<typeof t>[1], v?: Record<string, string | number>) => t(locale, k, v)
-  const content = tab === 'app' ? lines : tab === 'serial' ? serialText : qemuText
+  const [query, setQuery] = useState('')
+  const [errorsOnly, setErrorsOnly] = useState(false)
+
+  const q = query.trim().toLowerCase()
+  const filteredLines = useMemo(() => {
+    return lines.filter((l) => {
+      if (errorsOnly && l.level !== 'error' && l.level !== 'warn') return false
+      if (q && !l.line.toLowerCase().includes(q) && !l.source.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [lines, errorsOnly, q])
+
+  const filteredText = useMemo(() => {
+    const raw = tab === 'serial' ? serialText : qemuText
+    if (!q || !raw) return raw
+    return raw.split('\n').filter((line) => line.toLowerCase().includes(q)).join('\n')
+  }, [tab, serialText, qemuText, q])
+
+  const copyVisible = () => {
+    if (!onCopy) return
+    if (tab === 'app') {
+      const txt = filteredLines.map((l) => `${l.ts} [${l.source}] ${l.line}`).join('\n')
+      if (txt) onCopy(txt)
+    } else if (filteredText) {
+      onCopy(filteredText)
+    }
+  }
+
+  const content = tab === 'app' ? filteredLines : filteredText
   const { ref, stuck, onScroll, jump } = useStickToBottom(content, open)
 
   const memPct = host
@@ -191,21 +220,45 @@ export const LogPanel: React.FC<Props> = ({
         ) : null}
         <span className="spacer" />
         {open && (
-          <div className="tabs" role="tablist">
-            <button type="button" role="tab" className="tab" aria-selected={tab === 'app'} onClick={() => onTab('app')}>
-              {tr('logActivity')}
-            </button>
-            {showSerial && (
-              <>
-                <button type="button" role="tab" className="tab" aria-selected={tab === 'serial'} onClick={() => onTab('serial')}>
-                  {tr('logSerial')}
-                </button>
-                <button type="button" role="tab" className="tab" aria-selected={tab === 'qemu'} onClick={() => onTab('qemu')}>
-                  {tr('logQemu')}
-                </button>
-              </>
+          <>
+            <input
+              type="search"
+              className="log-filter-input"
+              value={query}
+              placeholder={tr('logSearchPlaceholder')}
+              aria-label={tr('logSearchPlaceholder')}
+              spellCheck={false}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {tab === 'app' && (
+              <button
+                type="button"
+                className="log-filter-pill"
+                aria-pressed={errorsOnly}
+                onClick={() => setErrorsOnly((v) => !v)}
+              >
+                {tr('logErrorsOnly')}
+              </button>
             )}
-          </div>
+            <div className="tabs" role="tablist">
+              <button type="button" role="tab" className="tab" aria-selected={tab === 'app'} onClick={() => onTab('app')}>
+                {tr('logActivity')}
+              </button>
+              {showSerial && (
+                <>
+                  <button type="button" role="tab" className="tab" aria-selected={tab === 'serial'} onClick={() => onTab('serial')}>
+                    {tr('logSerial')}
+                  </button>
+                  <button type="button" role="tab" className="tab" aria-selected={tab === 'qemu'} onClick={() => onTab('qemu')}>
+                    {tr('logQemu')}
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+        {open && onCopy && (
+          <IconButton small tipSide="top" label={tr('logCopy')} icon={<Copy size={14} />} onClick={copyVisible} />
         )}
         {open && tab === 'app' && lines.length > 0 && (
           <IconButton small tipSide="top" label={tr('clear')} icon={<Eraser size={14} />} onClick={onClear} />
@@ -235,18 +288,16 @@ export const LogPanel: React.FC<Props> = ({
         <div className="logs-body-wrap">
           <div className="logs-body" style={{ height }} ref={ref} onScroll={onScroll} role="log" aria-live="off">
             {tab === 'app'
-              ? (lines.length === 0
+              ? (filteredLines.length === 0
                   ? <span className="muted">{tr('logsEmpty')}</span>
-                  : lines.map((l) => (
+                  : filteredLines.map((l) => (
                       <div key={l.id} className={`log-line ${l.level}`}>
                         <span className="log-ts">{l.ts}</span>
                         <span className="log-src">{l.source}</span>
                         <span className="log-msg">{l.line}</span>
                       </div>
                     )))
-              : tab === 'serial'
-                ? (serialText || <span className="muted">{tr('logsEmpty')}</span>)
-                : (qemuText || <span className="muted">{tr('logsEmpty')}</span>)}
+              : (filteredText || <span className="muted">{tr('logsEmpty')}</span>)}
           </div>
           {!stuck && (
             <Button className="jump-latest" icon={<ArrowDown size={14} />} onClick={jump}>

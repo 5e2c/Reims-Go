@@ -24,13 +24,21 @@ export function CompactVMDisk(arg1:string):Promise<reims.DiskCompactResult>;
 
 export function CompleteSetup(arg1:string):Promise<void>;
 
+export function CopyVMScreenshot(arg1:string):Promise<void>;
+
+export function CreateSnapshot(arg1:string,arg2:string):Promise<void>;
+
 export function CreateVM(arg1:reims.CreateOpts):Promise<void>;
 
 export function DeleteInstaller(arg1:string):Promise<void>;
 
+export function DeleteSnapshot(arg1:string,arg2:string):Promise<void>;
+
 export function DeleteVM(arg1:string,arg2:boolean):Promise<void>;
 
 export function DeliverFileToGuest(arg1:string):Promise<string>;
+
+export function DeliverPathsToGuest(arg1:string,arg2:Array<string>):Promise<Array<string>>;
 
 export function DetachGuestTools(arg1:string):Promise<void>;
 
@@ -50,13 +58,23 @@ export function ExportDiagnostics(arg1:string):Promise<string>;
 
 export function FinishInstall(arg1:string):Promise<void>;
 
+export function FocusVMWindow(arg1:string):Promise<void>;
+
 export function GetState():Promise<app.AppState>;
 
+export function GetStorageBreakdown():Promise<app.StorageBreakdown>;
+
 export function GetTasks():Promise<Array<app.Task>>;
+
+export function GetVMAffinity(arg1:string):Promise<app.VMAffinityStatus>;
 
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
+
+export function GetVMNote(arg1:string):Promise<string>;
+
+export function GetVMSSHUser(arg1:string):Promise<string>;
 
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
@@ -72,13 +90,19 @@ export function ListOfflineReleases():Promise<Array<installer.Release>>;
 
 export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
 
+export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
+
 export function OpenProcessorScheduling():Promise<void>;
+
+export function OpenSSHTerminal(arg1:string,arg2:string):Promise<void>;
 
 export function OpenSharedFolder(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;
 
 export function OpenVMFolder(arg1:string):Promise<void>;
+
+export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
 
 export function PickDirectory(arg1:string):Promise<string>;
 
@@ -96,6 +120,8 @@ export function ResizeVMDisk(arg1:string,arg2:string):Promise<reims.DiskResizeRe
 
 export function RestartVM(arg1:string):Promise<void>;
 
+export function RestoreSnapshot(arg1:string,arg2:string):Promise<void>;
+
 export function SetAutoPinPCores(arg1:boolean):Promise<void>;
 
 export function SetDataRoot(arg1:string):Promise<void>;
@@ -110,7 +136,13 @@ export function SetRuntimeChannel(arg1:string):Promise<void>;
 
 export function SetRuntimeSource(arg1:string):Promise<void>;
 
+export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
+
 export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<app.DriveShareSettings>;
+
+export function SetVMNote(arg1:string,arg2:string):Promise<void>;
+
+export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
 
 export function ShowMainWindow():Promise<void>;
 
@@ -133,3 +165,5 @@ export function UseRuntime(arg1:string):Promise<void>;
 export function ValidateCreate(arg1:reims.CreateOpts):Promise<Array<reims.ValidationIssue>>;
 
 export function ValidateSet(arg1:reims.SetOpts):Promise<Array<reims.ValidationIssue>>;
+
+export function WriteSSHConfig(arg1:string,arg2:string):Promise<string>;

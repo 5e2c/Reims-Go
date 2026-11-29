@@ -116,14 +116,21 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 			a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone settings: %v", serr))
 		}
 	}
-	if src.GuestLang != "" {
+	if src.GuestLang != "" || vmstart.HasSavedVMAffinity(src.Directory) {
 		if cloned, serr := c.Show(ctx, cloneName); serr == nil && cloned.Directory != "" {
-			prep, lerr := a.prep(cloneName)
-			if lerr == nil {
-				lerr = prep.ApplyGuestLang(ctx, cloned.Directory, src.GuestLang, false)
+			if src.GuestLang != "" {
+				prep, lerr := a.prep(cloneName)
+				if lerr == nil {
+					lerr = prep.ApplyGuestLang(ctx, cloned.Directory, src.GuestLang, false)
+				}
+				if lerr != nil {
+					a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone language (%s): %v", src.GuestLang, lerr))
+				}
 			}
-			if lerr != nil {
-				a.emitLog(cloneName, fmt.Sprintf("Warning: could not apply clone language (%s): %v", src.GuestLang, lerr))
+			if vmstart.HasSavedVMAffinity(src.Directory) {
+				if _, aerr := vmstart.SaveVMAffinity(cloned.Directory, vmstart.ReadVMAffinity(src.Directory), rep.LogicalCPUs); aerr != nil {
+					a.emitLog(cloneName, fmt.Sprintf("Warning: could not copy CPU affinity setting: %v", aerr))
+				}
 			}
 		}
 	}

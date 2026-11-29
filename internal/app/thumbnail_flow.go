@@ -6,13 +6,17 @@ package app
 // show its last screen. Nothing here touches vm.toml or the guest.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
+	"image/png"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	"github.com/Nwflower/reims-go/internal/thumb"
@@ -51,6 +55,61 @@ func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
 		}
 	}
 	return readThumb(path, false), nil
+}
+
+// FocusVMWindow brings a running VM's QEMU display window to the foreground,
+// restoring it first if minimized (docs/ui-redesign.md §6 B5).
+func (a *App) FocusVMWindow(name string) error {
+	vm, ok := a.polledVM(name)
+	if !ok || vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+		return fmt.Errorf("VM %s is not running", name)
+	}
+	if !host.FocusProcessWindow(uint32(*vm.PID)) {
+		return fmt.Errorf("could not locate display window for %s", name)
+	}
+	return nil
+}
+
+// CopyVMScreenshot captures a full-resolution frame from a running VM over QMP
+// and writes it as a PNG/DIB image to the Windows clipboard.
+func (a *App) CopyVMScreenshot(name string) error {
+	vm, ok := a.polledVM(name)
+	if !ok || vm.State != "running" || vm.Dir == "" {
+		return fmt.Errorf("VM %s is not running", name)
+	}
+	l, _ := thumbLocks.LoadOrStore(name, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+
+	a.mu.Lock()
+	tmp := a.cfg.TempDir()
+	a.mu.Unlock()
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return err
+	}
+	raw := filepath.Join(tmp, "screenshot-"+name)
+	defer os.Remove(raw)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	format, err := qmp.ScreendumpVM(ctx, vm.Dir, raw)
+	if err != nil {
+		return fmt.Errorf("capture screen: %w", err)
+	}
+	img, err := thumb.Load(raw, format)
+	if err != nil {
+		return fmt.Errorf("decode screen: %w", err)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return fmt.Errorf("encode PNG: %w", err)
+	}
+	if err := (guesttools.OSClipboard{}).WritePNG(buf.Bytes()); err != nil {
+		return fmt.Errorf("copy image to clipboard: %w", err)
+	}
+	a.emitLog(name, "Copied VM screenshot to clipboard")
+	return nil
 }
 
 func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {

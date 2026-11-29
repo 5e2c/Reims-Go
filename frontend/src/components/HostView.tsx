@@ -1,8 +1,9 @@
-import { Cpu, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
-import React, { useState } from 'react'
+import { Cpu, HardDrive, MemoryStick, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
+import { formatBytes } from '../lib/format'
 import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
-import { AppState, Locale, RuntimeSource, Task } from '../types'
+import { AppState, Locale, RuntimeSource, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
@@ -11,6 +12,7 @@ interface Props {
   state: AppState
   locale: Locale
   onRefresh: () => void
+  onNewVM?: () => void
   onError: (title: string, e: unknown) => void
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
@@ -19,12 +21,19 @@ interface Props {
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const [openingSched, setOpeningSched] = useState(false)
+  const [storage, setStorage] = useState<StorageBreakdown | null>(null)
   const { host, config, runtimes, optimizations } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+
+  useEffect(() => {
+    let live = true
+    api.GetStorageBreakdown().then((s) => { if (live) setStorage(s) }).catch(() => {})
+    return () => { live = false }
+  }, [state.config.data_root, state.vms?.length, state.runtimes?.length])
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const rebootOpt = findOptimization(optimizations, 'cold_reboot')
   const gpuOpt = findOptimization(optimizations, 'discrete_gpu')
@@ -82,6 +91,16 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, r
         </div>
       </header>
 
+      {(state.vms?.length ?? 0) === 0 && host.whpx === 'ready' && !!state.active_runtime && onNewVM && (
+        <section className="welcome-card">
+          <h1>{tr('welcomeTitle')}</h1>
+          <p>{tr('welcomeSub')}</p>
+          <Button variant="primary" icon={<Plus size={14} aria-hidden="true" />} onClick={onNewVM}>
+            {tr('newVM')}
+          </Button>
+        </section>
+      )}
+
       <div className="tiles">
         <div className="tile">
           <div className="tile-head">
@@ -121,6 +140,41 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, r
           <div className="tile-value">{host.free_disk_gb.toFixed(0)} GB</div>
         </div>
       </div>
+
+      {storage && storage.total_bytes > 0 && (() => {
+        const tot = Math.max(storage.total_bytes, 1)
+        const vmsPct = (storage.vms_bytes / tot) * 100
+        const instPct = (storage.installers_bytes / tot) * 100
+        const rtPct = (storage.runtimes_bytes / tot) * 100
+        return (
+          <section className="card">
+            <div className="card-title">
+              <span>{tr('storageBreakdownTitle')}</span>
+              <span className="spacer" />
+              <span className="muted tnum" style={{ fontSize: 12, fontWeight: 500 }}>{formatBytes(storage.total_bytes)}</span>
+            </div>
+            <div className="storage-bar" aria-hidden="true">
+              {vmsPct > 0 && <div className="storage-seg-vms" style={{ width: `${vmsPct}%` }} />}
+              {instPct > 0 && <div className="storage-seg-inst" style={{ width: `${instPct}%` }} />}
+              {rtPct > 0 && <div className="storage-seg-rt" style={{ width: `${rtPct}%` }} />}
+            </div>
+            <div className="storage-legend">
+              <span className="storage-legend-item">
+                <span className="storage-dot storage-seg-vms" aria-hidden="true" />
+                {tr('storageVMs')} · {formatBytes(storage.vms_bytes)}
+              </span>
+              <span className="storage-legend-item">
+                <span className="storage-dot storage-seg-inst" aria-hidden="true" />
+                {tr('storageInstallers')} · {formatBytes(storage.installers_bytes)}
+              </span>
+              <span className="storage-legend-item">
+                <span className="storage-dot storage-seg-rt" aria-hidden="true" />
+                {tr('storageRuntimes')} · {formatBytes(storage.runtimes_bytes)}
+              </span>
+            </div>
+          </section>
+        )
+      })()}
 
       <section className="section">
         <div className="section-title">

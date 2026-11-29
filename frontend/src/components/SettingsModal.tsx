@@ -25,11 +25,12 @@ import {
   optStatusLabel,
   parseKernelIrqchip,
 } from '../lib/optimizations'
-import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMDetail, VMStats } from '../types'
+import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
 import { api } from '../wails'
+import { formatAffinitySummary } from './AffinityDialog'
 
 // VM settings (docs/shell-design.md §4): edits are staged here and written in
 // one `reims-ctl set` on Save, because upstream applies every change on the
@@ -128,11 +129,13 @@ interface Props {
   running: boolean
   onCopy?: (text: string) => void
   onDiskChanged?: () => void
+  onOpenAffinity?: () => void
+  affinityVersion?: number
   onClose: () => void
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -152,6 +155,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const activeVMNameRef = useRef(detail.name)
   activeVMNameRef.current = detail.name
   const [driveErr, setDriveErr] = useState('')
+  const [affinityStatus, setAffinityStatus] = useState<VMAffinityStatus | null>(null)
   const pane = useRef<HTMLDivElement>(null)
 
   const presets = recommendedDisplayPresets(host)
@@ -217,6 +221,14 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       .catch((e) => { if (active) setDriveErr(String(e).replace(/^Error:\s*/, '')) })
     return () => { active = false }
   }, [detail.name])
+
+  useEffect(() => {
+    let active = true
+    api.GetVMAffinity(detail.name)
+      .then((st) => { if (active) setAffinityStatus(st) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [detail.name, running, affinityVersion])
 
   const updateDriveShares = async (enabled: boolean, selected: string[]) => {
     if (driveBusyRef.current || !driveSettings) return
@@ -341,6 +353,17 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
             />
           }
         />
+        {onOpenAffinity && (
+          <SetRow
+            title={tr('affinityTitle')}
+            desc={affinityStatus ? `${formatAffinitySummary(locale, affinityStatus)} · ${tr('affinityRowDesc')}` : tr('affinityRowDesc')}
+            control={
+              <Button variant="secondary" icon={<Cpu size={13} aria-hidden="true" />} onClick={onOpenAffinity}>
+                {tr('affinityConfigure')}
+              </Button>
+            }
+          />
+        )}
       </SetGroup>
       <SetGroup title={tr('factMemory')}>
         <SetRow

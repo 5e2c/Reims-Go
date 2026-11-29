@@ -13,6 +13,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 // vmMonitors holds per-VM background log tailers & boot/install heartbeats.
@@ -364,24 +365,13 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 	case strings.Contains(lowExtra, "kernel-irqchip=on"):
 		irqMode = "on"
 	}
-	plan := host.SelectSafeAffinity(rep, detail.CPUs)
+	pinStr := vmstart.AffinitySummary(loc, rep, detail.Directory, pinPCores, detail.CPUs)
 	if loc == i18n.ZhCN {
 		coldStr := "关闭"
 		if qmpAddr != "" {
 			coldStr = "开启"
 		}
-		pinStr := "关"
-		if pinPCores && rep.HasHybridCores {
-			switch plan.Mode {
-			case "pcores":
-				pinStr = fmt.Sprintf("开(%dP/%d线程)", plan.CoreCount, plan.ThreadCount)
-			case "non_lpe":
-				pinStr = fmt.Sprintf("P+E(%d核/%d线程,避开LP-E)", plan.CoreCount, plan.ThreadCount)
-			default:
-				pinStr = fmt.Sprintf("自动跳过(%d核≥%dP线程)", detail.CPUs, plan.PThreads)
-			}
-		}
-		a.emitLog(name, fmt.Sprintf("[启动] 运行时 %s · %d 核 / %s（可用提交内存 %.1f GB）· 图形 %s · 磁盘 %s · irqchip=%s · 绑P核=%s · Win10冷重启=%s",
+		a.emitLog(name, fmt.Sprintf("[启动] 运行时 %s · %d 核 / %s（可用提交内存 %.1f GB）· 图形 %s · 磁盘 %s · irqchip=%s · 核心映射=%s · Win10冷重启=%s",
 			rtCommit, detail.CPUs, detail.Memory, rep.CommitAvailGB, detail.Graphics, strings.ToUpper(detail.DiskController), irqMode, pinStr, coldStr))
 		return
 	}
@@ -389,17 +379,6 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 	if qmpAddr != "" {
 		coldStr = "on"
 	}
-	pinStr := "off"
-	if pinPCores && rep.HasHybridCores {
-		switch plan.Mode {
-		case "pcores":
-			pinStr = fmt.Sprintf("on(%dP/%dT)", plan.CoreCount, plan.ThreadCount)
-		case "non_lpe":
-			pinStr = fmt.Sprintf("P+E(%dC/%dT,no-LPE)", plan.CoreCount, plan.ThreadCount)
-		default:
-			pinStr = fmt.Sprintf("skipped(%dvCPU>=%dPT)", detail.CPUs, plan.PThreads)
-		}
-	}
-	a.emitLog(name, fmt.Sprintf("[start] runtime %s · %d vCPU / %s (commit free %.1f GB) · graphics %s · disk %s · irqchip=%s · P-core=%s · Win10-cold-reboot=%s",
+	a.emitLog(name, fmt.Sprintf("[start] runtime %s · %d vCPU / %s (commit free %.1f GB) · graphics %s · disk %s · irqchip=%s · affinity=%s · Win10-cold-reboot=%s",
 		rtCommit, detail.CPUs, detail.Memory, rep.CommitAvailGB, detail.Graphics, strings.ToUpper(detail.DiskController), irqMode, pinStr, coldStr))
 }
