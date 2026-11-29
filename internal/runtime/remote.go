@@ -177,12 +177,25 @@ type Remote struct {
 
 type ghRelease struct {
 	TagName     string    `json:"tag_name"`
+	Name        string    `json:"name"`
 	Draft       bool      `json:"draft"`
 	Prerelease  bool      `json:"prerelease"`
 	PublishedAt string    `json:"published_at"`
 	CreatedAt   string    `json:"created_at"`
 	HTMLURL     string    `json:"html_url"`
 	Assets      []ghAsset `json:"assets"`
+}
+
+// isAlphaRelease treats either an explicit prerelease flag or an "(alpha)" /
+// "(candidate)" marker in the release title as alpha. GitCode API v5 currently
+// returns prerelease=false even when created with prerelease=true, while
+// preserving the mirrored GitHub release title.
+func isAlphaRelease(prerelease bool, name string) bool {
+	if prerelease {
+		return true
+	}
+	lower := strings.ToLower(name)
+	return strings.Contains(lower, "(alpha)") || strings.Contains(lower, "(candidate)")
 }
 
 type ghAsset struct {
@@ -310,7 +323,7 @@ func (s Source) listRemoteSingle(ctx context.Context, includeAlpha bool) ([]Remo
 			PageURL:     pageURL,
 			Channel:     ChannelStable,
 		}
-		if r.Prerelease {
+		if isAlphaRelease(r.Prerelease, r.Name) {
 			rem.Channel = ChannelAlpha
 		}
 		for _, a := range r.Assets {
@@ -428,10 +441,10 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 		tagURL := fmt.Sprintf("%s/%s/releases/tag/%s", web, s.Repo, tag)
 		channel := ChannelStable
 		if tagHTML, err := s.fetchText(ctx, tagURL, "text/html"); err == nil {
-			if rePrereleaseBadge.MatchString(tagHTML) {
+			if isAlphaRelease(rePrereleaseBadge.MatchString(tagHTML), e.Title) {
 				channel = ChannelAlpha
 			}
-		} else if strings.Contains(strings.ToLower(e.Title), "(alpha)") {
+		} else if isAlphaRelease(false, e.Title) {
 			channel = ChannelAlpha
 		}
 		if channel == ChannelAlpha && !includeAlpha {

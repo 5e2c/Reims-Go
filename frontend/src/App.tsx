@@ -6,10 +6,11 @@ import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
 import { SendTextDialog } from './components/SendTextDialog'
 import { HostView } from './components/HostView'
+import { AppSettingsPage, ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SettingsModal } from './components/SettingsModal'
 import { Setup } from './components/Setup'
-import { HOST_ID, INSTALLERS_ID, Sidebar } from './components/Sidebar'
+import { HOST_ID, INSTALLERS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
@@ -59,37 +60,39 @@ export const App: React.FC = () => {
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const [loadError, setLoadError] = useState('')
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('reims-go-theme')
       if (saved === 'dark' || saved === 'light') return saved
     } catch {}
-    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    return 'system'
   })
+  const [sysDark, setSysDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches,
+  )
+  const theme: 'light' | 'dark' = themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
-  // Follow system appearance automatically unless the user has explicitly toggled it.
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
     if (!mq) return
-    const onChange = (e: MediaQueryListEvent) => {
-      try { if (localStorage.getItem('reims-go-theme')) return } catch {}
-      setTheme(e.matches ? 'dark' : 'light')
-    }
+    const onChange = (e: MediaQueryListEvent) => setSysDark(e.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  const toggleTheme = () => {
-    setTheme((cur) => {
-      const next = cur === 'light' ? 'dark' : 'light'
-      try { localStorage.setItem('reims-go-theme', next) } catch {}
-      return next
-    })
+  const setThemeMode = (mode: ThemeMode) => {
+    setThemeModeState(mode)
+    try {
+      if (mode === 'system') localStorage.removeItem('reims-go-theme')
+      else localStorage.setItem('reims-go-theme', mode)
+    } catch {}
   }
+
+  const toggleTheme = () => setThemeMode(theme === 'light' ? 'dark' : 'light')
 
   const [logsOpen, setLogsOpen] = useState(false)
   const [logTab, setLogTab] = useState<LogTab>('app')
@@ -112,7 +115,7 @@ export const App: React.FC = () => {
       setState(s)
       setLoadError('')
       setSelected((cur) => {
-        if (cur === HOST_ID || cur === INSTALLERS_ID) return cur
+        if (cur === HOST_ID || cur === INSTALLERS_ID || cur === SETTINGS_ID) return cur
         if ((s.vms ?? []).some((v) => v.name === cur)) return cur
         return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
       })
@@ -140,11 +143,18 @@ export const App: React.FC = () => {
       setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
     }).catch(() => {})
     const offTask = events.onTask((task) => onTaskRef.current(task))
-    return () => { offState(); offLog(); offTask() }
+    // Keep host telemetry (memory load, free disk) fresh while the window is visible.
+    const hostTimer = window.setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, 10000)
+    return () => { offState(); offLog(); offTask(); window.clearInterval(hostTimer) }
   }, [refresh])
 
   const vms = state?.vms ?? []
-  const selectedVM = selected !== HOST_ID ? vms.find((v) => v.name === selected) : undefined
+  const runningVMCount = vms.filter((v) => (state?.transitions[v.name] ?? v.state) === 'running').length
+  const selectedVM = selected !== HOST_ID && selected !== INSTALLERS_ID && selected !== SETTINGS_ID
+    ? vms.find((v) => v.name === selected)
+    : undefined
 
   useEffect(() => {
     if (!selectedVM) { setDetail(null); setVmStats(null); return }
@@ -592,13 +602,22 @@ export const App: React.FC = () => {
                       .catch((e) => fail(tr('failGuestTools'), e))
                   }}
                 />
+              ) : selected === SETTINGS_ID ? (
+                <AppSettingsPage
+                  state={state}
+                  locale={locale}
+                  themeMode={themeMode}
+                  onThemeMode={setThemeMode}
+                  onSetLocale={setLang}
+                  onRefresh={refresh}
+                  onError={fail}
+                />
               ) : (
                 <HostView
                   state={state}
                   locale={locale}
                   onRefresh={refresh}
                   onError={fail}
-                  onSetLocale={setLang}
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
                   onSource={setSource}
@@ -629,8 +648,8 @@ export const App: React.FC = () => {
             task={activeTask}
             runningTasks={runningTasks}
             onCancelTask={cancelTask}
-            statusText={state ? tr(hostReady ? 'statusBarWhpxReady' : 'statusBarNeedsAction') : ''}
-            statusWarn={!!state && !hostReady}
+            host={state?.host}
+            runningVMs={runningVMCount}
           />
         )}
 

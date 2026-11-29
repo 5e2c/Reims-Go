@@ -1,10 +1,9 @@
-import { Cpu, Download, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
-import React, { useEffect, useState } from 'react'
+import { Cpu, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'lucide-react'
+import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
-import { AppState, AppUpdateInfo, Locale, RuntimeSource, Task } from '../types'
+import { AppState, Locale, RuntimeSource, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
-import { Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
@@ -13,7 +12,6 @@ interface Props {
   locale: Locale
   onRefresh: () => void
   onError: (title: string, e: unknown) => void
-  onSetLocale: (l: Locale) => void
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
   onSource: (source: RuntimeSource) => void
@@ -21,33 +19,12 @@ interface Props {
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const [openingSched, setOpeningSched] = useState(false)
-  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
-  const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [updateErr, setUpdateErr] = useState('')
   const { host, config, runtimes, optimizations } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-
-  const runUpdateCheck = async (force: boolean) => {
-    setCheckingUpdate(true)
-    setUpdateErr('')
-    try {
-      const info = await api.CheckAppUpdate(force)
-      setAppUpdate(info)
-    } catch (e) {
-      setUpdateErr(String(e).replace(/^Error:\s*/, ''))
-    } finally {
-      setCheckingUpdate(false)
-    }
-  }
-
-  useEffect(() => {
-    void runUpdateCheck(false)
-  }, [])
-  const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const rebootOpt = findOptimization(optimizations, 'cold_reboot')
   const gpuOpt = findOptimization(optimizations, 'discrete_gpu')
@@ -81,11 +58,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
     await guard(() => api.OpenProcessorScheduling())()
     setOpeningSched(false)
   }
-
-  const pickDataRoot = guard(async () => {
-    const dir = await api.PickDirectory(tr('hostDataRoot'))
-    if (dir) await api.SetDataRoot(dir)
-  })
 
   const importRuntime = async () => {
     setImporting(true)
@@ -180,99 +152,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
               </div>
             </div>
           ))}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-title">{tr('settings')}</div>
-        <div className="list">
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('hostDataRoot')}</div>
-              <div className="row-sub mono">{config.data_root}</div>
-            </div>
-            <div className="row-right"><Button onClick={pickDataRoot}>{tr('choose')}</Button></div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('autoPinPCores')}
-                <span className={`badge ${optBadgeClass(pcoreOpt?.status)}`}>
-                  {optStatusLabel(locale, pcoreOpt?.status)}
-                </span>
-              </div>
-              <div className="row-sub">
-                {pcoreOpt?.supported
-                  ? tr('optPCoreSub', { detail: pcoreOpt.detail ?? `${host.p_core_count}P+${host.e_core_count}E` })
-                  : tr('optPCoreUnavailable')}
-              </div>
-            </div>
-            <div className="row-right">
-              <Switch
-                label={tr('autoPinPCores')}
-                disabled={!pcoreOpt?.supported}
-                checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
-                onChange={(checked) => guard(() => api.SetAutoPinPCores(checked))()}
-              />
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('minimizeToTray')}</div>
-              <div className="row-sub">{tr('minimizeToTraySub')}</div>
-            </div>
-            <div className="row-right">
-              <Switch
-                label={tr('minimizeToTray')}
-                checked={config.minimize_to_tray !== false}
-                onChange={(checked) => guard(() => api.SetMinimizeToTray(checked))()}
-              />
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main"><div className="row-title">{tr('language')}</div></div>
-            <div className="row-right">
-              <Segmented
-                label={tr('language')}
-                value={locale}
-                onChange={onSetLocale}
-                options={[
-                  { value: 'zh-CN', label: '中文' },
-                  { value: 'en-US', label: 'English' },
-                ]}
-              />
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('appVersionTitle')} <span className="mono">{state.app_version ?? appUpdate?.current ?? 'v0.2.2'}</span>
-                {appUpdate && !appUpdate.has_update && (
-                  <span className="badge badge-ok">{tr('appUpToDate')}</span>
-                )}
-              </div>
-              {appUpdate?.has_update ? (
-                <div className="row-sub">{tr('appUpdateAvailable', { v: appUpdate.latest })}</div>
-              ) : updateErr ? (
-                <div className="row-sub" title={updateErr}>{tr('appUpdateLookupFailed')}</div>
-              ) : null}
-            </div>
-            <div className="row-right">
-              {appUpdate?.has_update && (appUpdate.page_url || appUpdate.download_url) ? (
-                <Button
-                  variant="primary"
-                  icon={<Download size={14} />}
-                  onClick={() => guard(() => api.OpenURL(appUpdate.page_url || appUpdate.download_url || ''))()}
-                >
-                  {tr('appDownloadUpdate')}
-                </Button>
-              ) : (
-                <Button busy={checkingUpdate} onClick={() => void runUpdateCheck(true)}>
-                  {tr('appCheckUpdate')}
-                </Button>
-              )}
-            </div>
-          </div>
         </div>
       </section>
 

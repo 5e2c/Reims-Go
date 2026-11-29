@@ -1,9 +1,9 @@
-import { ArrowDown, ChevronDown, ChevronUp, Eraser, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
+import { ArrowDown, ChevronDown, ChevronUp, Eraser, HardDrive, LoaderCircle, MemoryStick, Pause, RefreshCw } from 'lucide-react'
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { LogLine } from '../lib/logs'
 import { taskDetail, taskTitle } from '../lib/tasks'
-import { Locale, Task } from '../types'
+import { HostReport, Locale, Task } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 
 export type LogTab = 'app' | 'serial' | 'qemu'
@@ -25,8 +25,8 @@ interface Props {
   task: Task | null
   runningTasks: number
   onCancelTask: (id: string) => void
-  statusText?: string
-  statusWarn?: boolean
+  host?: HostReport
+  runningVMs?: number
 }
 
 /** Sticks to the bottom until the user scrolls up; offers "jump to latest" then. */
@@ -59,11 +59,22 @@ const MAX_LOG_HEIGHT = 520
 
 export const LogPanel: React.FC<Props> = ({
   locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, qemuText, showSerial, onRefreshSerial, onRefreshQemu,
-  task, runningTasks, onCancelTask, statusText, statusWarn,
+  task, runningTasks, onCancelTask, host, runningVMs = 0,
 }) => {
-  const tr = (k: Parameters<typeof t>[1]) => t(locale, k)
+  const tr = (k: Parameters<typeof t>[1], v?: Record<string, string | number>) => t(locale, k, v)
   const content = tab === 'app' ? lines : tab === 'serial' ? serialText : qemuText
   const { ref, stuck, onScroll, jump } = useStickToBottom(content, open)
+
+  const memPct = host
+    ? Math.max(0, Math.min(100, host.memory_load_pct > 0
+      ? host.memory_load_pct
+      : host.total_ram_gb > 0
+        ? Math.round(((host.total_ram_gb - host.avail_ram_gb) / host.total_ram_gb) * 100)
+        : 0))
+    : 0
+  const usedMemGB = host && host.total_ram_gb > 0 ? Math.max(0, host.total_ram_gb - host.avail_ram_gb) : 0
+  const memTone = memPct >= 90 ? ' high' : memPct >= 80 ? ' warn' : ''
+  const lowDisk = !!host && host.free_disk_gb > 0 && host.free_disk_gb < 30
 
   const [height, setHeight] = useState<number>(() => {
     try {
@@ -138,8 +149,46 @@ export const LogPanel: React.FC<Props> = ({
               <IconButton small tipSide="top" label={tr('pauseDownload')} icon={<Pause size={14} />} onClick={() => onCancelTask(task.id)} />
             )}
           </>
-        ) : statusText ? (
-          <span className={`status-ambient${statusWarn ? ' warn' : ''}`}>{statusText}</span>
+        ) : host ? (
+          <div className="status-telemetry">
+            {host.total_ram_gb > 0 && (
+              <Tip
+                side="top"
+                label={tr('footerMemTip', {
+                  used: usedMemGB.toFixed(1),
+                  total: host.total_ram_gb.toFixed(1),
+                  avail: host.avail_ram_gb.toFixed(1),
+                })}
+              >
+                <span className={`status-metric${memTone}`} tabIndex={0}>
+                  <MemoryStick size={12} aria-hidden="true" />
+                  <span>{tr('footerMem', { pct: memPct })}</span>
+                  <span className="status-mini-bar" aria-hidden="true">
+                    <span className={`status-mini-fill${memTone}`} style={{ transform: `scaleX(${memPct / 100})` }} />
+                  </span>
+                  <span className="status-metric-dim">({tr('footerMemAvail', { avail: host.avail_ram_gb.toFixed(1) })})</span>
+                </span>
+              </Tip>
+            )}
+            {host.free_disk_gb > 0 && (
+              <>
+                <span className="status-sep" aria-hidden="true">·</span>
+                <span className={`status-metric${lowDisk ? ' warn' : ''}`}>
+                  <HardDrive size={12} aria-hidden="true" />
+                  <span>{tr('footerDisk', { gb: host.free_disk_gb.toFixed(0) })}</span>
+                </span>
+              </>
+            )}
+            {runningVMs > 0 && (
+              <>
+                <span className="status-sep" aria-hidden="true">·</span>
+                <span className="status-metric ok">
+                  <span className="status status-running" aria-hidden="true" />
+                  <span>{tr('footerRunningVMs', { n: runningVMs })}</span>
+                </span>
+              </>
+            )}
+          </div>
         ) : null}
         <span className="spacer" />
         {open && (

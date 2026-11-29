@@ -1,4 +1,4 @@
-import { Cpu, Download, Monitor, Plus } from 'lucide-react'
+import { Cpu, Download, Monitor, Plus, Settings } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
@@ -6,6 +6,7 @@ import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 
 export const HOST_ID = '__host__'
 export const INSTALLERS_ID = '__installers__'
+export const SETTINGS_ID = '__settings__'
 
 interface Props {
   locale: Locale
@@ -21,7 +22,7 @@ interface Props {
 
 export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, hostReady, onSelect, onNew, downloading }) => {
   const listRef = useRef<HTMLDivElement>(null)
-  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, HOST_ID]
+  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, HOST_ID, SETTINGS_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -96,6 +97,14 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
             'nav-icon-host',
             t(locale, hostReady ? 'hostReady' : 'hostNeedsAction'),
             hostReady ? 'running' : 'warn',
+          )}
+          {item(
+            SETTINGS_ID,
+            t(locale, 'sidebarSettings'),
+            <Settings size={13} />,
+            'nav-icon-settings',
+            '',
+            null,
           )}
         </div>
       </aside>
