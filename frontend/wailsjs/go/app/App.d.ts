@@ -15,6 +15,8 @@ export function AttachGuestTools(arg1:string):Promise<void>;
 
 export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
 
+export function CanOpenQQGroup():Promise<boolean>;
+
 export function CancelTask(arg1:string):Promise<void>;
 
 export function CheckAppUpdate(arg1:boolean):Promise<version.UpdateInfo>;
@@ -128,6 +130,8 @@ export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
 export function ListSnapshots(arg1:string):Promise<Array<reims.DiskSnapshot>>;
 
 export function OpenProcessorScheduling():Promise<void>;
+
+export function OpenQQGroup():Promise<void>;
 
 export function OpenSSHTerminal(arg1:string,arg2:string):Promise<void>;
 

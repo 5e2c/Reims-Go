@@ -671,6 +671,29 @@ func (m *Manager) Remove(ctx context.Context, id string, purgeData bool) error {
 	return nil
 }
 
+// RetireRecords drops state.json records for plugin IDs that no longer exist,
+// for example builtins merged into another plugin, and returns the removed
+// records so the caller can carry their choices over. Nothing is saved when
+// none of the IDs has a record.
+func (m *Manager) RetireRecords(ids []string) (map[string]*PluginRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state == nil {
+		return nil, m.stateNotLoadedErr()
+	}
+	removed := map[string]*PluginRecord{}
+	for _, id := range ids {
+		if rec, ok := m.state.Plugins[id]; ok {
+			removed[id] = rec
+			delete(m.state.Plugins, id)
+		}
+	}
+	if len(removed) == 0 {
+		return removed, nil
+	}
+	return removed, m.store.Save(m.state)
+}
+
 func (m *Manager) stateNotLoadedErr() error {
 	if m.stateLoadErr != nil {
 		return m.stateLoadErr

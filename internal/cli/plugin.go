@@ -44,9 +44,6 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 		return filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms")
 	})
 	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
-		if pluginID == builtin.IDDriverReimsMacOS {
-			return router.CheckDriverInUse(context.Background(), builtin.IDDriverReimsMacOS)
-		}
 		seen := map[string]bool{}
 		candidates := append([]string{pluginID}, mgr.Registry().DeclaredDriverIDs(pluginID)...)
 		for _, did := range candidates {
@@ -63,6 +60,9 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		mgr.Close()
 		return nil, nil, err
+	}
+	if err := builtin.MigrateRetired(mgr); err != nil {
+		fmt.Fprintf(os.Stderr, "[plugin] could not migrate merged core plugin state: %v\n", err)
 	}
 	_ = mgr.LoadExternal()
 	mgr.Registry().Reconcile(context.Background())

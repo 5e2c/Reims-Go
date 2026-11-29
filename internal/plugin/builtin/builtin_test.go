@@ -79,30 +79,6 @@ func TestBuiltinClipboardAndInputLifecycleZeroResidue(t *testing.T) {
 	if _, ok := reg.LookupService(ServiceHostInput); ok {
 		t.Fatal("expected host.input service removed after disable")
 	}
-
-	// WHPX fallback hook uses runtime capability rather than patch name substring.
-	intents, err := reg.Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
-		VMName:      "mac1",
-		DriverID:    IDDriverReimsMacOS,
-		RuntimeCaps: []string{},
-		HostFacts: map[string]any{
-			"host.needs_cold_reboot": false,
-			"host.whpx_irqchip":      true,
-			"host.whpx_nested_virt":  false,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundIrq := false
-	for _, in := range intents {
-		if in.PluginID == IDWHPXFallback && len(in.Args) == 1 {
-			foundIrq = true
-		}
-	}
-	if !foundIrq {
-		t.Fatalf("expected WHPX fallback intent, got %+v", intents)
-	}
 }
 
 func TestInputServiceTypeCheck(t *testing.T) {

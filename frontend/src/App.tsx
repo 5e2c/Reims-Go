@@ -910,6 +910,7 @@ export const App: React.FC = () => {
                   canDark={canDark}
                   onThemeMode={setThemeMode}
                   onSetLocale={setLang}
+                  onCopy={copy}
                   onRefresh={refresh}
                   onError={fail}
                 />

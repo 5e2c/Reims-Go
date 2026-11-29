@@ -1314,6 +1314,7 @@ export namespace plugin {
 	    state: string;
 	    enabled: boolean;
 	    removable: boolean;
+	    system?: boolean;
 	    in_use: boolean;
 	    error?: string;
 	    degraded_reason?: string;
@@ -1349,6 +1350,7 @@ export namespace plugin {
 	        this.state = source["state"];
 	        this.enabled = source["enabled"];
 	        this.removable = source["removable"];
+	        this.system = source["system"];
 	        this.in_use = source["in_use"];
 	        this.error = source["error"];
 	        this.degraded_reason = source["degraded_reason"];
@@ -1798,6 +1800,7 @@ export namespace reims {
 	    guest_tools_prevent_sleep: boolean;
 	    guest_tools_sleep_active: boolean;
 	    guest_tools_agent_version?: number;
+	    guest_tools_disabled?: boolean;
 	    shared_dir?: string;
 	    guest_lang?: string;
 	
@@ -1844,6 +1847,7 @@ export namespace reims {
 	        this.guest_tools_prevent_sleep = source["guest_tools_prevent_sleep"];
 	        this.guest_tools_sleep_active = source["guest_tools_sleep_active"];
 	        this.guest_tools_agent_version = source["guest_tools_agent_version"];
+	        this.guest_tools_disabled = source["guest_tools_disabled"];
 	        this.shared_dir = source["shared_dir"];
 	        this.guest_lang = source["guest_lang"];
 	    }

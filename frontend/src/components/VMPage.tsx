@@ -756,12 +756,16 @@ export const VMPage: React.FC<Props> = ({
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
         const needsUpgrade = gtConnected && (detail.guest_tools_agent_version ?? 0) > 0 && (detail.guest_tools_agent_version ?? 0) < 3
+        // Plugin switched off: show the state and hide controls that would only fail.
+        const gtOff = !!detail.guest_tools_disabled
 
         // One status word per state; how files are shared goes in the tooltip.
         let gtTone: 'ok' | 'warn' | 'idle' = 'idle'
         let gtStatus: string
         let gtTip: string
-        if (needsUpgrade) {
+        if (gtOff) {
+          gtStatus = tr('gtStatusOff'); gtTip = tr('gtStatusOffTip')
+        } else if (needsUpgrade) {
           gtTone = 'warn'; gtStatus = tr('gtStatusUpgrade'); gtTip = tr('guestToolsUpgradeHint')
         } else if (gtConnected) {
           gtTone = 'ok'; gtStatus = tr('gtStatusConnected')
@@ -772,7 +776,7 @@ export const VMPage: React.FC<Props> = ({
         } else {
           gtStatus = tr('gtStatusNone'); gtTip = tr('gtNotInstalledDesc')
         }
-        const showInstallCmd = detail.guest_tools_attached && (!gtConnected || needsUpgrade)
+        const showInstallCmd = !gtOff && detail.guest_tools_attached && (!gtConnected || needsUpgrade)
         const sshText = sshUser ? `ssh -p ${detail.ssh_port} ${sshUser}@127.0.0.1` : sshCommand(detail.ssh_port)
 
         return (
@@ -830,7 +834,7 @@ export const VMPage: React.FC<Props> = ({
                     </Tip>
                   </div>
                   <div className="conn-ctrl">
-                    {detail.guest_tools_attached ? (
+                    {gtOff ? null : detail.guest_tools_attached ? (
                       <Button busy={busyAction === 'detachGuestTools'} disabled={busy} onClick={() => onAction('detachGuestTools')}>
                         {tr('detachGuestTools')}
                       </Button>
@@ -864,7 +868,7 @@ export const VMPage: React.FC<Props> = ({
                   </div>
                 </div>
               )}
-              {tools && (
+              {tools && !gtOff && (
                 <div className="conn-row">
                   <div className="conn-main">
                     <span className="conn-title">{tr('sharedFolder')}</span>
@@ -876,7 +880,7 @@ export const VMPage: React.FC<Props> = ({
                   </div>
                 </div>
               )}
-              {tools && (
+              {tools && !gtOff && (
                 <div className="conn-row">
                   <div className="conn-main">
                     <span className="conn-title">{tr('guestToolsPreventSleep')}</span>

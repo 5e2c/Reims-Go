@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, BadgeCheck, Clipboard, Code2, Cpu, Disc3, FolderOpen, Keyboard,
+  AlertTriangle, BadgeCheck, Boxes, Clipboard, Code2, Cpu, Disc3, FolderOpen, Keyboard,
   Layers, Monitor, PackagePlus, Palette, Puzzle, RefreshCw, RotateCcw, Search,
   Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2,
 } from 'lucide-react'
@@ -33,6 +33,7 @@ interface PluginVisual {
 }
 
 function resolvePluginVisual(p: PluginInfo): PluginVisual {
+  if (p.system) return { tone: 'indigo', icon: <Boxes size={19} aria-hidden="true" /> }
   const id = p.id.toLowerCase()
   const perms = new Set((p.permissions ?? []).map((x) => x.name))
   if (id.includes('theme') || perms.has('ui:script')) {
@@ -268,7 +269,11 @@ export const PluginsPage: React.FC<Props> = ({
     return name.includes(q) || desc.includes(q) || p.id.toLowerCase().includes(q)
   }
 
-  const builtins = useMemo(() => plugins.filter((p) => p.source === 'builtin'), [plugins])
+  // The always-on core goes first; the optional builtins keep backend order.
+  const builtins = useMemo(
+    () => plugins.filter((p) => p.source === 'builtin').sort((a, b) => Number(!!b.system) - Number(!!a.system)),
+    [plugins],
+  )
   const external = useMemo(() => plugins.filter((p) => p.source !== 'builtin'), [plugins])
   const filteredBuiltins = useMemo(() => builtins.filter(matchesFilter), [builtins, q, locale])
   const filteredExternal = useMemo(() => external.filter(matchesFilter), [external, q, locale])
@@ -357,12 +362,16 @@ export const PluginsPage: React.FC<Props> = ({
               onClick={() => setRemoveTarget(p)}
             />
           )}
-          <Switch
-            label={locText(p.name, locale, p.id)}
-            disabled={busyID === p.id || (p.enabled && p.in_use) || (!!safeMode && !isBuiltin)}
-            checked={p.enabled}
-            onChange={(checked) => void togglePlugin(p, checked)}
-          />
+          {p.system ? (
+            <span className="plugin-row-fixed">{tr('pluginAlwaysOn')}</span>
+          ) : (
+            <Switch
+              label={locText(p.name, locale, p.id)}
+              disabled={busyID === p.id || (p.enabled && p.in_use) || (!!safeMode && !isBuiltin)}
+              checked={p.enabled}
+              onChange={(checked) => void togglePlugin(p, checked)}
+            />
+          )}
         </div>
       </div>
     )

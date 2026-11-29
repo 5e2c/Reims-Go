@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -30,12 +33,12 @@ func (a *App) guestToolsImagePath(name string) string {
 	return filepath.Join(cacheDir, "reims-go", "guest-tools", name+"-tools.img")
 }
 
-// ensureGuestToolsBridge starts the shared localhost HTTP bridge once and
-// registers any already-configured VMs so Guest Tools reconnects seamlessly
-// across reims-go restarts.
-func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
+// startGuestToolsServer starts the shared localhost HTTP bridge once. Only the
+// Guest Tools plugin and the no-plugin-manager fallback may call it; created
+// reports whether this call made a new server.
+func (a *App) startGuestToolsServer() (srv *guesttools.Server, port int, created bool, err error) {
 	a.mu.Lock()
-	srv := a.guestTools
+	srv = a.guestTools
 	if srv == nil {
 		if a.pluginMgr != nil {
 			srv = guesttools.NewTransportServer(nil)
@@ -46,14 +49,43 @@ func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
 			a.injectRemoteText(vmName, "", text)
 		})
 		a.guestTools = srv
+		created = true
 	}
 	a.mu.Unlock()
 
-	port, err := srv.Start(guesttools.DefaultPort)
+	port, err = srv.Start(guesttools.DefaultPort)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, created, err
 	}
-	return srv, port, nil
+	return srv, port, created, nil
+}
+
+// ensureGuestToolsBridge returns the bridge for features built on Guest Tools.
+// With the plugin system up it only hands out the server the Guest Tools
+// plugin provides, so switching that plugin off really stops the localhost
+// listener instead of the next caller starting it again.
+func (a *App) ensureGuestToolsBridge() (*guesttools.Server, int, error) {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	loc := a.cfg.Locale
+	a.mu.Unlock()
+	if mgr != nil {
+		raw, _ := mgr.Registry().LookupService(builtin.ServiceGuestToolsTransport)
+		srv, _ := raw.(*guesttools.Server)
+		if srv == nil || srv.Port() <= 0 {
+			return nil, 0, errors.New(i18n.T(loc, "err.guest_tools_disabled"))
+		}
+		return srv, srv.Port(), nil
+	}
+	srv, port, _, err := a.startGuestToolsServer()
+	return srv, port, err
+}
+
+// guestToolsEnabled reports whether Guest Tools features are available right
+// now: always without a plugin manager, else only while its plugin is active.
+func (a *App) guestToolsEnabled() bool {
+	_, _, err := a.ensureGuestToolsBridge()
+	return err == nil
 }
 
 // inputBridgeEnv returns REIMS_GO_INPUT_URL and REIMS_GO_INPUT_TOKEN env vars
@@ -83,6 +115,13 @@ func (a *App) registerExistingGuestTools(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	a.registerVMsWithBridge(ctx, srv, port)
+}
+
+// registerVMsWithBridge registers every configured VM's token with srv, so a
+// guest agent that is already running reconnects after reims-go restarts or
+// the Guest Tools plugin is switched back on.
+func (a *App) registerVMsWithBridge(ctx context.Context, srv *guesttools.Server, port int) {
 	c, err := a.client()
 	if err != nil {
 		return
@@ -114,6 +153,7 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail) {
 		return
 	}
 	d.GuestToolsAttached = reims.HasGuestToolsArgs(d.ExtraArgs)
+	d.GuestToolsDisabled = !a.guestToolsEnabled()
 	d.SharedDir = a.vmSharedDir(d.Name)
 	if cfg, ok := guesttools.ReadVMConfig(d.Directory); ok {
 		d.GuestToolsConfigured = true

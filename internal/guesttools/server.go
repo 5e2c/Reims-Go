@@ -297,8 +297,10 @@ func (s *Server) Start(preferredPort int) (int, error) {
 		s.watcherCount.Add(1)
 		go s.watchClipboardLoop(watchCtx)
 	}
+	// Close may clear s.httpSrv before this goroutine runs; serve the copy.
+	hs := s.httpSrv
 	go func() {
-		_ = s.httpSrv.Serve(ln)
+		_ = hs.Serve(ln)
 	}()
 	return s.port, nil
 }
@@ -369,6 +371,7 @@ func (s *Server) Close(ctx context.Context) error {
 	cancel := s.watchCancel
 	s.httpSrv = nil
 	s.listener = nil
+	s.port = 0
 	s.watchCancel = nil
 	s.mu.Unlock()
 	if cancel != nil {

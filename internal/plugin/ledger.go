@@ -77,6 +77,37 @@ type StartIntent struct {
 	PostStart       []PostStartAction `json:"post_start,omitempty"`
 }
 
+// MergeOwners moves the fragments recorded for each ID in from over to owner
+// to, so fragments written by plugins that were merged into another one are
+// carried forward instead of being stripped as belonging to a gone plugin.
+// It reports whether anything moved.
+func (l *ArgLedger) MergeOwners(from []string, to string) bool {
+	if l == nil || l.Owners == nil {
+		return false
+	}
+	moved := false
+	for _, id := range from {
+		frags, ok := l.Owners[id]
+		if !ok || id == to {
+			continue
+		}
+		have := map[string]bool{}
+		for _, f := range l.Owners[to] {
+			have[f.Key] = true
+		}
+		for _, f := range frags {
+			if have[f.Key] {
+				continue
+			}
+			f.PluginID = to
+			l.Owners[to] = append(l.Owners[to], f)
+		}
+		delete(l.Owners, id)
+		moved = true
+	}
+	return moved
+}
+
 // ArgLedger persists plugin-owned QEMU arg fragments in a VM directory so that
 // disabling/uninstalling a plugin strips its exact fragments while NEVER
 // touching unowned user `--extra-args` (§4.4).

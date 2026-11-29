@@ -32,8 +32,10 @@ import (
 type Prep struct {
 	Client  *reims.Client
 	Runtime rt.Installed
-	cfg     config.Config
-	log     func(string)
+	// SkipWHPXFallback mirrors the core plugin's WHPX setting being off.
+	SkipWHPXFallback bool
+	cfg              config.Config
+	log              func(string)
 }
 
 // New resolves the active runtime for cfg. It fails when none is installed.
@@ -71,7 +73,9 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 	p.syncOfflineHelper(ctx, name, cur)
 	p.syncRecoveryBootPicker(ctx, name, cur)
 	p.ReplayGuestLang(ctx, cur.Directory)
-	p.applyProbedWHPXCompat(ctx, name, rep, cur)
+	if !p.SkipWHPXFallback {
+		p.applyProbedWHPXCompat(ctx, name, rep, cur)
+	}
 }
 
 func (p *Prep) setExtraArgs(ctx context.Context, name, args string) error {

@@ -722,11 +722,12 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
             <Switch
               label={tr('driveShareMaster')}
               checked={!!driveSettings?.enabled}
-              disabled={!driveSettings || driveBusy}
+              disabled={!driveSettings || driveBusy || !!detail.guest_tools_disabled}
               onChange={(enabled) => void updateDriveShares(enabled, selectedDrives())}
             />
           }
         />
+        {detail.guest_tools_disabled && <div className="notice">{tr('gtStatusOffTip')}</div>}
         {driveErr && <div className="notice" role="alert">{driveErr}</div>}
         {driveSettings?.enabled && selectedDrives().length > 0 &&
           (detail.guest_tools_agent_version ?? 0) < driveSettings.required_agent_version && (
@@ -739,7 +740,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               key={drive.drive}
               title={title}
               desc={drive.system ? tr('driveShareSystem', { root: drive.root }) : tr('driveShareDrive', { root: drive.root })}
-              disabled={!driveSettings?.enabled || driveBusy}
+              disabled={!driveSettings?.enabled || driveBusy || !!detail.guest_tools_disabled}
               reason={!driveSettings?.enabled ? tr('driveShareMasterOff') : undefined}
               control={
                 <Switch

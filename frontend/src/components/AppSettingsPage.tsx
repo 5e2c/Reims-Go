@@ -1,13 +1,15 @@
-import { Download } from 'lucide-react'
+import { Copy, Download, ExternalLink } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, AppUpdateInfo, Locale } from '../types'
-import { Button } from '../ui/controls'
+import { Button, IconButton } from '../ui/controls'
 import { Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
+
+const QQ_GROUP_ID = '1136042744'
 
 interface Props {
   state: AppState
@@ -17,18 +19,22 @@ interface Props {
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
   onSetLocale: (l: Locale) => void
+  onCopy?: (text: string) => void
   onRefresh: () => void
   onError: (title: string, e: unknown) => void
 }
 
 export const AppSettingsPage: React.FC<Props> = ({
-  state, locale, themeMode, canLight = true, canDark = true, onThemeMode, onSetLocale, onRefresh, onError,
+  state, locale, themeMode, canLight = true, canDark = true, onThemeMode, onSetLocale, onCopy, onRefresh, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateErr, setUpdateErr] = useState('')
+  const [qqInstalled, setQQInstalled] = useState<boolean | null>(null)
+  const [openingQQ, setOpeningQQ] = useState(false)
+  const [qqLaunchErr, setQQLaunchErr] = useState('')
 
   const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
 
@@ -47,6 +53,11 @@ export const AppSettingsPage: React.FC<Props> = ({
 
   useEffect(() => {
     void runUpdateCheck(false)
+    let cancelled = false
+    api.CanOpenQQGroup()
+      .then((ok) => { if (!cancelled) setQQInstalled(!!ok) })
+      .catch(() => { if (!cancelled) setQQInstalled(false) })
+    return () => { cancelled = true }
   }, [])
 
   const guard = (fn: () => Promise<unknown>) => async () => {
@@ -62,6 +73,27 @@ export const AppSettingsPage: React.FC<Props> = ({
     const dir = await api.PickDirectory(tr('hostDataRoot'))
     if (dir) await api.SetDataRoot(dir)
   })
+
+  const openURL = (url: string) => {
+    api.OpenURL(url).catch((e) => onError(tr('failGeneric'), e))
+  }
+
+  const openQQGroup = async () => {
+    setOpeningQQ(true)
+    setQQLaunchErr('')
+    try {
+      await api.OpenQQGroup()
+    } catch (e) {
+      const msg = String(e).replace(/^Error:\s*/, '')
+      if (/qq not installed/i.test(msg)) {
+        setQQInstalled(false)
+      } else {
+        setQQLaunchErr(msg)
+      }
+    } finally {
+      setOpeningQQ(false)
+    }
+  }
 
   return (
     <div className="page rg-p-settings">
@@ -180,7 +212,7 @@ export const AppSettingsPage: React.FC<Props> = ({
                 <Button
                   variant="primary"
                   icon={<Download size={14} aria-hidden="true" />}
-                  onClick={() => guard(() => api.OpenURL(appUpdate.page_url || appUpdate.download_url || ''))()}
+                  onClick={() => openURL(appUpdate.page_url || appUpdate.download_url || '')}
                 >
                   {tr('appDownloadUpdate')}
                 </Button>
@@ -189,6 +221,51 @@ export const AppSettingsPage: React.FC<Props> = ({
                   {tr('appCheckUpdate')}
                 </Button>
               )}
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('aboutQQGroup')} <span className="mono">{QQ_GROUP_ID}</span>
+                {qqInstalled === false && (
+                  <span className="badge">{tr('aboutQQNotInstalled')}</span>
+                )}
+              </div>
+              {qqInstalled === false ? (
+                <div className="row-sub">{tr('aboutQQNotInstalledSub')}</div>
+              ) : qqLaunchErr ? (
+                <div className="row-sub" title={qqLaunchErr}>{tr('aboutQQLaunchFailed')}</div>
+              ) : (
+                <div className="row-sub">{tr('aboutQQGroupSub')}</div>
+              )}
+            </div>
+            <div className="row-right">
+              {qqInstalled && !qqLaunchErr ? (
+                <>
+                  {onCopy && (
+                    <IconButton
+                      small
+                      label={tr('aboutCopyQQGroup')}
+                      icon={<Copy size={14} aria-hidden="true" />}
+                      onClick={() => onCopy(QQ_GROUP_ID)}
+                    />
+                  )}
+                  <Button
+                    busy={openingQQ}
+                    icon={<ExternalLink size={14} aria-hidden="true" />}
+                    onClick={() => void openQQGroup()}
+                  >
+                    {tr('aboutJoinQQGroup')}
+                  </Button>
+                </>
+              ) : onCopy ? (
+                <Button
+                  icon={<Copy size={14} aria-hidden="true" />}
+                  onClick={() => onCopy(QQ_GROUP_ID)}
+                >
+                  {tr('aboutCopyQQGroup')}
+                </Button>
+              ) : null}
             </div>
           </div>
         </div>

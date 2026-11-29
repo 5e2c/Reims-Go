@@ -14,6 +14,10 @@ export function AttachInstaller(arg1, arg2) {
   return window['go']['app']['App']['AttachInstaller'](arg1, arg2);
 }
 
+export function CanOpenQQGroup() {
+  return window['go']['app']['App']['CanOpenQQGroup']();
+}
+
 export function CancelTask(arg1) {
   return window['go']['app']['App']['CancelTask'](arg1);
 }
@@ -240,6 +244,10 @@ export function ListSnapshots(arg1) {
 
 export function OpenProcessorScheduling() {
   return window['go']['app']['App']['OpenProcessorScheduling']();
+}
+
+export function OpenQQGroup() {
+  return window['go']['app']['App']['OpenQQGroup']();
 }
 
 export function OpenSSHTerminal(arg1, arg2) {

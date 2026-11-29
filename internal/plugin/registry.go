@@ -37,6 +37,9 @@ type PluginDef struct {
 	ApprovedPermissions []string
 	// NeedsApproval indicates high-risk permissions or community L3 awaiting approval.
 	NeedsApproval bool
+	// System marks a builtin that Reims-Go cannot work without: it is always
+	// desired and cannot be disabled or removed.
+	System bool
 }
 
 type serviceRecord struct {
@@ -177,6 +180,9 @@ func (r *Registry) Register(def PluginDef) error {
 	if def.Manifest.Version == "" {
 		def.Manifest.Version = "0.0.0"
 	}
+	if def.System {
+		def.Desired = true
+	}
 	var oldScope *Scope
 	r.mu.Lock()
 	if existing, ok := r.entries[def.Manifest.ID]; ok {
@@ -229,6 +235,13 @@ func (r *Registry) Unregister(ctx context.Context, id string) error {
 // SetDesired enables or disables a plugin and reconciles dependencies.
 func (r *Registry) SetDesired(ctx context.Context, id string, enabled bool) error {
 	if !enabled {
+		r.mu.RLock()
+		e, ok := r.entries[id]
+		system := ok && e.def.System
+		r.mu.RUnlock()
+		if system {
+			return fmt.Errorf("plugin %q is part of Reims-Go core and cannot be disabled", id)
+		}
 		if err := r.checkNotInUse(id); err != nil {
 			return err
 		}
@@ -1288,7 +1301,9 @@ func (r *Registry) Info(pluginID string) (PluginInfo, bool) {
 	}
 	info := r.entryToInfoLocked(e)
 	r.mu.RUnlock()
-	if checker != nil {
+	// System plugins can't be disabled or removed, so "in use" means nothing
+	// for them, and the check can be costly (driver VM listing).
+	if checker != nil && !info.System {
 		if inUse, _, err := checker(pluginID); err != nil || inUse {
 			info.InUse = true
 		}
@@ -1308,6 +1323,9 @@ func (r *Registry) List() []PluginInfo {
 
 	if checker != nil {
 		for i := range out {
+			if out[i].System {
+				continue
+			}
 			if inUse, _, err := checker(out[i].ID); err != nil || inUse {
 				out[i].InUse = true
 			}
@@ -1352,6 +1370,7 @@ func (r *Registry) entryToInfoLocked(e *pluginEntry) PluginInfo {
 		State:               e.state,
 		Enabled:             e.def.Desired,
 		Removable:           e.def.Removable,
+		System:              e.def.System,
 		Error:               e.errMsg,
 		DegradedReason:      e.degradedReason,
 		Permissions:         perms,

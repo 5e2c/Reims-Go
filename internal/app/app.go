@@ -131,11 +131,16 @@ func (a *App) startup(ctx context.Context) {
 	a.stopPoll = cancel
 	a.startTray()
 	a.initPlugins()
-	if a.getInputService() == nil {
+	// Without a plugin manager, run the IME bridge and Guest Tools directly.
+	// With one, their plugins own them, and a plugin switched off stays off.
+	a.mu.Lock()
+	pluginsUp := a.pluginMgr != nil
+	a.mu.Unlock()
+	if !pluginsUp {
 		a.startIMEBridge()
+		go a.registerExistingGuestTools(pollCtx)
 	}
 	a.startUIHealthWatchdog(pollCtx)
-	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
 	a.afterStartup()
 }
@@ -1116,6 +1121,9 @@ func (a *App) StartVM(name string) error {
 			a.emitLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
 			ledger = &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
 		}
+		// Fragments written before the builtins were merged into the core
+		// belong to the core now; carry them instead of re-adding them.
+		builtin.MigrateLedger(ledger)
 		// Adopt/strip pre-ledger or out-of-band managed fragments before reconciling
 		// so upgrading existing VMs never duplicates QEMU device IDs (B1).
 		// BeforeStartPayload above already saw the original curDetail.ExtraArgs.

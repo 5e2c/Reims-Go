@@ -82,9 +82,6 @@ func (a *App) initPlugins() {
 	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
 		// Must not call Registry.Info/List here: both invoke this checker,
 		// which recursed until the goroutine stack overflowed at startup.
-		if pluginID == builtin.IDDriverReimsMacOS {
-			return drvRouter.CheckDriverInUse(context.Background(), builtin.IDDriverReimsMacOS)
-		}
 		// Check all guest driver IDs declared by this plugin (even when disabled) plus pluginID itself.
 		seen := map[string]bool{}
 		candidates := append([]string{pluginID}, mgr.Registry().DeclaredDriverIDs(pluginID)...)
@@ -115,7 +112,13 @@ func (a *App) initPlugins() {
 			a.emitLog(source, line)
 		},
 		EnsureGuestTools: func() (*guesttools.Server, int, error) {
-			return a.ensureGuestToolsBridge()
+			srv, port, created, err := a.startGuestToolsServer()
+			if err == nil && created {
+				// A fresh server knows no VM tokens: at startup and when the
+				// plugin is switched back on, re-register configured VMs.
+				go a.registerVMsWithBridge(context.Background(), srv, port)
+			}
+			return srv, port, err
 		},
 		StopGuestTools: func() {
 			a.mu.Lock()
@@ -144,10 +147,17 @@ func (a *App) initPlugins() {
 		GuestToolsImg: func(vmName string) string {
 			return a.guestToolsImagePath(vmName)
 		},
+		GetSetting: func(pluginID, vmName, key string) (any, bool) {
+			v, ok := mgr.GetSettings(pluginID, vmName, false)[key]
+			return v, ok
+		},
 	}
 
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		a.emitLog("plugin", "Builtin extension register error: "+err.Error())
+	}
+	if err := builtin.MigrateRetired(mgr); err != nil {
+		a.emitLog("plugin", "Could not migrate merged core plugin state: "+err.Error())
 	}
 	if err := mgr.LoadExternal(); err != nil {
 		a.emitLog("plugin", "External plugin load warning: "+err.Error())

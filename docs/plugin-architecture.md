@@ -60,7 +60,7 @@
 flowchart TB
     subgraph Exe["reims-go.exe（可信核心）"]
         Reg["扩展点注册表\n依赖解析 · 可逆副作用 · Reconcile"]
-        Builtin["内置扩展（编译期注册）\nmacOS/reims 驱动 · reims-vgpu 运行时种类 ·\n宿客桥接与兼容补偿 · 浅/深色主题"]
+        Builtin["内置扩展（编译期注册）\n核心：reims 驱动 · 默认主题 · 启动准备 · 兼容补偿\n可选：宿客桥接 · 剪贴板 · 输入服务 · reims-vgpu 运行时种类"]
         Mgr["插件管理器\n清单校验 · 事务安装 · 状态 · 安全模式"]
         Broker["Host API 代理\n权限校验 · 脱敏 · 限流 · 审计"]
         Sup["进程监管器\nJob Object · 重启退避 · 健康检查"]
@@ -104,7 +104,12 @@ flowchart TB
 
 ### 3.2 内置功能先插件化
 
-扩展点先由内置功能使用一遍再对外开放：reims 驱动成为内置 `builtin.driver.reims-macos`，现有启动准备步骤与宿客桥接迁为内置扩展，经同一注册表注册、可独立启停、禁用后零残留。首批示例插件为默认开启的剪贴板互通（见 §5.4）。
+扩展点先由内置功能使用一遍再对外开放。内置功能分两类，判断标准是用户关掉它之后，是「少了一项功能」还是「已有功能坏掉」：
+
+- **核心** `builtin.core`：Reims-Go 离开它就无法运行 macOS 虚拟机的部分，包括 reims 驱动（驱动 id 仍为 `builtin.driver.reims-macos`）、默认主题（主题 id 仍为 `builtin.theme.default`）、启动准备（离线辅助盘、恢复模式引导切换、引导语言重放）与宿主兼容补偿（WHPX 降级、Win10 冷重启）。它是**系统插件**：始终启用，不能停用或卸载，插件页显示为一行「始终启用」，不参与「使用中」检查。两项兼容补偿作为核心的应用级设置保留开关，仅供排障。启动准备在同一个 `vm.beforeStart` 处理器里按固定顺序执行，引导语言重放必须在恢复模式切换（可能重建 OpenCore）之后。
+- **可选内置扩展**：Guest Tools 传输服务、剪贴板互通、宿主输入服务。经同一注册表注册、可独立启停、停用后零残留，停用即真正停止（不被其他调用方重新拉起）。首批示例为默认开启的剪贴板互通（见 §5.4）。
+
+核心由曾经拆开的七个内置插件合并而来（`builtin.RetiredIDs`）。启动时删除 `state.json` 中这些旧 ID 的记录，关闭过的兼容补偿转为对应的核心设置；启动 VM 时，参数归属账本中旧 ID 名下的片段移交给核心，继续沿用而不是被当作已卸载插件的残留剥离。
 
 ---
 
@@ -264,9 +269,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | :--- | :--- | :--- |
 | `builtin.bridge.guest-tools` | `internal/guesttools`、`guesttools_flow.go` | 提供传输服务 + `vm.beforeStart`（注入桥接参数与环境变量）+ `vm.afterStart` + `vm.card`；共享文件夹、盘符共享、防休眠逐步拆为功能扩展 |
 | `builtin.input` | `host/ime_hook_windows.go` | 提供输入服务与 `inputFilters`；IME 桥成为其上的功能，停用时卸载钩子线程 |
-| `builtin.compat.win10-cold-reboot` | `app.go` 冷重启监视 | `vm.beforeStart`（`-no-reboot` 与独立 QMP 通道）+ `vm.afterStart` + `vm.afterStop` |
-| `builtin.compat.whpx-fallback` | `vmstart.applyProbedWHPXCompat` | `host.preflight` + `vm.beforeStart`（按运行时能力决定是否降级） |
-| `builtin.prep.offline-helper` / `recovery-boot` / `guest-lang` | `vmstart.Prepare` 其余步骤 | `vm.beforeStart` |
+| `builtin.core`（系统插件） | `driver/reims_adapter.go`、`vmstart.Prepare` 各步骤、`app.go` 冷重启监视 | `guestDrivers` + `themes` + `host.preflight` + 一个按序执行全部启动准备的 `vm.beforeStart`（离线辅助盘 → 恢复模式引导 → 引导语言 → WHPX 降级 → Win10 冷重启）+ `vm.afterStart` / `vm.afterStop`（冷重启监视）；设置 `whpx_fallback`、`win10_cold_reboot` |
 
 ### 5.5 与上游补丁队列的边界
 
@@ -386,7 +389,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 入口 | 内容 |
 | :--- | :--- |
 | CLI | `reims-go plugin list / install / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor / run <id> <command>`；`vm create --driver <id>` |
-| 应用设置 → 插件 | 分组展示内置扩展与第三方插件：来源与信任标签、许可证、权限摘要、启用开关、故障状态与日志入口、本地包导入 |
+| 应用设置 → 插件 | 分组展示内置插件与第三方插件：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、启用开关、故障状态与日志入口；本地包导入 |
 | 插件设置页 | 由 `settings` Schema 渲染，复用现有设置控件，标注生效时机 |
 | VM 页面 | 按能力位显隐操作；`vm.toolbar` 菜单项支持 `when` 条件；`vm.card` 展示驱动或插件提供的键值信息 |
 | 创建向导 | 先选驱动，再按驱动 `CreateSchema` 渲染专属表单 |
@@ -425,7 +428,7 @@ flowchart LR
 
 | 阶段 | 范围 | 验收标准 |
 | :--- | :--- | :--- |
-| **Phase 0** | 注册表与可逆作用域；驱动抽象（reims 为内置驱动）；启动准备与宿客桥接迁为内置扩展；Guest Tools 拆出传输服务与**剪贴板互通示例**；输入服务（IME 键盘钩子迁入）；参数归属账本；UI 契约 v1（令牌单一来源、部件类名、状态属性） | `go test ./...` 与前端构建通过；存量 VM 零迁移、行为零回归；剪贴板互通可在 VM 运行中开关且关闭后零残留（无残留路由与剪贴板监视）；其余内置扩展同样可独立停用且零残留；满足 §8.1 资源预算 |
+| **Phase 0** | 注册表与可逆作用域；驱动抽象（reims 为内置驱动）；启动准备与宿客桥接迁为内置扩展；Guest Tools 拆出传输服务与**剪贴板互通示例**；输入服务（IME 键盘钩子迁入）；参数归属账本；UI 契约 v1（令牌单一来源、部件类名、状态属性） | `go test ./...` 与前端构建通过；存量 VM 零迁移、行为零回归；剪贴板互通可在 VM 运行中开关且关闭后零残留（无残留路由与剪贴板监视）；可选内置扩展同样可独立停用且零残留，核心始终启用；满足 §8.1 资源预算 |
 | **Phase 1** | 插件包与清单、事务安装、`state.json`、安全模式；插件管理页与 `reims-go plugin`；`inputFilters`；令牌主题与样式主题接口；图标、VM 模板、运行时源、规则 Hook | 以不发布的测试主题与示例声明式插件验证配色方案、字体、部件样式、状态装饰与启停零残留；损坏包与不兼容包在落盘前被拒绝；仍满足 §8.1 资源预算 |
 | **Phase 2** | 运行时种类注册表、`runtime_api` 与 `capabilities`、来源展示 | 第二种运行时与官方运行时并存切换；不兼容组合被拦截并给出提示 |
 | **Phase 3** | JSON-RPC 协议 v1、进程监管、反向 Host API、权限审批、代码 Hook、插件命令、排障采集、轻量 Go SDK | 死循环或崩溃的示例 Sidecar 不影响主窗口与运行中 VM；退出或禁用后无孤儿进程 |

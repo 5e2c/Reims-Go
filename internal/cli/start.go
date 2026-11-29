@@ -13,6 +13,8 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
@@ -45,6 +47,9 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 		return startInWindow(ctx, cfg, name)
 	}
 
+	// Honour the core plugin's WHPX setting, as the window does.
+	st := plugin.ReadState(cfg.DataRoot)
+	prep.SkipWHPXFallback = !builtin.CoreSettingOnInState(st, builtin.SettingWHPXFallback)
 	prep.Prepare(ctx, name, rep, &d)
 	if err := prep.Client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {
 		fmt.Fprintln(os.Stderr, msg)

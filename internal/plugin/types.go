@@ -545,6 +545,7 @@ type PluginInfo struct {
 	State               State            `json:"state"`
 	Enabled             bool             `json:"enabled"`
 	Removable           bool             `json:"removable"`
+	System              bool             `json:"system,omitempty"`
 	InUse               bool             `json:"in_use"`
 	Error               string           `json:"error,omitempty"`
 	DegradedReason      string           `json:"degraded_reason,omitempty"`
