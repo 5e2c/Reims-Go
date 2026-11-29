@@ -23,22 +23,22 @@ const stateAttrs = extractArray('UI_CONTRACT_STATE_ATTRS')
 const slots = extractArray('UI_CONTRACT_SLOTS')
 const tokens = extractArray('UI_CONTRACT_TOKENS')
 
-// Collect all TSX source text to verify every declared part class is actually emitted (§5.1).
-function readAllTsx(dir) {
+// Collect all React component TSX source text (excluding contract/SDK/theme helpers)
+// and verify every declared part class is emitted as a distinct class token (§5.1, M17).
+function readComponentTsx(dir) {
   let buf = ''
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) buf += readAllTsx(full)
-    else if (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts')) buf += '\n' + fs.readFileSync(full, 'utf8')
+    if (entry.isDirectory()) buf += readComponentTsx(full)
+    else if (entry.name.endsWith('.tsx')) buf += '\n' + fs.readFileSync(full, 'utf8')
   }
   return buf
 }
 
-const allSrc = readAllTsx(srcDir)
+const allTsx = readComponentTsx(srcDir)
 const missingParts = parts.filter((p) => {
-  // Exclude the definition file itself by checking for usage outside ui-contract.ts.
-  const withoutContract = allSrc.replace(contractSrc, '')
-  return !withoutContract.includes(p)
+  const re = new RegExp(`(?<![a-zA-Z0-9_-])${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-zA-Z0-9_-])`)
+  return !re.test(allTsx)
 })
 const missingTokens = tokens.filter((tk) => !tokensCss.includes(`${tk}:`))
 

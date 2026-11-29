@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react'
-import React, { Suspense, lazy, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, AppUpdateInfo, Locale } from '../types'
@@ -7,24 +7,22 @@ import { Button } from '../ui/controls'
 import { Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 
-const PluginsSection = lazy(() => import('./PluginsSection').then((m) => ({ default: m.PluginsSection })))
-
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 interface Props {
   state: AppState
   locale: Locale
   themeMode: ThemeMode
-  appearance?: 'light' | 'dark'
+  canLight?: boolean
+  canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
-  onThemeChanged?: () => void
   onSetLocale: (l: Locale) => void
   onRefresh: () => void
   onError: (title: string, e: unknown) => void
 }
 
 export const AppSettingsPage: React.FC<Props> = ({
-  state, locale, themeMode, appearance = 'light', onThemeMode, onThemeChanged, onSetLocale, onRefresh, onError,
+  state, locale, themeMode, canLight = true, canDark = true, onThemeMode, onSetLocale, onRefresh, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { host, config, optimizations } = state
@@ -124,16 +122,21 @@ export const AppSettingsPage: React.FC<Props> = ({
         <div className="section-title">{tr('settingsAppearance')}</div>
         <div className="list">
           <div className="row">
-            <div className="row-main"><div className="row-title">{tr('themeLabel')}</div></div>
+            <div className="row-main">
+              <div className="row-title">{tr('themeLabel')}</div>
+              {(!canDark || !canLight) && (
+                <div className="row-sub">{tr(!canDark ? 'themePluginDarkDisabled' : 'themePluginLightDisabled')}</div>
+              )}
+            </div>
             <div className="row-right">
               <Segmented
                 label={tr('themeLabel')}
                 value={themeMode}
                 onChange={onThemeMode}
                 options={[
-                  { value: 'light', label: tr('themeLight') },
-                  { value: 'dark', label: tr('themeDark') },
-                  { value: 'system', label: tr('themeSystem') },
+                  { value: 'light', label: tr('themeLight'), disabled: !canLight },
+                  { value: 'dark', label: tr('themeDark'), disabled: !canDark },
+                  { value: 'system', label: tr('themeSystem'), disabled: !canLight || !canDark },
                 ]}
               />
             </div>
@@ -154,17 +157,6 @@ export const AppSettingsPage: React.FC<Props> = ({
           </div>
         </div>
       </section>
-
-      <Suspense fallback={null}>
-        <PluginsSection
-          locale={locale}
-          appearance={appearance}
-          safeMode={state.safe_mode}
-          onRefresh={onRefresh}
-          onError={onError}
-          onThemeChanged={onThemeChanged}
-        />
-      </Suspense>
 
       <section className="section">
         <div className="section-title">{tr('settingsAbout')}</div>

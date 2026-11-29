@@ -143,7 +143,7 @@ export const VMPage: React.FC<Props> = ({
     let live = true
     const pull = () => {
       if (document.hidden) return
-      api.GetVMThumbnail(name).then((t) => { if (live && t.data_url) setThumb(t) }).catch(() => {})
+      api.GetVMThumbnail(name).then((t) => { if (live && t?.data_url) setThumb(t) }).catch(() => {})
     }
     pull()
     const timer = running ? window.setInterval(pull, 15000) : undefined
@@ -404,7 +404,7 @@ export const VMPage: React.FC<Props> = ({
             <Archive size={14} /> {tr('exportDiagnostics')}
           </Menu.Item>
           {(pluginUI?.menus ?? [])
-            .filter((m) => m.slot === 'vm.toolbar' && (!m.when || (m.when === 'vm.running' ? running : m.when === 'vm.stopped' ? state === 'stopped' : true)))
+            .filter((m) => m.slot === 'vm.toolbar' && (!m.when || (m.when === 'vm.running' ? running : m.when === 'vm.stopped' ? state === 'stopped' : false)))
             .map((m) => (
             <Menu.Item
               key={`${m.pluginId}:${m.id}`}

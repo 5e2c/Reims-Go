@@ -8,7 +8,7 @@ import { SendTextDialog } from './components/SendTextDialog'
 import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { TitleMenus } from './components/TitleMenus'
-import { HOST_ID, INSTALLERS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
+import { HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
@@ -31,6 +31,7 @@ const AffinityDialog = lazy(() => import('./components/AffinityDialog').then((m)
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
 const InstallersPage = lazy(() => import('./components/InstallersPage').then((m) => ({ default: m.InstallersPage })))
+const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({ default: m.PluginsPage })))
 const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
@@ -88,10 +89,23 @@ export const App: React.FC = () => {
   const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
     typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   )
-  const theme: 'light' | 'dark' = themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode
   const [pluginUI, setPluginUI] = useState<PluginUIContributions | null>(null)
   const [activeThemePayload, setActiveThemePayload] = useState<ActiveThemePayload | null>(null)
   const [themeRevision, setThemeRevision] = useState(0)
+
+  const activeThemeContrib = activeThemePayload?.theme
+    ?? (pluginUI?.themes ?? []).find((th) => th.id === (activeThemePayload?.theme_id || 'builtin.theme.default'))
+    ?? null
+  const themeAppearanceCap: 'light' | 'dark' | 'both' =
+    pluginUI === null
+      ? 'both'
+      : activeThemeContrib
+        ? (activeThemeContrib.appearance === 'light' || activeThemeContrib.appearance === 'dark' ? activeThemeContrib.appearance : 'both')
+        : 'light'
+  const canLight = themeAppearanceCap === 'both' || themeAppearanceCap === 'light'
+  const canDark = themeAppearanceCap === 'both' || themeAppearanceCap === 'dark'
+  const theme: 'light' | 'dark' = !canDark ? 'light' : !canLight ? 'dark' : (themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode)
+  const effectiveThemeMode: ThemeMode = !canDark ? 'light' : !canLight ? 'dark' : themeMode
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -122,7 +136,10 @@ export const App: React.FC = () => {
     } catch {}
   }
 
-  const toggleTheme = () => setThemeMode(theme === 'light' ? 'dark' : 'light')
+  const toggleTheme = () => {
+    if (!canLight || !canDark) return
+    setThemeMode(theme === 'light' ? 'dark' : 'light')
+  }
 
   // Sidebar can be hidden (Ctrl+B or the title-bar toggle); remembered per user.
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
@@ -154,7 +171,7 @@ export const App: React.FC = () => {
       setState(s)
       setLoadError('')
       setSelected((cur) => {
-        if (cur === HOST_ID || cur === INSTALLERS_ID || cur === SETTINGS_ID) return cur
+        if (cur === HOST_ID || cur === INSTALLERS_ID || cur === PLUGINS_ID || cur === SETTINGS_ID) return cur
         if ((s.vms ?? []).some((v) => v.name === cur)) return cur
         return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
       })
@@ -166,21 +183,21 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refresh()
-    const offState = events.onStateChanged(() => { refresh(true) })
+    events.emitUIPong()
+    const offPing = events.onUIPing(() => { events.emitUIPong() })
+    const offState = events.onStateChanged(() => {
+      refresh(true)
+      setThemeRevision((r) => r + 1)
+    })
     // Logs never pop the panel open (docs/design-guidelines.md §7.3); errors only bump a badge.
     const offLog = events.onLog((entry) => {
-      setLogLines((prev) => {
-        const next = appendLog(prev, entry)
-        const last = next[next.length - 1]
-        if (!logsOpenRef.current && last.level === 'error' && last !== prev[prev.length - 1]) {
-          setUnseenErrors((n) => n + 1)
-        }
-        return next
-      })
+      if (!entry || typeof entry !== 'object') return
+      const lineText = typeof entry.line === 'string' ? entry.line : String(entry.line ?? '')
+      if (!logsOpenRef.current && /\b(error|failed|fatal|panic)\b/i.test(lineText)) {
+        setUnseenErrors((n) => n + 1)
+      }
+      setLogLines((prev) => appendLog(prev, entry))
     })
-    api.GetState().then(async (s) => {
-      setState(s)
-    }).catch(() => {})
     api.GetPluginUIContributions().then(setPluginUI).catch(() => {})
     api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
     // Tasks: seed from the backend, then follow events.
@@ -188,6 +205,13 @@ export const App: React.FC = () => {
       setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
     }).catch(() => {})
     const offTask = events.onTask((task) => onTaskRef.current(task))
+    const onVisibility = () => {
+      if (!document.hidden) {
+        events.emitUIPong()
+        void refresh()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     // Keep host telemetry (memory load, free disk) fresh while the window is visible.
     const hostTimer = window.setInterval(() => {
       if (!document.hidden) void refresh()
@@ -197,12 +221,19 @@ export const App: React.FC = () => {
         if (updatedAt < cutoff) notifiedTasks.current.delete(id)
       }
     }, 10000)
-    return () => { offState(); offLog(); offTask(); window.clearInterval(hostTimer) }
+    return () => {
+      offPing()
+      offState()
+      offLog()
+      offTask()
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.clearInterval(hostTimer)
+    }
   }, [refresh])
 
   const vms = state?.vms ?? []
   const runningVMCount = vms.filter((v) => (state?.transitions[v.name] ?? v.state) === 'running').length
-  const selectedVM = selected !== HOST_ID && selected !== INSTALLERS_ID && selected !== SETTINGS_ID
+  const selectedVM = selected !== HOST_ID && selected !== INSTALLERS_ID && selected !== PLUGINS_ID && selected !== SETTINGS_ID
     ? vms.find((v) => v.name === selected)
     : undefined
 
@@ -306,7 +337,7 @@ export const App: React.FC = () => {
   const showSetup = !!state && (state.needs_setup || setupStage === 'runtime')
 
   // UI Contract v1 read-only document state attributes (§5.1).
-  const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === SETTINGS_ID ? 'settings' : 'vm'
+  const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : 'vm'
   const isBusyAny = Object.keys(busy).length > 0 || runningTasks > 0
   const hasAnyError = unseenErrors > 0 || !!loadError
   const uiStateRef = useRef<UIStateSnapshot>({
@@ -718,7 +749,9 @@ export const App: React.FC = () => {
               onToggleSidebar={toggleSidebar}
               logsOpen={logsOpen}
               onToggleLogs={toggleLogs}
-              themeMode={themeMode}
+              themeMode={effectiveThemeMode}
+              canLight={canLight}
+              canDark={canDark}
               onThemeMode={setThemeMode}
               vm={selectedVM ? { name: selectedVM.name, state: effectiveState, busy: !!busy[selectedVM.name] } : null}
               onNewVM={openWizard}
@@ -731,16 +764,18 @@ export const App: React.FC = () => {
             />
           )}
           <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
-            <Tip label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}>
-              <button
-                type="button"
-                className="theme-toggle"
-                aria-label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}
-                onClick={toggleTheme}
-              >
-                {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
-              </button>
-            </Tip>
+            {canLight && canDark && (
+              <Tip label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}>
+                <button
+                  type="button"
+                  className="theme-toggle"
+                  aria-label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}
+                  onClick={toggleTheme}
+                >
+                  {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
+                </button>
+              </Tip>
+            )}
             <div className="win-controls">
               <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => WindowMinimise()}><Minus size={14} aria-hidden="true" /></button>
               <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => WindowToggleMaximise()}><Square size={12} aria-hidden="true" /></button>
@@ -752,7 +787,7 @@ export const App: React.FC = () => {
         {state?.safe_mode && (
           <div className="safe-mode-banner" role="status">
             <span>{tr('safeModeBanner')}</span>
-            <button type="button" className="link-btn" onClick={() => setSelected(SETTINGS_ID)}>
+            <button type="button" className="link-btn" onClick={() => setSelected(PLUGINS_ID)}>
               {tr('safeModeManagePlugins')}
             </button>
           </div>
@@ -791,6 +826,7 @@ export const App: React.FC = () => {
             onNew={openWizard}
             onVMContextAction={onSidebarContextAction}
             downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
+            safeMode={state?.safe_mode}
           />
 
           <main className="main rg-p-main">
@@ -808,6 +844,15 @@ export const App: React.FC = () => {
                   onCreateWithInstaller={openWizardWithInstaller}
                   onError={fail}
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
+                />
+              ) : selected === PLUGINS_ID ? (
+                <PluginsPage
+                  locale={locale}
+                  appearance={theme}
+                  safeMode={state.safe_mode}
+                  onRefresh={refresh}
+                  onError={fail}
+                  onThemeChanged={() => setThemeRevision((r) => r + 1)}
                 />
               ) : selectedVM ? (
                 <VMPage
@@ -860,10 +905,10 @@ export const App: React.FC = () => {
                 <AppSettingsPage
                   state={state}
                   locale={locale}
-                  themeMode={themeMode}
-                  appearance={theme}
+                  themeMode={effectiveThemeMode}
+                  canLight={canLight}
+                  canDark={canDark}
                   onThemeMode={setThemeMode}
-                  onThemeChanged={() => setThemeRevision((r) => r + 1)}
                   onSetLocale={setLang}
                   onRefresh={refresh}
                   onError={fail}

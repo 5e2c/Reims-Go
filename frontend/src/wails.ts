@@ -7,6 +7,7 @@
 // Tier-3 interactive theme script without breaking the app's own calls (§5.1, B6).
 import * as Go from '../wailsjs/go/app/App'
 import {
+  EventsEmit as RawEventsEmit,
   EventsOn as RawEventsOn,
   OnFileDrop as RawOnFileDrop,
   OnFileDropOff as RawOnFileDropOff,
@@ -121,6 +122,18 @@ function eventsOn<T>(eventName: string, cb: (data: T) => void): () => void {
   return RawEventsOn(eventName, cb)
 }
 
+function eventsEmit(eventName: string, ...args: unknown[]): void {
+  try {
+    if (typeof capturedRuntime.EventsEmit === 'function') {
+      ;(capturedRuntime.EventsEmit as (name: string, ...data: unknown[]) => void)(eventName, ...args)
+      return
+    }
+    ;(RawEventsEmit as (name: string, ...data: unknown[]) => void)(eventName, ...args)
+  } catch {
+    // ignore if Wails runtime is unavailable (e.g. standalone preview)
+  }
+}
+
 export const api = {
   ...boundGo,
   GetState: boundGo.GetState as () => Promise<AppState>,
@@ -144,4 +157,8 @@ export const events = {
   // Tray menu (internal/app/app.go trayVMAction): "Show in Reims-Go" and "New VM…".
   onTraySelectVM: (cb: (name: string) => void) => eventsOn('reims:tray-select-vm', cb),
   onTrayNewVM: (cb: () => void) => eventsOn('reims:tray-new-vm', cb),
+  // Renderer health watchdog & crash reporting (internal/app/ui_health.go).
+  onUIPing: (cb: () => void) => eventsOn('reims:ui-ping', cb),
+  emitUIPong: () => eventsEmit('reims:ui-pong'),
+  emitUIError: (detail: string) => eventsEmit('reims:ui-error', detail),
 }

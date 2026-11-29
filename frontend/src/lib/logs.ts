@@ -18,8 +18,11 @@ const WARN_RE = /\bwarn(ing)?\b/i
 let nextId = 1
 
 export function classify(entry: LogEntry): LogLine {
-  const level: LogLevel = ERROR_RE.test(entry.line) ? 'error' : WARN_RE.test(entry.line) ? 'warn' : 'info'
-  return { ...entry, id: nextId++, level }
+  const ts = typeof entry?.ts === 'string' ? entry.ts : ''
+  const source = typeof entry?.source === 'string' ? entry.source : ''
+  const line = typeof entry?.line === 'string' ? entry.line : String(entry?.line ?? '')
+  const level: LogLevel = ERROR_RE.test(line) ? 'error' : WARN_RE.test(line) ? 'warn' : 'info'
+  return { ts, source, line, id: nextId++, level }
 }
 
 export function appendLog(prev: LogLine[], entry: LogEntry): LogLine[] {

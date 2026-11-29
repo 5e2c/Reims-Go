@@ -115,14 +115,29 @@ export function Segmented<V extends string | number>({ options, value, onChange,
 
   const measure = () => {
     const el = box.current?.querySelector<HTMLElement>('[aria-checked="true"]')
-    setThumb(el ? { x: el.offsetLeft, w: el.offsetWidth } : null)
+    const next = el ? { x: el.offsetLeft, w: el.offsetWidth } : null
+    setThumb((prev) => {
+      if (!prev && !next) return prev
+      if (prev && next && prev.x === next.x && prev.w === next.w) return prev
+      return next
+    })
   }
   useLayoutEffect(measure, [value, options])
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
+    let raf = 0
+    const ro = new ResizeObserver(() => {
+      if (raf) cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        measure()
+      })
+    })
     ro.observe(box.current)
-    return () => ro.disconnect()
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

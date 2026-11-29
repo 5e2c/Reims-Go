@@ -1,5 +1,5 @@
 import * as Ctx from '@radix-ui/react-context-menu'
-import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Play, Plus, Power, RotateCw, Settings, Square, Trash } from 'lucide-react'
+import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
@@ -9,6 +9,7 @@ import { VMAction } from './VMPage'
 
 export const HOST_ID = '__host__'
 export const INSTALLERS_ID = '__installers__'
+export const PLUGINS_ID = '__plugins__'
 export const SETTINGS_ID = '__settings__'
 
 interface Props {
@@ -28,14 +29,16 @@ interface Props {
   onVMContextAction?: (name: string, action: VMAction | 'settings') => void
   /** An installer download is running (busy dot on the Installers entry). */
   downloading?: boolean
+  /** Safe mode is active (third-party plugins skipped). */
+  safeMode?: boolean
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading,
+  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode,
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
-  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, HOST_ID, SETTINGS_ID]
+  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -171,6 +174,14 @@ export const Sidebar: React.FC<Props> = ({
             'nav-icon-installers',
             downloading ? tr('state_starting') : '',
             downloading ? 'busy' : null,
+          )}
+          {navBtn(
+            PLUGINS_ID,
+            tr('sidebarPlugins'),
+            <Puzzle size={13} />,
+            'nav-icon-plugins',
+            safeMode ? tr('pluginSafeModeShort') : '',
+            safeMode ? 'warn' : null,
           )}
           {navBtn(
             HOST_ID,

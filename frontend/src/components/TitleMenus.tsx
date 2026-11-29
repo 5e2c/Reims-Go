@@ -5,7 +5,7 @@ import { I18nKey, t } from '../i18n'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
 import type { ThemeMode } from './AppSettingsPage'
-import { HOST_ID, INSTALLERS_ID, SETTINGS_ID } from './Sidebar'
+import { HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID } from './Sidebar'
 import { VMAction } from './VMPage'
 
 const REPO_URL = 'https://github.com/Nwflower/Reims-Go'
@@ -17,6 +17,8 @@ interface Props {
   logsOpen: boolean
   onToggleLogs: () => void
   themeMode: ThemeMode
+  canLight?: boolean
+  canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
   /** The selected VM and its current state, or null on the system pages. */
   vm: { name: string; state: string; busy: boolean } | null
@@ -36,7 +38,7 @@ interface Props {
  * open, hovering the next title switches to it, as in a native menu bar.
  */
 export const TitleMenus: React.FC<Props> = ({
-  locale, sidebarOpen, onToggleSidebar, logsOpen, onToggleLogs, themeMode, onThemeMode,
+  locale, sidebarOpen, onToggleSidebar, logsOpen, onToggleLogs, themeMode, canLight = true, canDark = true, onThemeMode,
   vm, onNewVM, onVMAction, onVMSettings, onVMDelete, onNavigate, onOpenURL, appVersion,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -121,7 +123,12 @@ export const TitleMenus: React.FC<Props> = ({
             <Menu.Label className="menu-group-label">{tr('appearance')}</Menu.Label>
             <Menu.RadioGroup value={themeMode} onValueChange={(v) => onThemeMode(v as ThemeMode)}>
               {(['light', 'dark', 'system'] as const).map((m) => (
-                <Menu.RadioItem key={m} className="menu-item menu-item-check" value={m}>
+                <Menu.RadioItem
+                  key={m}
+                  className="menu-item menu-item-check"
+                  value={m}
+                  disabled={(m === 'light' && !canLight) || (m === 'dark' && !canDark) || (m === 'system' && (!canLight || !canDark))}
+                >
                   <Menu.ItemIndicator className="menu-check"><Check size={13} /></Menu.ItemIndicator>
                   <span className="menu-label">{tr(m === 'light' ? 'themeLight' : m === 'dark' ? 'themeDark' : 'themeSystem')}</span>
                 </Menu.RadioItem>
@@ -129,6 +136,7 @@ export const TitleMenus: React.FC<Props> = ({
             </Menu.RadioGroup>
             <Menu.Separator className="menu-sep" />
             {item(tr('sidebarInstallers'), () => onNavigate(INSTALLERS_ID))}
+            {item(tr('sidebarPlugins'), () => onNavigate(PLUGINS_ID))}
             {item(tr('sidebarHost'), () => onNavigate(HOST_ID))}
             {item(tr('sidebarSettings'), () => onNavigate(SETTINGS_ID))}
           </>
