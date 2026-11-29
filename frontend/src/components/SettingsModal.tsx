@@ -9,6 +9,8 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
+  hidpiLooksLike,
+  hostDisplayAdvice,
   hostDisplayDesc,
   recommendedDisplayPresets,
   recommendedMemoryGB,
@@ -71,6 +73,7 @@ const FIELDS = Object.keys(FIELD_CAT) as Field[]
 
 const LOG_LEVELS = ['error', 'warn', 'info', 'debug', 'trace'] as const
 const CUSTOM = '__custom'
+const FULLSCREEN = '__fullscreen'
 const RES_RE = /^\s*\d{3,5}\s*[x×]\s*\d{3,5}\s*$/i
 
 const normPath = (s: string | undefined) => (s ?? '').replace(/\//g, '\\').toLowerCase()
@@ -156,7 +159,19 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const [customRes, setCustomRes] = useState(!presetHit)
   const [customLog, setCustomLog] = useState(!!form.log_level && !(LOG_LEVELS as readonly string[]).includes(form.log_level))
 
+  // The detail the panel opened with can be a stale one (reopened right after
+  // a save, before the refreshed detail arrives): follow newer details until
+  // the person changes something.
+  const edited = useRef(false)
+  useEffect(() => {
+    if (edited.current) return
+    setForm(base)
+    setCustomRes(!presets.some((p) => same('resolution', p.resolution, base.resolution)))
+    setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+  }, [base]) // presets come from host, which base already follows
+
   const set = (patch: Partial<SetOpts>) => {
+    edited.current = true
     setForm((f) => ({ ...f, ...patch }))
     const touched = Object.keys(patch)
     setIssues((list) => list.filter((i) => !touched.includes(i.field)))
@@ -247,6 +262,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   }
 
   const resetAll = () => {
+    edited.current = false
     setForm(base)
     setIssues([])
     setCustomRes(!presets.some((p) => same('resolution', p.resolution, base.resolution)))
@@ -369,7 +385,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     gpuOptions.push({ value: form.gpu, title: form.gpu.split(/[\\/]/).pop() || form.gpu, sub: tr('gpuCustomIcd') })
   }
   const vgpu = form.graphics !== 'vmware-svga'
-  const resValue = customRes ? CUSTOM : presets.find((p) => same('resolution', p.resolution, form.resolution))?.resolution
+  const pd = host.primary_display
+  const hidpiAdvice = hostDisplayAdvice(host, tr)
+  const resValue = form.borderless ? FULLSCREEN : customRes ? CUSTOM : presets.find((p) => same('resolution', p.resolution, form.resolution))?.resolution
   const resArt = (r: string) => {
     const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(r)
     return m ? <ScreenArt w={Number(m[1])} h={Number(m[2])} /> : <ScreenArt w={16} h={10} />
@@ -407,6 +425,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       <SetGroup title={tr('displayGroup')}>
         <SetRow
           {...rowProps('resolution')}
+          // Full screen is one of the sizes here, so the row also owns borderless.
+          dirty={dirty('resolution') || dirty('borderless')}
+          onReset={() => { reset('resolution')(); reset('borderless')() }}
           error={issueOf('resolution') ?? (resBad ? tr('resInvalid') : undefined)}
           title={tr('resolution')}
           desc={hostDisplayDesc(host, tr)}
@@ -416,21 +437,30 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
                 label={tr('resolution')}
                 value={resValue}
                 onChange={(v) => {
-                  if (v === CUSTOM) { setCustomRes(true); return }
+                  if (v === FULLSCREEN) { setCustomRes(false); set({ borderless: true }); return }
+                  if (v === CUSTOM) { setCustomRes(true); set({ borderless: false }); return }
                   setCustomRes(false)
-                  set({ resolution: v })
+                  set({ resolution: v, borderless: false })
                 }}
                 options={[
                   ...presets.map((p) => ({
                     value: p.resolution,
                     title: p.label,
+                    sub: p.hidpi ? hidpiLooksLike(p.resolution, tr) : undefined,
                     art: resArt(p.resolution),
                     badges: [p.hidpi ? tr('hidpiPresetBadge') : '', p.recommended ? tr('recommendedBadge') : ''].filter(Boolean),
                   })),
+                  {
+                    value: FULLSCREEN,
+                    title: tr('resFullscreen'),
+                    sub: pd ? `${pd.width} × ${pd.height}` : undefined,
+                    art: pd ? resArt(`${pd.width}x${pd.height}`) : resArt('16x10'),
+                    badges: host.fullscreen_hidpi ? [tr('hidpiPresetBadge')] : [],
+                  },
                   { value: CUSTOM, title: tr('resCustom'), sub: tr('resCustomSub'), art: <span className="screen-art custom" aria-hidden="true" /> },
                 ]}
               />
-              {customRes && (
+              {customRes && !form.borderless && (
                 <input
                   className="input mono res-input"
                   aria-label={tr('resolution')}
@@ -440,6 +470,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
                   onChange={(e) => set({ resolution: e.target.value })}
                 />
               )}
+              {hidpiAdvice && <div className="srow-desc res-advice">{hidpiAdvice}</div>}
             </>
           }
         />
@@ -455,12 +486,6 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               options={[1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))}
             />
           }
-        />
-        <SetRow
-          {...rowProps('borderless')}
-          title={tr('fullscreenLaunch')}
-          desc={tr('fullscreenLaunchHint')}
-          control={<Switch label={tr('fullscreenLaunch')} checked={!!form.borderless} onChange={(borderless) => set({ borderless })} />}
         />
       </SetGroup>
     </>

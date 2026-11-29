@@ -141,24 +141,31 @@ const DEFAULT_DISPLAY_PRESETS: DisplayPreset[] = [
   { resolution: '2880x1800', label: '2880 × 1800', hidpi: false },
 ]
 
-// The resolution row's description: the main display, the recommended size
-// and, when no size gives macOS a HiDPI desktop, how to get one.
-export function hostDisplayDesc(host: HostReport, tr: (k: I18nKey, v?: Record<string, string | number>) => string): string | undefined {
+type Tr = (k: I18nKey, v?: Record<string, string | number>) => string
+
+// The resolution row's description: the main display and its scaling.
+export function hostDisplayDesc(host: HostReport, tr: Tr): string | undefined {
   const d = host.primary_display
   if (!d) return undefined
-  const base = tr('hostDisplayHint', {
-    w: d.width,
-    h: d.height,
-    scale: d.scale_pct || 100,
-    rec: host.recommended_resolution || '1920x1080',
-  })
+  return tr('hostDisplayHint', { w: d.width, h: d.height, scale: d.scale_pct || 100 })
+}
+
+// How to get a HiDPI (sharp-text) macOS desktop when no window size gives
+// one on this screen; undefined when one does.
+export function hostDisplayAdvice(host: HostReport, tr: Tr): string | undefined {
   const tip: Record<string, I18nKey> = {
     fullscreen: 'hidpiTipFullscreen',
     scale: 'hidpiTipScale',
     unavailable: 'hidpiTipUnavailable',
   }
   const key = host.hidpi_advice ? tip[host.hidpi_advice] : undefined
-  return key ? `${base} · ${tr(key)}` : base
+  return key ? tr(key) : undefined
+}
+
+// "Looks like" size of a HiDPI preset: macOS draws it at half each way.
+export function hidpiLooksLike(resolution: string, tr: Tr): string | undefined {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(resolution)
+  return m ? tr('resLooksLike', { w: Math.round(Number(m[1]) / 2), h: Math.round(Number(m[2]) / 2) }) : undefined
 }
 
 export function recommendedDisplayPresets(host: HostReport): DisplayPreset[] {

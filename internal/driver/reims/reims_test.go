@@ -114,3 +114,27 @@ func TestParseShowStateDropsPID(t *testing.T) {
 		}
 	}
 }
+
+// reims-ctl 3731afd prints one display as "display  one, ..." and several as
+// "displays  2, in 2 windows ..."; both must read back.
+func TestParseShowDisplayCount(t *testing.T) {
+	cases := []struct {
+		line     string
+		want     int
+		wantRes  string
+		borderle bool
+	}{
+		{"  display       one, in a window opening at 1920x1080, whose size the guest follows", 1, "1920x1080", false},
+		{"  displays      2, in 2 windows opening at 1920x1080, whose sizes the guest follows", 2, "1920x1080", false},
+		{"  displays      4, in 4 windows opening at 2560x1600, whose sizes the guest follows", 4, "2560x1600", false},
+		// Borderless lines name no size; Resolution keeps its default.
+		{"  displays      2, in 2 borderless windows, each filling its screen", 2, "1920x1080", true},
+		{"  display       one, filling its screen, borderless", 1, "1920x1080", true},
+	}
+	for _, c := range cases {
+		d := ParseShow("m0", "m0\n  state         stopped\n"+c.line+"\n")
+		if d.Displays != c.want || d.Resolution != c.wantRes || d.Borderless != c.borderle {
+			t.Errorf("%q: displays=%d res=%q borderless=%v, want %d %q %v", c.line, d.Displays, d.Resolution, d.Borderless, c.want, c.wantRes, c.borderle)
+		}
+	}
+}

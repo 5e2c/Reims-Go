@@ -12,6 +12,8 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
+  hidpiLooksLike,
+  hostDisplayAdvice,
   hostDisplayDesc,
   recommendedDisplayPresets,
   recommendedMemoryGB,
@@ -445,7 +447,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 title={tr('resolution')}
                 disabled={opts.graphics !== 'reims-vgpu'}
                 reason={tr('gpuSvgaReason')}
-                desc={hostDisplayDesc(host, tr)}
+                desc={[hostDisplayDesc(host, tr), hostDisplayAdvice(host, tr)].filter(Boolean).join(' · ') || undefined}
                 control={
                   <PopupSelect
                     id="vm-res"
@@ -455,7 +457,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                     options={recommendedDisplayPresets(host).map((p) => ({
                       value: p.resolution,
                       label: p.label,
-                      detail: [p.hidpi ? tr('hidpiPresetBadge') : '', p.recommended ? tr('recommendedBadge') : ''].filter(Boolean).join(' · ') || undefined,
+                      detail: [p.hidpi ? `${tr('hidpiPresetBadge')} · ${hidpiLooksLike(p.resolution, tr) ?? ''}` : '', p.recommended ? tr('recommendedBadge') : ''].filter(Boolean).join(' · ') || undefined,
                     }))}
                   />
                 }

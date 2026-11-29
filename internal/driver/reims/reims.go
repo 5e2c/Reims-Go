@@ -39,36 +39,36 @@ type VMListItem struct {
 }
 
 type VMDetail struct {
-	Name           string `json:"name"`
-	State          string `json:"state"`
-	Kind           string `json:"kind"`
-	Directory      string `json:"directory"`
-	CPUs           int    `json:"cpus"`
-	Memory         string `json:"memory"`
-	Disk           string `json:"disk"`
-	DiskController string `json:"disk_controller"`
-	Graphics       string `json:"graphics"`
-	Display        string `json:"display"`
-	Displays       int    `json:"displays"`
-	Resolution     string `json:"resolution"`
-	GPU            string `json:"gpu"`
-	HasOpenCore    bool   `json:"has_opencore"`
-	HasInstaller   bool   `json:"has_installer"`
-	RecoveryMode   bool   `json:"recovery_mode"`
-	InstallerPath  string `json:"installer_path,omitempty"`
-	CPUModel       string `json:"cpu_model"`
-	Audio          bool   `json:"audio"`
-	AudioBackend   string `json:"audio_backend,omitempty"`
-	AudioRaw       string `json:"audio_raw"`
-	Network        bool   `json:"network"`
-	NetworkSummary string `json:"network_summary"`
-	SSHPort        int    `json:"ssh_port"`
-	Logs           bool   `json:"logs"`
-	LogLevel       string `json:"log_level"`
-	StopTimeout    int    `json:"stop_timeout"`
-	Capture        bool   `json:"capture"`
-	Borderless           bool   `json:"borderless"`
-	ExtraArgs            string `json:"extra_args"`
+	Name                   string `json:"name"`
+	State                  string `json:"state"`
+	Kind                   string `json:"kind"`
+	Directory              string `json:"directory"`
+	CPUs                   int    `json:"cpus"`
+	Memory                 string `json:"memory"`
+	Disk                   string `json:"disk"`
+	DiskController         string `json:"disk_controller"`
+	Graphics               string `json:"graphics"`
+	Display                string `json:"display"`
+	Displays               int    `json:"displays"`
+	Resolution             string `json:"resolution"`
+	GPU                    string `json:"gpu"`
+	HasOpenCore            bool   `json:"has_opencore"`
+	HasInstaller           bool   `json:"has_installer"`
+	RecoveryMode           bool   `json:"recovery_mode"`
+	InstallerPath          string `json:"installer_path,omitempty"`
+	CPUModel               string `json:"cpu_model"`
+	Audio                  bool   `json:"audio"`
+	AudioBackend           string `json:"audio_backend,omitempty"`
+	AudioRaw               string `json:"audio_raw"`
+	Network                bool   `json:"network"`
+	NetworkSummary         string `json:"network_summary"`
+	SSHPort                int    `json:"ssh_port"`
+	Logs                   bool   `json:"logs"`
+	LogLevel               string `json:"log_level"`
+	StopTimeout            int    `json:"stop_timeout"`
+	Capture                bool   `json:"capture"`
+	Borderless             bool   `json:"borderless"`
+	ExtraArgs              string `json:"extra_args"`
 	GuestToolsAttached     bool   `json:"guest_tools_attached"`
 	GuestToolsConfigured   bool   `json:"guest_tools_configured"`
 	GuestToolsConnected    bool   `json:"guest_tools_connected"`
@@ -94,26 +94,26 @@ type CreateOpts struct {
 	// Offline makes --macos an offline installer of one release (13 to 20 GB)
 	// that installs with no network; upstream advises the VM's network off then
 	// (`reims-ctl create --help`, 3731afd). Network defaults to false with it.
-	Offline    bool   `json:"offline,omitempty"`
-	Installer  string `json:"installer,omitempty"`
-	CPUs       int    `json:"cpus,omitempty"`
-	Memory     string `json:"memory,omitempty"`
+	Offline        bool   `json:"offline,omitempty"`
+	Installer      string `json:"installer,omitempty"`
+	CPUs           int    `json:"cpus,omitempty"`
+	Memory         string `json:"memory,omitempty"`
 	DiskSize       string `json:"disk_size,omitempty"`
 	Disk           string `json:"disk,omitempty"`
 	DiskMode       string `json:"disk_mode,omitempty"`
 	DiskController string `json:"disk_controller,omitempty"`
 	Graphics       string `json:"graphics,omitempty"`
-	GPU        string `json:"gpu,omitempty"`
-	Resolution string `json:"resolution,omitempty"`
-	Displays   int    `json:"displays,omitempty"`
-	Borderless *bool  `json:"borderless,omitempty"`
-	Capture    *bool  `json:"capture,omitempty"`
-	Audio      *bool  `json:"audio,omitempty"`
-	Network    *bool  `json:"network,omitempty"`
-	SSHPort    int    `json:"ssh_port,omitempty"`
-	Logs       *bool  `json:"logs,omitempty"`
-	GuestLang  string `json:"guest_lang,omitempty"`
-	Start      bool   `json:"start,omitempty"`
+	GPU            string `json:"gpu,omitempty"`
+	Resolution     string `json:"resolution,omitempty"`
+	Displays       int    `json:"displays,omitempty"`
+	Borderless     *bool  `json:"borderless,omitempty"`
+	Capture        *bool  `json:"capture,omitempty"`
+	Audio          *bool  `json:"audio,omitempty"`
+	Network        *bool  `json:"network,omitempty"`
+	SSHPort        int    `json:"ssh_port,omitempty"`
+	Logs           *bool  `json:"logs,omitempty"`
+	GuestLang      string `json:"guest_lang,omitempty"`
+	Start          bool   `json:"start,omitempty"`
 }
 
 type SetOpts struct {
@@ -143,7 +143,10 @@ var (
 	reVMName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	reSizeG  = regexp.MustCompile(`(?i)^(\d+)\s*([GM])$`)
 	reRes    = regexp.MustCompile(`^(\d{3,5})x(\d{3,5})$`)
-	reMac    = regexp.MustCompile(`(?i),?\s*mac\s+[0-9a-f]{2}(:[0-9a-f]{2}){5}`)
+	// reResIn finds a WIDTHxHEIGHT inside `show`'s display line (reRes is a
+	// whole-value check and never matched there).
+	reResIn = regexp.MustCompile(`\b\d{3,5}x\d{3,5}\b`)
+	reMac   = regexp.MustCompile(`(?i),?\s*mac\s+[0-9a-f]{2}(:[0-9a-f]{2}){5}`)
 )
 
 // ParseSizeGB parses "16G" or "4096M" into gigabytes.
@@ -501,6 +504,26 @@ func showState(v string) string {
 	return v
 }
 
+// parseDisplayCount reads the count that starts `show`'s display line: a word
+// ("one") or a number ("2"); 1 where there is neither.
+func parseDisplayCount(v string) int {
+	first := strings.ToLower(strings.TrimSpace(strings.SplitN(v, ",", 2)[0]))
+	switch first {
+	case "one":
+		return 1
+	case "two":
+		return 2
+	case "three":
+		return 3
+	case "four":
+		return 4
+	}
+	if n, err := strconv.Atoi(first); err == nil && n >= 1 && n <= 4 {
+		return n
+	}
+	return 1
+}
+
 // ParseShow parses the text output of `reims-ctl show <name>` while redacting MAC addresses.
 func ParseShow(name, text string) VMDetail {
 	d := VMDetail{
@@ -553,24 +576,17 @@ func ParseShow(name, text string) VMDetail {
 			} else {
 				d.Graphics = "reims-vgpu"
 			}
-		case "display":
+		case "display", "displays":
+			// One display: "display  one, in a window opening at 1920x1080, ...";
+			// more: "displays  2, in 2 windows opening at 1920x1080, ..." (3731afd).
 			d.Display = v
-			if m := reRes.FindString(v); m != "" {
+			if m := reResIn.FindString(v); m != "" {
 				d.Resolution = m
 			}
 			if strings.Contains(strings.ToLower(v), "borderless") {
 				d.Borderless = true
 			}
-			switch {
-			case strings.HasPrefix(v, "two"):
-				d.Displays = 2
-			case strings.HasPrefix(v, "three"):
-				d.Displays = 3
-			case strings.HasPrefix(v, "four"):
-				d.Displays = 4
-			default:
-				d.Displays = 1
-			}
+			d.Displays = parseDisplayCount(v)
 		case "gpu":
 			if strings.HasPrefix(strings.ToLower(v), "automatic") {
 				d.GPU = "auto"

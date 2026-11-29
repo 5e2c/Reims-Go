@@ -183,6 +183,7 @@ export namespace host {
 	    recommended_resolution?: string;
 	    display_presets?: DisplayPreset[];
 	    hidpi_advice?: string;
+	    fullscreen_hidpi: boolean;
 	    audio: AudioInfo;
 	
 	    static createFrom(source: any = {}) {
@@ -224,6 +225,7 @@ export namespace host {
 	        this.recommended_resolution = source["recommended_resolution"];
 	        this.display_presets = this.convertValues(source["display_presets"], DisplayPreset);
 	        this.hidpi_advice = source["hidpi_advice"];
+	        this.fullscreen_hidpi = source["fullscreen_hidpi"];
 	        this.audio = this.convertValues(source["audio"], AudioInfo);
 	    }
 	

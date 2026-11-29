@@ -523,6 +523,7 @@ h1, h2, h3, p { margin: 0; }
 .srow-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .srow-title { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text); }
 .srow-desc { font-size: var(--fs-12); color: var(--text-3); line-height: 1.5; }
+.res-advice { margin-top: var(--sp-2, 8px); color: var(--status-busy); }
 .srow-reason { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-12); color: var(--text-2); }
 .srow-ctrl { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
 .srow-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; transition: opacity var(--dur-fast); }
