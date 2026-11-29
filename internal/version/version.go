@@ -8,6 +8,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/Nwflower/reims-go/internal/netproxy"
 )
 
 // Version is the current Reims-Go release version. Release builds may override
@@ -36,7 +38,7 @@ func DefaultSource() Source {
 	return Source{
 		APIBase: DefaultAPIBase,
 		Repo:    repo,
-		Client:  &http.Client{},
+		Client:  netproxy.NewClient(),
 	}
 }
 
@@ -143,6 +145,13 @@ func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, er
 	}
 	req.Header.Set("User-Agent", "reims-go")
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if req.URL.Host == "api.github.com" {
+		if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		} else if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {

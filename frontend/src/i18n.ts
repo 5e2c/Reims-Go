@@ -183,6 +183,8 @@ const dict = {
     runtimeChannel_alpha: 'Alpha 版',
     runtimeChannel_stable: '稳定版',
     runtimeLookupFailed: '无法读取 GitHub 上的运行时列表',
+    runtimeLookupRateLimit: 'GitHub 接口限流（HTTP 403），请稍后重试、切换代理节点或手动导入运行时包',
+    runtimeRetry: '重试',
 
     // Toasts & dialogs
     toastStopped: '{name} 已关机',
@@ -696,6 +698,8 @@ const dict = {
     runtimeChannel_alpha: 'Alpha',
     runtimeChannel_stable: 'Stable',
     runtimeLookupFailed: 'Couldn’t read the runtime list from GitHub',
+    runtimeLookupRateLimit: 'GitHub API rate limit reached (HTTP 403); retry later, switch proxy node, or import a local bundle',
+    runtimeRetry: 'Retry',
 
     toastStopped: '{name} shut down',
     toastEjected: 'Installer ejected',

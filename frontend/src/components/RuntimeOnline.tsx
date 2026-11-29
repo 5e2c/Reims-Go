@@ -1,4 +1,4 @@
-import { Download, LoaderCircle, Pause } from 'lucide-react'
+import { Download, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
@@ -29,6 +29,7 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [remote, setRemote] = useState<RemoteRuntime[] | null>(null)
   const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -38,7 +39,7 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
       .then((list) => { if (live) setRemote(list ?? []) })
       .catch((e) => { if (live) setError(String(e).replace(/^Error:\s*/, '')) })
     return () => { live = false }
-  }, [channel, task?.status === 'done'])
+  }, [channel, task?.status === 'done', reload])
 
   const active = installed.find((i) => i.active) ?? installed[0]
   const latest = remote?.[0]
@@ -63,7 +64,9 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
   } else if (active && !updatable) {
     sub = <div className="row-sub">{shortQemu(active.manifest.qemu_version)}</div>
   } else if (error) {
-    sub = <div className="row-sub" title={error}>{tr('runtimeLookupFailed')}</div>
+    const isRateLimit = /rate limit|HTTP 403|HTTP 429/i.test(error)
+    const msg = isRateLimit ? tr('runtimeLookupRateLimit') : `${tr('runtimeLookupFailed')}: ${error}`
+    sub = <div className="row-sub" title={error}>{msg}</div>
   } else if (!remote) {
     sub = <div className="row-sub">…</div>
   } else if (!latest) {
@@ -72,7 +75,8 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
     sub = (
       <div className="row-sub">
         {active ? tr('runtimeNewer', { v: latest.commit }) : tr('runtimeLatest', { v: latest.commit })}
-        {' · '}{tr(`runtimeChannel_${latest.channel}` as I18nKey)} · {gb(latest.archive_size)}
+        {' · '}{tr(`runtimeChannel_${latest.channel}` as I18nKey)}
+        {latest.archive_size > 0 ? ` · ${gb(latest.archive_size)}` : ''}
       </div>
     )
   }
@@ -89,6 +93,10 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
         <div className="row-right">
           {running && task?.cancelable ? (
             <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => onCancel(task.id)} />
+          ) : !running && error ? (
+            <Button icon={<RefreshCw size={14} />} onClick={() => setReload((n) => n + 1)}>
+              {tr('runtimeRetry')}
+            </Button>
           ) : !running && updatable ? (
             <Button variant="primary" icon={<Download size={14} />} onClick={() => onInstall(latest!.commit)}>
               {tr(active ? 'runtimeUpdate' : 'runtimeInstall')}

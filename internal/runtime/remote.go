@@ -16,26 +16,33 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/netproxy"
 )
 
 const (
 	DefaultReleasesRepo = "Nwflower/reims-go"
 	DefaultAPIBase      = "https://api.github.com"
+	DefaultWebBase      = "https://github.com"
 	runtimeTagPrefix    = "runtime-"
 	sumsAsset           = "SHA256SUMS.txt"
 )
+
+var errRateLimited = errors.New("GitHub API rate limit reached")
 
 const (
 	ChannelStable = "stable"
@@ -65,6 +72,7 @@ const maxReleasePages = 10
 // overrides the repository (for forks and testing).
 type Source struct {
 	APIBase string
+	WebBase string
 	Repo    string
 	Client  *http.Client
 }
@@ -74,7 +82,12 @@ func DefaultSource() Source {
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}
-	return Source{APIBase: DefaultAPIBase, Repo: repo, Client: &http.Client{Timeout: 0}}
+	return Source{
+		APIBase: DefaultAPIBase,
+		WebBase: DefaultWebBase,
+		Repo:    repo,
+		Client:  netproxy.NewClient(),
+	}
 }
 
 // Remote is a runtime package published as a release.
@@ -121,7 +134,24 @@ func newRequest(ctx context.Context, url string) (*http.Request, error) {
 	}
 	// A generic client name; nothing about the user (GitHub requires a User-Agent).
 	req.Header.Set("User-Agent", "reims-go")
+	if req.URL.Host == "api.github.com" {
+		if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		} else if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
 	return req, nil
+}
+
+func (s Source) webBase() string {
+	if s.WebBase != "" {
+		return strings.TrimRight(s.WebBase, "/")
+	}
+	if strings.TrimRight(s.APIBase, "/") == DefaultAPIBase {
+		return DefaultWebBase
+	}
+	return ""
 }
 
 // ListRemote lists published runtime packages, newest first. Alpha runtimes
@@ -133,6 +163,11 @@ func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 	for page := 0; url != "" && page < maxReleasePages; page++ {
 		batch, next, err := s.releasesPage(ctx, url)
 		if err != nil {
+			if errors.Is(err, errRateLimited) && s.webBase() != "" {
+				if fb, ferr := s.listRemoteWeb(ctx, includeAlpha); ferr == nil {
+					return fb, nil
+				}
+			}
 			return nil, err
 		}
 		rels = append(rels, batch...)
@@ -189,7 +224,7 @@ func (s Source) releasesPage(ctx context.Context, url string) ([]ghRelease, stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		return nil, "", fmt.Errorf("GitHub API rate limit reached; try again later (HTTP %d)", resp.StatusCode)
+		return nil, "", fmt.Errorf("%w; try again later (HTTP %d)", errRateLimited, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("list runtime releases: HTTP %d", resp.StatusCode)
@@ -199,6 +234,127 @@ func (s Source) releasesPage(ctx context.Context, url string) ([]ghRelease, stri
 		return nil, "", fmt.Errorf("read runtime releases: %w", err)
 	}
 	return rels, nextLink(resp.Header.Get("Link")), nil
+}
+
+type atomFeed struct {
+	Entries []atomEntry `xml:"entry"`
+}
+
+type atomEntry struct {
+	Title   string     `xml:"title"`
+	Updated string     `xml:"updated"`
+	Links   []atomLink `xml:"link"`
+}
+
+type atomLink struct {
+	Rel  string `xml:"rel,attr"`
+	Href string `xml:"href,attr"`
+}
+
+var (
+	reExpandedAssetHref = regexp.MustCompile(`href="(/[^"]+/releases/download/[^"]+)"`)
+	rePrereleaseBadge   = regexp.MustCompile(`(?i)>\s*Pre-release\s*<`)
+)
+
+// listRemoteWeb reads runtime releases from GitHub's public Atom feed and
+// expanded_assets fragments, which do not consume api.github.com's 60 req/hr
+// unauthenticated IP quota.
+func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+	web := s.webBase()
+	atomURL := fmt.Sprintf("%s/%s/releases.atom", web, s.Repo)
+	body, err := s.fetchText(ctx, atomURL, "application/atom+xml, application/xml")
+	if err != nil {
+		return nil, err
+	}
+	var feed atomFeed
+	if err := xml.Unmarshal([]byte(body), &feed); err != nil {
+		return nil, fmt.Errorf("parse releases.atom: %w", err)
+	}
+	var out []Remote
+	for _, e := range feed.Entries {
+		var pageURL string
+		for _, l := range e.Links {
+			if l.Rel == "" || l.Rel == "alternate" {
+				pageURL = l.Href
+				break
+			}
+		}
+		idx := strings.LastIndex(pageURL, "/releases/tag/")
+		if idx < 0 {
+			continue
+		}
+		tag := pageURL[idx+len("/releases/tag/"):]
+		if !strings.HasPrefix(tag, runtimeTagPrefix) {
+			continue
+		}
+		commit := strings.TrimPrefix(tag, runtimeTagPrefix)
+		tagURL := fmt.Sprintf("%s/%s/releases/tag/%s", web, s.Repo, tag)
+		channel := ChannelStable
+		if tagHTML, err := s.fetchText(ctx, tagURL, "text/html"); err == nil {
+			if rePrereleaseBadge.MatchString(tagHTML) {
+				channel = ChannelAlpha
+			}
+		} else if strings.Contains(strings.ToLower(e.Title), "(alpha)") {
+			channel = ChannelAlpha
+		}
+		if channel == ChannelAlpha && !includeAlpha {
+			continue
+		}
+		expURL := fmt.Sprintf("%s/%s/releases/expanded_assets/%s", web, s.Repo, tag)
+		expHTML, err := s.fetchText(ctx, expURL, "text/html")
+		if err != nil {
+			continue
+		}
+		rem := Remote{
+			Commit:      commit,
+			Tag:         tag,
+			Channel:     channel,
+			PublishedAt: e.Updated,
+			PageURL:     pageURL,
+		}
+		for _, m := range reExpandedAssetHref.FindAllStringSubmatch(expHTML, -1) {
+			href := m[1]
+			name := path.Base(href)
+			dl := web + href
+			switch {
+			case name == "reims-runtime-win-x64-"+commit+".tar.zst":
+				rem.ArchiveName, rem.ArchiveURL = name, dl
+			case name == sumsAsset:
+				rem.SumsURL = dl
+			case strings.HasPrefix(name, "reims-runtime-src-"):
+				rem.SourceName, rem.SourceURL = name, dl
+			}
+		}
+		if rem.ArchiveURL == "" || rem.SumsURL == "" || rem.SourceURL == "" {
+			continue
+		}
+		out = append(out, rem)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].PublishedAt > out[j].PublishedAt })
+	return out, nil
+}
+
+func (s Source) fetchText(ctx context.Context, rawURL, accept string) (string, error) {
+	req, err := newRequest(ctx, rawURL)
+	if err != nil {
+		return "", err
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	resp, err := s.client().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("fetch %s: HTTP %d", rawURL, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 // nextLink returns the rel="next" target of an RFC 8288 Link header.

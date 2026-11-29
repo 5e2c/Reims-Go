@@ -235,3 +235,64 @@ func TestSameRuntimeIDDistinguishesPatchRevisions(t *testing.T) {
 		t.Fatalf("Pick(latest) = %+v, %v", r, err)
 	}
 }
+
+func TestListRemoteFallsBackToWebOnRateLimit(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/o/r/releases", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "API rate limit exceeded", http.StatusForbidden)
+	})
+	mux.HandleFunc("/o/r/releases.atom", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Portable Runtime runtime-3731afd-p2 (alpha)</title>
+    <updated>2026-11-29T08:00:00Z</updated>
+    <link rel="alternate" href="https://github.com/o/r/releases/tag/runtime-3731afd-p2"/>
+  </entry>
+  <entry>
+    <title>Runtime 3731afd</title>
+    <updated>2026-11-28T11:00:00Z</updated>
+    <link rel="alternate" href="https://github.com/o/r/releases/tag/runtime-3731afd"/>
+  </entry>
+  <entry>
+    <title>Reims-Go v0.2.4</title>
+    <updated>2026-11-29T07:00:00Z</updated>
+    <link rel="alternate" href="https://github.com/o/r/releases/tag/v0.2.4"/>
+  </entry>
+</feed>`)
+	})
+	mux.HandleFunc("/o/r/releases/tag/runtime-3731afd-p2", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<span class="Label Label--warning">Pre-release</span>`)
+	})
+	mux.HandleFunc("/o/r/releases/tag/runtime-3731afd", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<span class="Label Label--success">Latest</span>`)
+	})
+	mux.HandleFunc("/o/r/releases/expanded_assets/runtime-3731afd-p2", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<a href="/o/r/releases/download/runtime-3731afd-p2/reims-runtime-win-x64-3731afd-p2.tar.zst">a</a>
+<a href="/o/r/releases/download/runtime-3731afd-p2/reims-runtime-src-3731afd-p2.tar.zst">b</a>
+<a href="/o/r/releases/download/runtime-3731afd-p2/SHA256SUMS.txt">c</a>`)
+	})
+	mux.HandleFunc("/o/r/releases/expanded_assets/runtime-3731afd", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<a href="/o/r/releases/download/runtime-3731afd/reims-runtime-win-x64-3731afd.tar.zst">a</a>
+<a href="/o/r/releases/download/runtime-3731afd/reims-runtime-src-3731afd.tar.zst">b</a>
+<a href="/o/r/releases/download/runtime-3731afd/SHA256SUMS.txt">c</a>`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	src := Source{APIBase: srv.URL, WebBase: srv.URL, Repo: "o/r", Client: srv.Client()}
+	stable, err := src.ListRemote(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stable) != 1 || stable[0].Commit != "3731afd" || stable[0].Channel != ChannelStable {
+		t.Fatalf("stable fallback = %+v", stable)
+	}
+	all, err := src.ListRemote(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].Commit != "3731afd-p2" || all[0].Channel != ChannelAlpha {
+		t.Fatalf("all fallback = %+v", all)
+	}
+}

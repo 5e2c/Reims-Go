@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/netproxy"
 )
 
 // PinnedAsset describes a file that upstream `reims-util` caches under
@@ -180,7 +182,7 @@ func (c *idleTimeoutConn) Read(p []byte) (int, error) {
 func newIdleHTTPClient(idle time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	tr := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: netproxy.ProxyFromEnvOrSystem,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			conn, err := dialer.DialContext(ctx, network, addr)
 			if err != nil {
