@@ -2,7 +2,9 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
   Activity,
   AlertTriangle,
+  AppWindow,
   Archive,
+  Camera,
   ChevronRight,
   Copy,
   CopyPlus,
@@ -29,9 +31,12 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel, guestLangLabel, splitLangLabel, sshCommand } from '../lib/format'
+import {
+  controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel, guestLangLabel,
+  parseMemoryGB, pendingChangeText, splitLangLabel, sshCommand,
+} from '../lib/format'
 import { HostReport, Locale, PendingChange, VMDetail, VMStats, VMThumbnail } from '../types'
-import { api } from '../wails'
+import { api, optionalApi } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
 
@@ -40,6 +45,8 @@ export type VMAction =
   | 'stop'
   | 'forceStop'
   | 'restart'
+  | 'showWindow'
+  | 'copyScreenshot'
   | 'eject'
   | 'finishInstall'
   | 'enterRecovery'
@@ -59,6 +66,10 @@ export type VMAction =
 // macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.
 const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
+export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
+
+/** Whether the running backend can bring a VM's window to the front. */
+export const canShowVMWindow = () => !!optionalApi('FocusVMWindow')
 
 interface Props {
   locale: Locale
@@ -80,6 +91,19 @@ interface Props {
   onDeliverFile: () => void
 }
 
+type Tone = '' | ' warn' | ' high'
+const meterTone = (pct: number, warn = 75, high = 90): Tone => (pct >= high ? ' high' : pct >= warn ? ' warn' : '')
+const clampPct = (v: number) => Math.min(100, Math.max(0, v))
+
+interface Spec {
+  key: string
+  icon: React.ReactNode
+  value: string
+  tip: string
+  /** Cells in the first row reserve a meter slot so the row keeps its height. */
+  meter?: { pct: number; tone: Tone; idle: boolean }
+}
+
 export const VMPage: React.FC<Props> = ({
   locale, name, state, detail, stats, host, pending, busyAction, onAction, onSettings, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile,
 }) => {
@@ -87,6 +111,8 @@ export const VMPage: React.FC<Props> = ({
   const busy = busyAction !== undefined
   const running = state === 'running'
   const transitioning = state === 'starting' || state === 'stopping'
+  const canShow = canShowVMWindow()
+  const canScreenshot = !!optionalApi('CopyVMScreenshot')
 
   // Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
   // runs, otherwise the last frame saved. Skipped while this window is hidden;
@@ -104,21 +130,41 @@ export const VMPage: React.FC<Props> = ({
     return () => { live = false; if (timer) window.clearInterval(timer) }
   }, [name, running])
 
-  // One primary action per state (docs/ui-redesign.md §3.2). Running has none
-  // until "Show VM window" (B5) exists.
+  // One primary action per state (docs/ui-redesign.md §3.2): Start while
+  // stopped, Show Window while running. Ctrl+Enter triggers it (App.tsx).
   let primary: React.ReactNode = null
+  let secondary: React.ReactNode = null
   if (state === 'stopped') {
     primary = (
-      <Button variant="primary" icon={<Play size={14} />} busy={busyAction === 'start'} disabled={busy} onClick={() => onAction('start')}>
-        {tr('start')}
-      </Button>
+      <Tip label={tr('start')} shortcut={PRIMARY_SHORTCUT}>
+        <Button variant="primary" icon={<Play size={14} aria-hidden="true" />} busy={busyAction === 'start'} disabled={busy} onClick={() => onAction('start')}>
+          {tr('start')}
+        </Button>
+      </Tip>
     )
   } else if (state === 'starting') {
-    primary = <Button variant="primary" busy>{tr('starting')}</Button>
+    primary = <Button variant="primary" busy>{tr('state_starting')}</Button>
+  } else if (state === 'stopping') {
+    primary = <Button busy>{tr('state_stopping')}</Button>
+  } else if (running) {
+    if (canShow) {
+      primary = (
+        <Tip label={tr('showWindow')} shortcut={PRIMARY_SHORTCUT}>
+          <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'showWindow'} disabled={busy} onClick={() => onAction('showWindow')}>
+            {tr('showWindow')}
+          </Button>
+        </Tip>
+      )
+    }
+    secondary = (
+      <Button icon={<Square size={12} aria-hidden="true" />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
+    )
   } else if (state === 'broken') {
-    primary = <Button variant="primary" icon={<Terminal size={14} />} onClick={onViewLogs}>{tr('viewLogs')}</Button>
+    primary = <Button variant="primary" icon={<Terminal size={14} aria-hidden="true" />} onClick={onViewLogs}>{tr('viewLogs')}</Button>
   }
 
+  // "More" menu, grouped by purpose; destructive items last (§4.2).
+  const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const menu = (
     <Menu.Root>
       <Tip label={tr('more')}>
@@ -131,39 +177,42 @@ export const VMPage: React.FC<Props> = ({
       <Menu.Portal>
         <Menu.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
           {running && (
-            <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('restart')}>
-              <RotateCw size={14} /> {tr('restart')}
-            </Menu.Item>
+            <>
+              <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('restart')}>
+                <RotateCw size={14} /> {tr('restart')}
+              </Menu.Item>
+              <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('sendText')}>
+                <Keyboard size={14} /> {tr('sendText')}
+              </Menu.Item>
+              <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('type')}>
+                <Keyboard size={14} /> {tr('typeClipboard')}
+              </Menu.Item>
+              {canScreenshot && (
+                <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('copyScreenshot')}>
+                  <Camera size={14} /> {tr('copyScreenshot')}
+                </Menu.Item>
+              )}
+              <Menu.Separator className="menu-sep" />
+            </>
           )}
-          {running && (
-            <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('sendText')}>
-              <Keyboard size={14} /> {tr('sendText')}
-            </Menu.Item>
-          )}
-          {running && (
-            <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('type')}>
-              <Keyboard size={14} /> {tr('typeClipboard')}
-            </Menu.Item>
-          )}
-          {(running || transitioning) && (
-            <Menu.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onAction('forceStop')}>
-              <Power size={14} /> {tr('forceStop')}
-            </Menu.Item>
-          )}
-          {detail && !detail.has_installer && !detail.recovery_mode && (
-            <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('enterRecovery')}>
-              <LifeBuoy size={14} /> {tr('enterRecovery')}
-            </Menu.Item>
-          )}
-          {detail && (detail.has_installer || detail.recovery_mode) && (
-            <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('finishInstall')}>
-              <LifeBuoy size={14} /> {tr('finishInstall')}
-            </Menu.Item>
-          )}
-          {detail && !detail.has_installer && !detail.recovery_mode && (
-            <Menu.Item className="menu-item" disabled={running || transitioning || busy} onSelect={() => onAction('cloneVM')}>
-              <CopyPlus size={14} /> {tr('cloneVM')}
-            </Menu.Item>
+          {detail && (
+            <>
+              {installing ? (
+                <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('finishInstall')}>
+                  <LifeBuoy size={14} /> {tr('finishInstall')}
+                </Menu.Item>
+              ) : (
+                <>
+                  <Menu.Item className="menu-item" disabled={busy || transitioning} onSelect={() => onAction('enterRecovery')}>
+                    <LifeBuoy size={14} /> {tr('enterRecovery')}
+                  </Menu.Item>
+                  <Menu.Item className="menu-item" disabled={running || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                    <CopyPlus size={14} /> {tr('cloneVM')}
+                  </Menu.Item>
+                </>
+              )}
+              <Menu.Separator className="menu-sep" />
+            </>
           )}
           <Menu.Item className="menu-item" onSelect={() => onAction('openFolder')}>
             <FolderOpen size={14} /> {tr('openFolder')}
@@ -175,6 +224,11 @@ export const VMPage: React.FC<Props> = ({
             <Archive size={14} /> {tr('exportDiagnostics')}
           </Menu.Item>
           <Menu.Separator className="menu-sep" />
+          {(running || transitioning) && (
+            <Menu.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onAction('forceStop')}>
+              <Power size={14} /> {tr('forceStop')}
+            </Menu.Item>
+          )}
           <Menu.Item className="menu-item danger" disabled={running || transitioning || busy} onSelect={onDelete}>
             <Trash size={14} /> {tr('delete')}
           </Menu.Item>
@@ -183,35 +237,57 @@ export const VMPage: React.FC<Props> = ({
     </Menu.Root>
   )
 
-  // Each fact is said once (docs/ui-audit.md H1); raw upstream values live in
-  // "Technical details" at the bottom.
-  const diskUsed = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
-  const specs: { label: string; value: string; full?: string; icon: React.ReactNode }[] = detail
-    ? [
-      { label: tr('factCPU'), value: tr('cores', { n: detail.cpus }), icon: <Cpu size={15} aria-hidden="true" /> },
-      { label: tr('factMemory'), value: formatMemory(detail.memory), icon: <MemoryStick size={15} aria-hidden="true" /> },
-      { label: tr('factGraphics'), value: graphicsLabel(locale, detail, host) + (detail.displays > 1 ? ` × ${detail.displays}` : ''), icon: <Monitor size={15} aria-hidden="true" /> },
-      {
-        label: tr('factDisk'),
-        value: diskUsed && stats
-          ? `${controllerLabel(detail.disk_controller)} · ${formatDiskUsage(stats.disk_actual_bytes, stats.disk_virtual_bytes)}`
-          : controllerLabel(detail.disk_controller),
-        full: diskUsed && stats
-          ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats.disk_actual_bytes), max: formatBytes(stats.disk_virtual_bytes) })
-          : undefined,
-        icon: <HardDrive size={15} aria-hidden="true" />,
-      },
-      { label: tr('fieldNetwork'), value: detail.network ? (detail.ssh_port > 0 ? `NAT · SSH ${detail.ssh_port}` : 'NAT') : tr('off'), icon: <Network size={15} aria-hidden="true" /> },
-      ...(detail.guest_lang ? [{ label: tr('specLang'), value: splitLangLabel('', guestLangLabel(locale, detail.guest_lang)).label, icon: <Globe size={15} aria-hidden="true" /> }] : []),
-    ]
-    : []
+  // Summary: each fact once, in the user's words (docs/ui-audit.md H1).
+  // Row 1 carries live usage bars; raw upstream values stay in "Technical details".
+  const specs: Spec[] = []
+  if (detail) {
+    const live = running && !!stats
+    const cpuPct = live ? clampPct(stats!.cpu_percent || 0) : 0
+    const memGB = parseMemoryGB(detail.memory) ?? 0
+    const rss = live ? stats!.memory_rss_bytes : 0
+    const memPct = memGB > 0 && rss > 0 ? clampPct((rss / (memGB * 1024 ** 3)) * 100) : 0
+    const diskKnown = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
+    const diskPct = diskKnown ? clampPct((stats!.disk_actual_bytes / stats!.disk_virtual_bytes) * 100) : 0
+    const mem = formatMemory(detail.memory)
 
-  // QEMU's working set runs a little above the guest's RAM, so the bar is the
-  // share of host memory it takes (the label says "host memory").
-  const hostBytes = (host.total_ram_gb || 0) * 1024 ** 3
-  const cpuPct = running && stats ? Math.min(100, Math.max(0, stats.cpu_percent || 0)) : 0
-  const memPct = running && stats && hostBytes > 0 ? Math.min(100, (stats.memory_rss_bytes / hostBytes) * 100) : 0
-  const meterTone = (pct: number) => (pct >= 90 ? ' high' : pct >= 75 ? ' warn' : '')
+    specs.push(
+      {
+        key: 'cpu', icon: <Cpu size={15} aria-hidden="true" />, value: tr('cores', { n: detail.cpus }),
+        tip: live ? tr('specCPULiveTip', { n: detail.cpus, pct: Math.round(cpuPct) }) : tr('specCPUTip', { n: detail.cpus }),
+        meter: { pct: cpuPct, tone: meterTone(cpuPct), idle: !live },
+      },
+      {
+        key: 'mem', icon: <MemoryStick size={15} aria-hidden="true" />, value: mem,
+        tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss) }) : tr('specMemTip', { mem }),
+        meter: { pct: memPct, tone: '', idle: !live },
+      },
+      {
+        key: 'disk', icon: <HardDrive size={15} aria-hidden="true" />,
+        value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes) : controllerLabel(detail.disk_controller),
+        tip: diskKnown
+          ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats!.disk_actual_bytes), max: formatBytes(stats!.disk_virtual_bytes) })
+          : `${tr('factDisk')}：${controllerLabel(detail.disk_controller)}`,
+        meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
+      },
+      {
+        key: 'gfx', icon: <Monitor size={15} aria-hidden="true" />,
+        value: graphicsLabel(locale, detail, host),
+        tip: `${tr('factGraphics')}：${graphicsLabel(locale, detail, host)}`,
+      },
+      {
+        key: 'net', icon: <Network size={15} aria-hidden="true" />,
+        value: detail.network ? tr('netShared') : tr('netOff'),
+        tip: !detail.network ? tr('specNetOffTip') : detail.ssh_port > 0 ? tr('specNetSSHTip', { port: detail.ssh_port }) : tr('specNetTip'),
+      },
+    )
+    if (detail.guest_lang) {
+      const lang = splitLangLabel('', guestLangLabel(locale, detail.guest_lang))
+      specs.push({
+        key: 'lang', icon: <Globe size={15} aria-hidden="true" />, value: lang.label,
+        tip: `${tr('guestLang')}：${lang.detail ? `${lang.label}（${lang.detail}）` : lang.label}`,
+      })
+    }
+  }
 
   const copyTechSummary = () => {
     if (!detail) return
@@ -231,21 +307,28 @@ export const VMPage: React.FC<Props> = ({
     onCopy(rows.join('\n'))
   }
 
+  const pillClass = running ? ' is-running' : state === 'broken' ? ' is-broken' : transitioning ? ' is-busy' : ''
+
   return (
     <div className="page vm-page">
       <section className="vm-hero" aria-labelledby="vm-name">
-        <VMScreen thumb={thumb} running={running} startLabel={tr('start')} onStart={state === 'stopped' && !busy ? () => onAction('start') : undefined} />
+        <VMScreen
+          thumb={thumb}
+          running={running}
+          startLabel={tr('start')}
+          showLabel={tr('showWindow')}
+          onStart={state === 'stopped' && !busy ? () => onAction('start') : undefined}
+          onShow={running && canShow && !busy ? () => onAction('showWindow') : undefined}
+        />
         <h1 className="vm-hero-name" id="vm-name">{name}</h1>
-        <div className={`vm-hero-pill${running ? ' is-running' : state === 'broken' ? ' is-broken' : ''}`}>
+        <div className={`vm-hero-pill${pillClass}`} role="status">
           <StatusShape kind={statusKind(state)} />
           <span>{tr(`state_${state}` as I18nKey)}</span>
-          {running && stats && stats.uptime_seconds > 0 && <span>· {formatUptime(stats.uptime_seconds, locale)}</span>}
+          {running && stats && stats.uptime_seconds > 0 && <span className="vm-hero-uptime">· {formatUptime(stats.uptime_seconds, locale)}</span>}
         </div>
         <div className="vm-hero-actions">
           {primary}
-          {running && (
-            <Button icon={<Square size={13} aria-hidden="true" />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
-          )}
+          {secondary}
           <Tip label={tr('settings')} shortcut="Ctrl+,">
             <Button icon={<Settings size={14} aria-hidden="true" />} disabled={!detail} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
           </Tip>
@@ -254,40 +337,20 @@ export const VMPage: React.FC<Props> = ({
       </section>
 
       {specs.length > 0 && (
-        <div className="vm-spec-card" role="list">
+        <div className={`vm-spec-card${running ? ' is-live' : ''}`} role="list">
           {specs.map((s) => (
-            <Tip key={s.label} label={s.full ? `${s.label}：${s.full}` : `${s.label}：${s.value}`}>
-              <div className="vm-spec-cell" role="listitem">
+            <Tip key={s.key} label={s.tip}>
+              <div className="vm-spec-cell" role="listitem" tabIndex={-1}>
                 <span className="vm-spec-icon">{s.icon}</span>
                 <span className="vm-spec-val">{s.value}</span>
+                {s.meter && (
+                  <span className="vm-spec-meter" data-idle={s.meter.idle || undefined} aria-hidden="true">
+                    <span className={`meter-fill${s.meter.tone}`} style={{ transform: `scaleX(${s.meter.idle ? 0 : s.meter.pct / 100})` }} />
+                  </span>
+                )}
               </div>
             </Tip>
           ))}
-        </div>
-      )}
-
-      {running && stats && (
-        <div className="vm-telemetry-card">
-          <div className="vm-meter">
-            <div className="vm-meter-head">
-              <span>{tr('statsCPU')}</span>
-              <span className="muted">·</span>
-              <span>{Math.round(cpuPct)}%</span>
-            </div>
-            <div className="resource-meter" aria-hidden="true">
-              <span className={`meter-fill${meterTone(cpuPct)}`} style={{ transform: `scaleX(${cpuPct / 100})` }} />
-            </div>
-          </div>
-          <div className="vm-meter">
-            <div className="vm-meter-head">
-              <span>{tr('statsMemory')}</span>
-              <span className="muted">·</span>
-              <span>{stats.memory_rss_bytes > 0 ? formatBytes(stats.memory_rss_bytes) : '—'}</span>
-            </div>
-            <div className="resource-meter" aria-hidden="true">
-              <span className={`meter-fill${meterTone(memPct)}`} style={{ transform: `scaleX(${memPct / 100})` }} />
-            </div>
-          </div>
         </div>
       )}
 
@@ -301,12 +364,12 @@ export const VMPage: React.FC<Props> = ({
       )}
 
       {pending.length > 0 && (
-        <div className="notice">
+        <div className="notice notice-info">
           <span className="notice-main">
             <Info size={15} className="notice-icon" aria-hidden="true" />
-            <span>
-              {tr('pendingTitle')}：
-              <span className="mono">{pending.map((p) => `${p.field} ${p.from}→${p.to}`).join(' · ')}</span>
+            <span className="notice-text">
+              <span className="notice-title">{running ? tr('pendingRestartHint') : tr('pendingTitle')}</span>
+              <span className="notice-sub">{pending.map((p) => pendingChangeText(locale, p, host)).join(' · ')}</span>
             </span>
           </span>
           {running && (
@@ -347,7 +410,7 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
-      {detail && (detail.has_installer || detail.recovery_mode) && (() => {
+      {detail && installing && (() => {
         const hasInstaller = detail.has_installer
         const isOffline = hasInstaller && /offline-installer/i.test(detail.installer_path ?? '')
         const badgeKey: I18nKey = !hasInstaller
@@ -355,114 +418,106 @@ export const VMPage: React.FC<Props> = ({
           : isOffline
             ? 'guideKindOffline'
             : 'guideKindOnline'
+        const finish = (
+          <Button
+            variant={running ? 'primary' : 'secondary'}
+            busy={busyAction === 'finishInstall'}
+            disabled={busy}
+            onClick={() => onAction('finishInstall')}
+          >
+            {tr('finishInstall')}
+          </Button>
+        )
+        const step = (n: number, body: React.ReactNode) => (
+          <li className="guide-step"><span className="guide-step-num">{n}</span><span className="guide-step-body">{body}</span></li>
+        )
         return (
-        <section className="card" aria-labelledby="guide-title">
-          <h2 className="card-title" id="guide-title">
-            {tr('guideTitle')}{' '}
-            <span className={`badge ${isOffline ? 'badge-ok' : ''}`}>
-              {tr(badgeKey)}
-            </span>
-          </h2>
-          {!hasInstaller ? (
-            <>
-              <ol className="guide-steps">
-                <li className="guide-step"><span className="guide-step-num">1</span><span className="guide-step-body">{tr('guideBuiltIn1')}</span></li>
-                <li className="guide-step"><span className="guide-step-num">2</span><span className="guide-step-body">{tr('guideBuiltIn2')}</span></li>
-                <li className="guide-step"><span className="guide-step-num">3</span><span className="guide-step-body">{tr('guideBuiltIn3')}</span></li>
-              </ol>
-              <div className="card-foot">
-                <Button
-                  variant="secondary"
-                  icon={<Disc size={14} aria-hidden="true" />}
-                  busy={busyAction === 'attachInstaller'}
-                  disabled={busy}
-                  onClick={() => onAction('attachInstaller')}
-                >
-                  {tr('attachInstaller')}
-                </Button>
-                <Button
-                  variant={running ? 'primary' : 'secondary'}
-                  busy={busyAction === 'finishInstall'}
-                  disabled={busy}
-                  onClick={() => onAction('finishInstall')}
-                >
-                  {tr('finishInstall')}
-                </Button>
-              </div>
-            </>
-          ) : isOffline ? (
-            <>
-              <ol className="guide-steps">
-                <li className="guide-step"><span className="guide-step-num">1</span><span className="guide-step-body">{tr('guideOffline1')}</span></li>
-                <li className="guide-step">
-                  <span className="guide-step-num">2</span>
-                  <span className="guide-step-body">
-                    {tr('guideOffline2')}
-                    <div className="cmd-line guide-cmd">
-                      <code>{OFFLINE_INSTALL_CMD}</code>
-                      <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
-                      {running && (
-                        <IconButton
-                          small
-                          label={tr('typeIntoVM')}
-                          icon={<Keyboard size={14} />}
-                          busy={busyAction === 'type'}
-                          disabled={busy}
-                          onClick={() => onTypeText(OFFLINE_INSTALL_CMD)}
-                        />
-                      )}
-                    </div>
-                  </span>
-                </li>
-                <li className="guide-step"><span className="guide-step-num">3</span><span className="guide-step-body">{tr('guideOffline3')}</span></li>
-              </ol>
-              <div className="card-foot">
-                <Button
-                  variant={running ? 'primary' : 'secondary'}
-                  busy={busyAction === 'finishInstall'}
-                  disabled={busy}
-                  onClick={() => onAction('finishInstall')}
-                >
-                  {tr('finishInstall')}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <ol className="guide-steps">
-                <li className="guide-step"><span className="guide-step-num">1</span><span className="guide-step-body">{tr('guideStep1')}</span></li>
-                <li className="guide-step"><span className="guide-step-num">2</span><span className="guide-step-body">{tr('guideStep2')}</span></li>
-                <li className="guide-step"><span className="guide-step-num">3</span><span className="guide-step-body">{tr('guideStep3')}</span></li>
-              </ol>
-              <div className="card-foot">
-                <Button
-                  variant={running ? 'primary' : 'secondary'}
-                  busy={busyAction === 'finishInstall'}
-                  disabled={busy}
-                  onClick={() => onAction('finishInstall')}
-                >
-                  {tr('finishInstall')}
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
+          <section className="card" aria-labelledby="guide-title">
+            <h2 className="card-title" id="guide-title">
+              {tr('guideTitle')}{' '}
+              <span className={`badge ${isOffline ? 'badge-ok' : ''}`}>{tr(badgeKey)}</span>
+            </h2>
+            {!hasInstaller ? (
+              <>
+                <ol className="guide-steps">
+                  {step(1, tr('guideBuiltIn1'))}
+                  {step(2, tr('guideBuiltIn2'))}
+                  {step(3, tr('guideBuiltIn3'))}
+                </ol>
+                <div className="card-foot">
+                  <Button
+                    icon={<Disc size={14} aria-hidden="true" />}
+                    busy={busyAction === 'attachInstaller'}
+                    disabled={busy}
+                    onClick={() => onAction('attachInstaller')}
+                  >
+                    {tr('attachInstaller')}
+                  </Button>
+                  {finish}
+                </div>
+              </>
+            ) : isOffline ? (
+              <>
+                <ol className="guide-steps">
+                  {step(1, tr('guideOffline1'))}
+                  {step(2, (
+                    <>
+                      {tr('guideOffline2')}
+                      <div className="cmd-line guide-cmd">
+                        <code>{OFFLINE_INSTALL_CMD}</code>
+                        <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
+                        {running && (
+                          <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={14} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(OFFLINE_INSTALL_CMD)} />
+                        )}
+                      </div>
+                    </>
+                  ))}
+                  {step(3, tr('guideOffline3'))}
+                </ol>
+                <div className="card-foot">{finish}</div>
+              </>
+            ) : (
+              <>
+                <ol className="guide-steps">
+                  {step(1, tr('guideStep1'))}
+                  {step(2, tr('guideStep2'))}
+                  {step(3, tr('guideStep3'))}
+                </ol>
+                <div className="card-foot">{finish}</div>
+              </>
+            )}
+          </section>
         )
       })()}
 
       {detail && (() => {
-        const tools = !detail.has_installer && !detail.recovery_mode
+        const tools = !installing
         if (!tools && detail.ssh_port <= 0) return null
         const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
         const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
         const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
         const needsUpgrade = gtConnected && (detail.guest_tools_agent_version ?? 0) > 0 && (detail.guest_tools_agent_version ?? 0) < 3
-        const gtStatus = gtConnected
-          ? [tr('guestToolsConnected'), gtMountMode === 'webdav' ? tr('guestToolsModeWebDAV') : gtMountMode === 'sync' ? tr('guestToolsModeSync') : ''].filter(Boolean).join(' · ')
-          : detail.guest_tools_configured ? tr('guestToolsReady') : tr('gtNotInstalledDesc')
+
+        // One status word per state; how files are shared goes in the tooltip.
+        let gtTone: 'ok' | 'warn' | 'idle' = 'idle'
+        let gtStatus: string
+        let gtTip: string
+        if (needsUpgrade) {
+          gtTone = 'warn'; gtStatus = tr('gtStatusUpgrade'); gtTip = tr('guestToolsUpgradeHint')
+        } else if (gtConnected) {
+          gtTone = 'ok'; gtStatus = tr('gtStatusConnected')
+          gtTip = gtMountMode === 'webdav' ? tr('guestToolsModeWebDAV') : gtMountMode === 'sync' ? tr('guestToolsModeSync') : tr('gtStatusConnected')
+        } else if (detail.guest_tools_configured) {
+          gtStatus = running ? tr('gtStatusWaiting') : tr('gtStatusEnabled')
+          gtTip = tr('gtStatusWaitingTip')
+        } else {
+          gtStatus = tr('gtStatusNone'); gtTip = tr('gtNotInstalledDesc')
+        }
+        const showInstallCmd = detail.guest_tools_attached && (!gtConnected || needsUpgrade)
+
         return (
-          <section className="section">
-            <div className="section-title">{tr('connGroup')}</div>
+          <section className="section" aria-labelledby="conn-title">
+            <h2 className="section-title" id="conn-title">{tr('connGroup')}</h2>
             <div className="conn-list">
               {detail.ssh_port > 0 && (
                 <div className="conn-row">
@@ -481,17 +536,19 @@ export const VMPage: React.FC<Props> = ({
                 <div className="conn-row">
                   <div className="conn-main">
                     <span className="conn-title">{tr('guestToolsTitle')}</span>
-                    <span className="conn-dot" aria-hidden="true">·</span>
-                    <span className={`conn-meta${needsUpgrade ? ' warn-text' : ''}`} title={needsUpgrade ? tr('guestToolsUpgradeHint') : gtStatus}>
-                      {needsUpgrade ? tr('guestToolsUpgradeHint') : gtStatus}
-                    </span>
+                    <Tip label={gtTip}>
+                      <span className={`conn-status is-${gtTone}`} tabIndex={0}>
+                        <span className="conn-status-dot" aria-hidden="true" />
+                        {gtStatus}
+                      </span>
+                    </Tip>
                   </div>
                   <div className="conn-ctrl">
                     {detail.guest_tools_attached ? (
                       <Button busy={busyAction === 'detachGuestTools'} disabled={busy} onClick={() => onAction('detachGuestTools')}>
                         {tr('detachGuestTools')}
                       </Button>
-                    ) : (
+                    ) : (!gtConnected || needsUpgrade) && (
                       <Button
                         variant={detail.guest_tools_configured ? 'secondary' : 'primary'}
                         icon={<Disc size={13} aria-hidden="true" />}
@@ -499,20 +556,20 @@ export const VMPage: React.FC<Props> = ({
                         disabled={busy}
                         onClick={() => onAction('attachGuestTools')}
                       >
-                        {tr('attachGuestTools')}
+                        {needsUpgrade ? tr('gtUpdate') : tr('gtInstall')}
                       </Button>
                     )}
                   </div>
                 </div>
               )}
-              {tools && detail.guest_tools_attached && (
-                <div className="conn-row">
+              {tools && showInstallCmd && (
+                <div className="conn-row conn-sub">
                   <div className="conn-main">
-                    <span className="conn-title">{tr('gtInstallCmd')}</span>
+                    <span className="conn-meta">{tr('gtInstallSub')}</span>
                   </div>
-                  <div className="conn-ctrl">
+                  <div className="conn-ctrl conn-ctrl-grow">
                     <div className="ssh-pill">
-                      <code>{GUEST_TOOLS_INSTALL_CMD}</code>
+                      <code title={GUEST_TOOLS_INSTALL_CMD}>{GUEST_TOOLS_INSTALL_CMD}</code>
                       <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(GUEST_TOOLS_INSTALL_CMD)} />
                       {running && (
                         <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(GUEST_TOOLS_INSTALL_CMD)} />
@@ -525,7 +582,6 @@ export const VMPage: React.FC<Props> = ({
                 <div className="conn-row">
                   <div className="conn-main">
                     <span className="conn-title">{tr('sharedFolder')}</span>
-                    <span className="conn-dot" aria-hidden="true">·</span>
                     <span className="conn-meta mono" title="~/Desktop/ReimsShare">~/Desktop/ReimsShare</span>
                   </div>
                   <div className="conn-ctrl">
@@ -539,10 +595,7 @@ export const VMPage: React.FC<Props> = ({
                   <div className="conn-main">
                     <span className="conn-title">{tr('guestToolsPreventSleep')}</span>
                     {gtSleepActive && (
-                      <>
-                        <span className="conn-dot" aria-hidden="true">·</span>
-                        <span className="conn-meta ok-text"><Activity size={12} aria-hidden="true" /> {tr('guestToolsSleepActive')}</span>
-                      </>
+                      <span className="conn-meta ok-text"><Activity size={12} aria-hidden="true" /> {tr('guestToolsSleepActive')}</span>
                     )}
                   </div>
                   <div className="conn-ctrl">
@@ -577,7 +630,8 @@ export const VMPage: React.FC<Props> = ({
         </details>
       )}
 
-      {detail && (detail.graphics === 'vmware-svga' ? (
+      {/* These keys only work inside the VM window, so they show while it runs. */}
+      {detail && running && (detail.graphics === 'vmware-svga' ? (
         <p className="vm-footnote">
           <kbd>Ctrl+Alt+F</kbd> {tr('shortcutBarFullscreen')}
           <span className="sep">·</span>
@@ -594,34 +648,52 @@ export const VMPage: React.FC<Props> = ({
 
 /**
  * The VM's own screen as its picture (as UTM and Parallels do): live while it
- * runs, the last frame dimmed with a start button while it is stopped, and
- * the iMac drawing until a frame exists. Each new frame fades in over the
- * previous one.
+ * runs (click to bring its window forward), the last frame dimmed while it is
+ * stopped (hover shows a start button), and the iMac drawing until a frame
+ * exists. Each new frame fades in over the previous one.
  */
-const VMScreen: React.FC<{ thumb: VMThumbnail | null; running: boolean; startLabel: string; onStart?: () => void }> = ({ thumb, running, startLabel, onStart }) => {
+const VMScreen: React.FC<{
+  thumb: VMThumbnail | null
+  running: boolean
+  startLabel: string
+  showLabel: string
+  onStart?: () => void
+  onShow?: () => void
+}> = ({ thumb, running, startLabel, showLabel, onStart, onShow }) => {
   const prev = useRef<string>('')
   const shown = thumb?.data_url ?? ''
   const under = prev.current !== shown ? prev.current : ''
   useEffect(() => { prev.current = shown }, [shown])
-  if (!shown) {
-    return (
-      <div className="vm-imac-wrap">
-        <IMacIcon running={running} />
-      </div>
-    )
-  }
+
+  // The page's own buttons are the keyboard path; the screen is a pointer shortcut.
+  const act = onShow ?? onStart
+  const overlay = onShow ? (
+    <span className="vm-screen-chip" aria-hidden="true"><AppWindow size={13} /> {showLabel}</span>
+  ) : onStart ? (
+    <span className="vm-screen-play" aria-hidden="true"><Play size={18} fill="currentColor" /></span>
+  ) : null
+
   return (
-    <div className="vm-display-unit">
-      <div className={`vm-screen${running ? ' is-live' : ' is-idle'}`} style={under ? { backgroundImage: `url(${under})` } : undefined}>
-        <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} />
-        {running && <span className="vm-screen-live" aria-hidden="true" />}
-        {onStart && (
-          <button type="button" className="vm-screen-play" aria-label={startLabel} onClick={onStart}>
-            <Play size={18} fill="currentColor" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-      <div className="vm-display-stand" aria-hidden="true" />
+    <div
+      className={`vm-display-unit${act ? ' is-actionable' : ''}`}
+      onClick={act}
+      title={onShow ? showLabel : onStart ? startLabel : undefined}
+    >
+      {shown ? (
+        <>
+          <div className={`vm-screen${running ? ' is-live' : ' is-idle'}`} style={under ? { backgroundImage: `url(${under})` } : undefined}>
+            <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} />
+            {running && <span className="vm-screen-live" aria-hidden="true" />}
+            {overlay}
+          </div>
+          <div className="vm-display-stand" aria-hidden="true" />
+        </>
+      ) : (
+        <div className="vm-imac-wrap">
+          <IMacIcon running={running} />
+          {overlay}
+        </div>
+      )}
     </div>
   )
 }

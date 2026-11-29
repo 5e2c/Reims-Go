@@ -12,7 +12,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { Setup } from './components/Setup'
 import { HOST_ID, INSTALLERS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
-import { VMAction, VMPage } from './components/VMPage'
+import { VMAction, VMPage, canShowVMWindow } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
@@ -20,7 +20,7 @@ import { currentTask, upsertTask } from './lib/tasks'
 import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail, VMStats } from './types'
 import { Tip, TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
-import { api, events } from './wails'
+import { api, events, optionalApi } from './wails'
 import { WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
@@ -30,6 +30,8 @@ const failKey: Record<VMAction, I18nKey> = {
   stop: 'failStop',
   forceStop: 'failStop',
   restart: 'failRestart',
+  showWindow: 'failShowWindow',
+  copyScreenshot: 'failScreenshot',
   eject: 'failEject',
   finishInstall: 'failFinishInstall',
   enterRecovery: 'failEnterRecovery',
@@ -330,10 +332,30 @@ export const App: React.FC = () => {
   }
 
   const onVMAction = (action: VMAction) => {
-    if (!selectedVM) return
-    const name = selectedVM.name
-    const isRunning = selectedVM.state === 'running'
+    if (selectedVM) vmAction(selectedVM.name, action)
+  }
+
+  // The state's own main action (Start, or Show Window while running), shared by
+  // Ctrl+Enter and a double-click in the sidebar.
+  const primaryAction = (name: string) => {
+    const vm = vms.find((v) => v.name === name)
+    if (!vm || busy[name]) return
+    const st = state?.transitions[name] ?? vm.state
+    if (st === 'stopped') vmAction(name, 'start')
+    else if (st === 'running' && canShowVMWindow()) vmAction(name, 'showWindow')
+  }
+
+  const vmAction = (name: string, action: VMAction) => {
+    const isRunning = vms.find((v) => v.name === name)?.state === 'running'
     switch (action) {
+      case 'showWindow': {
+        const focus = optionalApi('FocusVMWindow')
+        return focus ? runVMAction(name, action, () => focus(name)) : undefined
+      }
+      case 'copyScreenshot': {
+        const shot = optionalApi('CopyVMScreenshot')
+        return shot ? runVMAction(name, action, () => shot(name), tr('toastScreenshotCopied')) : undefined
+      }
       case 'start': return runVMAction(name, action, () => api.StartVM(name))
       case 'stop': return runVMAction(name, action, () => api.StopVM(name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => api.StopVM(name, true), tr('toastStopped', { name }))
@@ -484,6 +506,7 @@ export const App: React.FC = () => {
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
     else if (k === 'l') { e.preventDefault(); toggleLogs() }
+    else if (k === 'enter' && selectedVM && !e.shiftKey) { e.preventDefault(); primaryAction(selectedVM.name) }
   }
   useEffect(() => {
     const h = (e: KeyboardEvent) => shortcutRef.current(e)
@@ -543,6 +566,7 @@ export const App: React.FC = () => {
             selected={selected}
             hostReady={hostReady}
             onSelect={setSelected}
+            onActivate={primaryAction}
             onNew={openWizard}
             downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
           />

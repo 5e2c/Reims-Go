@@ -166,7 +166,6 @@ export const LogPanel: React.FC<Props> = ({
                   <span className="status-mini-bar" aria-hidden="true">
                     <span className={`status-mini-fill${memTone}`} style={{ transform: `scaleX(${memPct / 100})` }} />
                   </span>
-                  <span className="status-metric-dim">({tr('footerMemAvail', { avail: host.avail_ram_gb.toFixed(1) })})</span>
                 </span>
               </Tip>
             )}

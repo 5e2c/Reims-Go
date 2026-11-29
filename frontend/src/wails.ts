@@ -19,3 +19,17 @@ export const events = {
   onStateChanged: (cb: () => void) => EventsOn('reims:state-changed', cb),
   onLog: (cb: (entry: LogEntry) => void) => EventsOn('reims:log', cb),
 }
+
+/**
+ * Calls a newer backend adds (FocusVMWindow, CopyVMScreenshot). Looked up at
+ * run time so the UI offers them only when the running backend has them;
+ * undefined otherwise.
+ */
+type OptionalCalls = {
+  FocusVMWindow: (name: string) => Promise<void>
+  CopyVMScreenshot: (name: string) => Promise<void>
+}
+export function optionalApi<K extends keyof OptionalCalls>(key: K): OptionalCalls[K] | undefined {
+  const fn = (window as unknown as { go?: { app?: { App?: Record<string, unknown> } } }).go?.app?.App?.[key]
+  return typeof fn === 'function' ? (fn as OptionalCalls[K]) : undefined
+}

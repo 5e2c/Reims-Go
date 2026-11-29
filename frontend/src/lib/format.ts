@@ -228,3 +228,28 @@ export function splitLangLabel(value: string, text: string): { value: string; la
   const m = /^(.*?)\s*[（(](.*)[）)]\s*$/.exec(text)
   return m ? { value, label: m[1], detail: m[2] } : { value, label: text }
 }
+
+/**
+ * A change saved while the VM runs, as the user would say it:
+ * `memory 8G→16G` becomes "内存 8 GB → 16 GB". Field names come from
+ * PendingChange in internal/app/app.go.
+ */
+export function pendingChangeText(locale: Locale, p: { field: string; from: string; to: string }, host: HostReport): string {
+  const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const bool = (v: string) => tr(v === 'true' ? 'on' : 'off')
+  const lang = (v: string) => splitLangLabel('', guestLangLabel(locale, v)).label
+  const fields: Record<string, { label: I18nKey; fmt: (v: string) => string }> = {
+    cpus: { label: 'factCPU', fmt: (v) => tr('cores', { n: v }) },
+    memory: { label: 'factMemory', fmt: formatMemory },
+    resolution: { label: 'resolution', fmt: resolutionLabel },
+    gpu: { label: 'factGraphics', fmt: (v) => gpuLabel(locale, v, host) },
+    displays: { label: 'displays', fmt: (v) => v },
+    borderless: { label: 'borderless', fmt: bool },
+    audio: { label: 'fieldAudio', fmt: bool },
+    audio_backend: { label: 'fieldAudio', fmt: (v) => v },
+    guest_lang: { label: 'specLang', fmt: lang },
+  }
+  const f = fields[p.field]
+  if (!f) return `${p.field} ${p.from} → ${p.to}`
+  return `${tr(f.label)} ${f.fmt(p.from)} → ${f.fmt(p.to)}`
+}

@@ -132,8 +132,9 @@ h1, h2, h3, p { margin: 0; }
   background: var(--accent);
   color: var(--accent-text);
   font-weight: var(--fw-medium);
-  box-shadow: 0 2px 6px rgba(0, 122, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: 0 1px 2px rgba(0, 122, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
+.nav-item[aria-selected="true"] .nav-icon-thumb { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7); }
 .nav-item[aria-selected="true"] .nav-icon-badge {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
@@ -164,6 +165,9 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .nav-icon-vm { background: linear-gradient(145deg, #32a0ff 0%, #007aff 100%); }
+/* A VM's last screen as its icon. */
+.nav-icon-thumb { overflow: hidden; background: #111216; }
+.nav-icon-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nav-icon-host { background: linear-gradient(145deg, #6e7cf0 0%, #4d5be0 100%); }
 .nav-icon-settings { background: linear-gradient(145deg, #8e8e93 0%, #636366 100%); }
 .nav-icon-installers { background: linear-gradient(145deg, #34c759 0%, #248a3d 100%); }
@@ -189,15 +193,28 @@ h1, h2, h3, p { margin: 0; }
 .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 /* ── macOS Tahoe "About This Mac" Hero ─────────────────── */
-.vm-page { gap: 14px; padding-bottom: 10px; }
+/* A narrower column than other pages: the summary reads as one block, and the
+   screen scales with window height so "Connection" stays above the fold. */
+.page.vm-page { max-width: 568px; gap: 14px; padding-bottom: 10px; }
 .vm-hero {
   display: flex; flex-direction: column; align-items: center;
-  gap: 6px; padding: 8px 0 2px; text-align: center;
+  gap: 6px; padding: 4px 0 2px; text-align: center;
 }
 .vm-display-unit {
+  position: relative;
   display: flex; flex-direction: column; align-items: center;
   margin-bottom: 4px;
+  transition: transform var(--dur) var(--ease-out);
 }
+.vm-display-unit.is-actionable { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .vm-display-unit.is-actionable:hover { transform: translateY(-2px); }
+  .vm-display-unit.is-actionable:hover .vm-screen { box-shadow: 0 20px 40px rgba(15, 23, 42, 0.22), 0 4px 10px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
+  .vm-display-unit.is-actionable:hover .vm-screen-play,
+  .vm-display-unit.is-actionable:hover .vm-screen-chip { opacity: 1; transform: none; }
+  .vm-display-unit.is-actionable:hover .vm-screen.is-idle .vm-screen-img { filter: saturate(0.7) brightness(0.8); }
+}
+.vm-display-unit.is-actionable:active { transform: scale(0.985); }
 .vm-display-stand {
   position: relative; width: 46px; height: 22px; margin-top: -1px;
   background: linear-gradient(180deg, #b8bec8 0%, #dcdfe6 46%, #cfd4dc 100%);
@@ -223,7 +240,7 @@ h1, h2, h3, p { margin: 0; }
   margin-bottom: 2px;
 }
 .vm-imac-svg {
-  width: 156px; height: 126px; display: block;
+  width: clamp(128px, 22vh, 156px); height: auto; aspect-ratio: 120 / 96; display: block;
   filter: drop-shadow(0 10px 20px rgba(15, 23, 42, 0.14));
   transition: transform var(--dur) var(--ease-out), filter var(--dur) var(--ease-out);
 }
@@ -241,54 +258,54 @@ h1, h2, h3, p { margin: 0; }
   background: var(--surface-1); border: 1px solid var(--border);
   font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  transition: background var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
 }
 .vm-hero-pill.is-running {
   background: var(--ok-soft); border-color: transparent; color: var(--ok-text);
 }
+.vm-hero-pill.is-busy {
+  background: var(--warn-soft); border-color: transparent; color: var(--warn-text);
+}
 .vm-hero-pill.is-broken {
   background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger-text);
 }
+.vm-hero-uptime { font-weight: var(--fw-regular); }
 .vm-hero-actions {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
   gap: 8px; margin-top: 6px;
 }
 
-/* Unified 2x3 Compact Hardware Specs Card (matches mockup) */
+/* Summary: 3 × 2. Row 1 (CPU, memory, storage) carries usage bars; the bar slot
+   is always there so the row keeps its height when the VM starts or stops. */
 .vm-spec-card {
   margin: 0;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 16px; row-gap: 10px;
-  padding: 13px 18px;
+  column-gap: 18px; row-gap: 12px;
+  padding: 14px 18px;
   background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg);
   box-shadow: var(--shadow-card);
 }
 .vm-spec-cell {
-  display: flex; align-items: center; gap: 8px; min-width: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  column-gap: 8px; row-gap: 6px; min-width: 0; cursor: default;
 }
+.vm-spec-cell:focus-visible { box-shadow: none; }
 .vm-spec-icon {
-  color: var(--text-2); display: inline-flex; align-items: center; flex-shrink: 0;
+  color: var(--text-3); display: inline-flex; align-items: center; flex-shrink: 0;
 }
 .vm-spec-val {
   margin: 0; min-width: 0;
-  font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text);
+  font-size: var(--fs-13); font-weight: var(--fw-regular); color: var(--text);
   font-variant-numeric: tabular-nums;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text;
 }
-
-/* Live Telemetry Inset Card */
-.vm-telemetry-card {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px;
-  padding: 11px 18px;
-  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg);
-  box-shadow: var(--shadow-card);
+.vm-spec-meter {
+  grid-column: 2; display: block; height: 3px; border-radius: 999px;
+  background: var(--surface-active); overflow: hidden;
+  transition: opacity var(--dur) var(--ease-out);
 }
-.vm-meter { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-.vm-meter-head {
-  display: flex; align-items: center; gap: 6px;
-  font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.vm-meter-head .muted { font-weight: var(--fw-regular); }
+.vm-spec-meter[data-idle] { opacity: 0; }
+.vm-spec-meter .meter-fill { transition: transform 420ms var(--ease-out), background var(--dur) var(--ease-out); }
 
 /* Compact Single-Row Connection Card (matches mockup) */
 .conn-list {
@@ -303,16 +320,33 @@ h1, h2, h3, p { margin: 0; }
   content: ""; position: absolute; top: 0; left: 16px; right: 16px; height: 1px; background: var(--border);
 }
 .conn-main {
-  display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;
   font-size: 13.5px; color: var(--text);
 }
 .conn-title { font-weight: var(--fw-medium); white-space: nowrap; flex-shrink: 0; }
-.conn-dot { color: var(--text-3); flex-shrink: 0; }
 .conn-meta {
   color: var(--text-2); font-size: var(--fs-13);
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.conn-status {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--surface-active); color: var(--text-2);
+  font-size: var(--fs-12); font-weight: var(--fw-medium); white-space: nowrap; cursor: default;
+  transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.conn-status:focus-visible { border-radius: 999px; }
+.conn-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--status-idle); flex-shrink: 0; }
+.conn-status.is-ok { background: var(--ok-soft); color: var(--ok-text); }
+.conn-status.is-ok .conn-status-dot { background: var(--status-running); }
+.conn-status.is-warn { background: var(--warn-soft); color: var(--warn-text); }
+.conn-status.is-warn .conn-status-dot { background: var(--status-busy); }
+/* A step that belongs to the row above (the tools install command). */
+.conn-row.conn-sub { min-height: 40px; padding-top: 0; padding-left: 28px; }
+.conn-row.conn-sub::before { display: none; }
+.conn-row.conn-sub .conn-main { flex: 0 0 auto; }
 .conn-ctrl { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.conn-ctrl-grow { flex: 1; flex-shrink: 1; min-width: 0; justify-content: flex-end; }
 .conn-ctrl .btn { height: 28px; padding: 0 11px; font-size: 12.5px; }
 .ssh-pill {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
@@ -426,6 +460,9 @@ h1, h2, h3, p { margin: 0; }
 .notice-error .notice-icon { color: var(--danger-text); }
 .notice-error ul { margin: 0; padding-left: var(--sp-4); }
 .notice-info { background: var(--accent-soft); border-color: transparent; }
+.notice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.notice-title { font-weight: var(--fw-medium); }
+.notice-sub { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .notice-info .notice-icon { color: var(--accent-soft-text); }
 
 /* Numbered visual stepper for Install / Recovery Guide */
@@ -1060,7 +1097,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* VM screen thumbnail: compact Studio Display bezel matching mockup */
 .vm-screen {
-  position: relative; width: 268px; max-width: 100%; aspect-ratio: 16 / 10;
+  position: relative; width: clamp(196px, 31vh, 260px); max-width: 100%; aspect-ratio: 16 / 10;
+  transition: box-shadow var(--dur) var(--ease-out);
   border-radius: 10px; overflow: hidden;
   border: 6px solid #1b1c20; background-color: #111216; background-size: cover; background-position: center;
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.18), 0 3px 8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -1073,26 +1111,39 @@ h1, h2, h3, p { margin: 0; }
   border-color: #0b0c0f;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.10);
 }
-.vm-screen-img { display: block; width: 100%; height: 100%; object-fit: cover; animation: fade-in var(--dur-modal) var(--ease-out) both; user-select: none; }
-.vm-screen.is-idle .vm-screen-img { filter: saturate(0.50) brightness(0.65); transition: filter var(--dur-modal) var(--ease-out); }
+.vm-screen-img {
+  display: block; width: 100%; height: 100%; object-fit: cover; user-select: none;
+  animation: fade-in var(--dur-modal) var(--ease-out) both;
+  transition: filter 420ms var(--ease-out);
+}
+.vm-screen.is-idle .vm-screen-img { filter: saturate(0.50) brightness(0.65); }
 .vm-screen-live {
   position: absolute; top: 8px; right: 8px; z-index: 2;
   width: 8px; height: 8px; border-radius: 50%;
   background: var(--status-running); box-shadow: 0 0 0 3px rgba(40, 205, 65, 0.30);
   animation: pulse 2.2s ease-in-out infinite;
 }
+/* Pointer shortcuts on the screen; shown on hover only, since the Start / Show
+   Window buttons below already say the same thing. */
 .vm-screen-play {
   position: absolute; inset: 0; z-index: 2; margin: auto; width: 44px; height: 44px; padding-left: 2px;
-  display: grid; place-items: center; border: none; border-radius: 50%; cursor: pointer;
-  background: rgba(255, 255, 255, 0.90); color: #1d1d1f;
+  display: grid; place-items: center; border-radius: 50%; pointer-events: none;
+  background: rgba(255, 255, 255, 0.92); color: #1d1d1f;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(12px);
-  transition: transform var(--dur) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  opacity: 0; transform: scale(0.9);
+  transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
 }
-@media (hover: hover) and (pointer: fine) {
-  .vm-screen-play:hover { transform: scale(1.08); background: #ffffff; }
+.vm-screen-chip {
+  position: absolute; left: 50%; bottom: 10px; z-index: 2; margin-left: -60px; width: 120px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 26px; border-radius: 999px; pointer-events: none;
+  background: rgba(20, 21, 26, 0.72); color: #fff; backdrop-filter: blur(10px);
+  font-size: var(--fs-12); font-weight: var(--fw-medium);
+  opacity: 0; transform: translateY(4px);
+  transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
 }
-.vm-screen-play:active { transform: scale(0.95); }
+.vm-imac-wrap .vm-screen-play { bottom: 22%; }
+.vm-imac-wrap .vm-screen-chip { bottom: 30%; }
 
 /* New-VM wizard: source cards */
 .source-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1132,6 +1183,8 @@ h1, h2, h3, p { margin: 0; }
 /* Reduced motion: stop decorative loops & positional motion */
 @media (prefers-reduced-motion: reduce) {
   .status-busy, .vm-screen-live, .skeleton-bar { animation: none; }
+  .vm-display-unit, .vm-display-unit.is-actionable:hover, .vm-display-unit.is-actionable:active { transform: none; }
+  .vm-screen-img, .vm-spec-meter .meter-fill { transition: none; }
   .page, .dialog, .menu, .tooltip, .pane-anim, .step-anim, .toast[data-state="open"], .toast[data-state="closed"] {
     animation-name: fade-in;
     animation-duration: 140ms;
