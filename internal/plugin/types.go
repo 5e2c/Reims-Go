@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 const (
@@ -63,40 +65,117 @@ const (
 	SourceDevLink SourceKind = "dev"
 )
 
-// LocalizedText holds bilingual zh-CN / en-US strings readable without executing code (§6.2).
+// LocalizedText holds localized strings readable without executing code (§6.2).
+// ZhCN and EnUS remain first-class fields for backward compatibility; any other
+// BCP-47 locale tags (e.g. "ja-JP", "zh-TW") are stored in Extra.
 type LocalizedText struct {
-	ZhCN string `json:"zh-CN,omitempty"`
-	EnUS string `json:"en-US,omitempty"`
+	ZhCN  string            `json:"zh-CN,omitempty"`
+	EnUS  string            `json:"en-US,omitempty"`
+	Extra map[string]string `json:"extra,omitempty"`
+}
+
+// HasAny reports whether at least one localized string is non-empty.
+func (lt LocalizedText) HasAny() bool {
+	if lt.ZhCN != "" || lt.EnUS != "" {
+		return true
+	}
+	for _, v := range lt.Extra {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Get returns the best localized string for locale, falling back cleanly.
 func (lt LocalizedText) Get(locale string) string {
+	if canon, ok := i18n.ParseLocale(locale); ok {
+		switch canon {
+		case i18n.ZhCN:
+			if lt.ZhCN != "" {
+				return lt.ZhCN
+			}
+		case i18n.EnUS:
+			if lt.EnUS != "" {
+				return lt.EnUS
+			}
+		default:
+			if v := lt.Extra[string(canon)]; v != "" {
+				return v
+			}
+		}
+	}
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
 		if lt.ZhCN != "" {
 			return lt.ZhCN
 		}
-		return lt.EnUS
+		if lt.EnUS != "" {
+			return lt.EnUS
+		}
+	} else {
+		if lt.EnUS != "" {
+			return lt.EnUS
+		}
+		if lt.ZhCN != "" {
+			return lt.ZhCN
+		}
 	}
-	if lt.EnUS != "" {
-		return lt.EnUS
+	for _, v := range lt.Extra {
+		if v != "" {
+			return v
+		}
 	}
-	return lt.ZhCN
+	return ""
 }
 
-// UnmarshalJSON accepts either a plain string or an object {"zh-CN": ..., "en-US": ...}.
+// UnmarshalJSON accepts a plain string or an object {"zh-CN": ..., "en-US": ..., "<bcp47>": ...}.
 func (lt *LocalizedText) UnmarshalJSON(data []byte) error {
 	var plain string
 	if err := json.Unmarshal(data, &plain); err == nil {
 		lt.ZhCN = plain
 		lt.EnUS = plain
+		lt.Extra = nil
 		return nil
 	}
-	type alias LocalizedText
-	var a alias
-	if err := json.Unmarshal(data, &a); err != nil {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*lt = LocalizedText(a)
+	out := LocalizedText{}
+	for k, v := range raw {
+		if k == "extra" {
+			var extra map[string]string
+			if err := json.Unmarshal(v, &extra); err == nil {
+				for ek, ev := range extra {
+					if canon, ok := i18n.ParseLocale(ek); ok && ev != "" {
+						if out.Extra == nil {
+							out.Extra = make(map[string]string)
+						}
+						out.Extra[string(canon)] = ev
+					}
+				}
+			}
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err != nil || s == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "zh-cn":
+			out.ZhCN = s
+		case "en-us":
+			out.EnUS = s
+		default:
+			if canon, ok := i18n.ParseLocale(k); ok {
+				if out.Extra == nil {
+					out.Extra = make(map[string]string)
+				}
+				out.Extra[string(canon)] = s
+			}
+		}
+	}
+	*lt = out
 	return nil
 }
 
@@ -278,12 +357,26 @@ type UIScriptContribution struct {
 	PluginID string `json:"pluginId,omitempty"`
 }
 
-// LocaleContribution registers additional UI translations.
+// LocaleContribution registers additional UI and/or backend/CLI translations.
 type LocaleContribution struct {
-	Locale   string            `json:"locale"`
-	File     string            `json:"file,omitempty"`
-	Messages map[string]string `json:"messages,omitempty"`
-	PluginID string            `json:"pluginId,omitempty"`
+	Locale      string            `json:"locale"`
+	Label       string            `json:"label,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+	File        string            `json:"file,omitempty"`
+	BackendFile string            `json:"backendFile,omitempty"`
+	Messages    map[string]string `json:"messages,omitempty"`
+	Backend     map[string]string `json:"backend,omitempty"`
+	PluginID    string            `json:"pluginId,omitempty"`
+}
+
+// ResolvedLocalePack is the merged, ready-to-use UI language pack contributed
+// by one or more active plugins for a single canonical locale tag.
+type ResolvedLocalePack struct {
+	Locale    string            `json:"locale"`
+	Label     string            `json:"label"`
+	Fallback  string            `json:"fallback,omitempty"`
+	Messages  map[string]string `json:"messages,omitempty"`
+	PluginIDs []string          `json:"pluginIds,omitempty"`
 }
 
 // InputFilterContribution declares a host-side input filter rule (§5.4).

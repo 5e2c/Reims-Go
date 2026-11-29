@@ -63,6 +63,14 @@ function resolvePluginVisual(p: PluginInfo): PluginVisual {
   return { tone: 'purple', icon: <Puzzle size={19} aria-hidden="true" /> }
 }
 
+// The plugin settings dialog shows app-scope fields only; per-VM fields live in
+// each VM's settings. Same scope rule as SchemaForm.
+function hasAppSettings(p: PluginInfo): boolean {
+  const schema = p.settings
+  if (!schema) return false
+  return Object.values(schema.properties ?? {}).some((prop) => (prop['x-scope'] || schema['x-scope'] || 'app') === 'app')
+}
+
 /**
  * Dedicated top-level Plugins & Themes management page (§5.1, §8.1, §10).
  * Grouped inset list, same pattern as the installers page.
@@ -348,7 +356,7 @@ export const PluginsPage: React.FC<Props> = ({
           )}
         </div>
         <div className="row-right">
-          {p.settings && (
+          {hasAppSettings(p) && (
             <IconButton label={tr('pluginSettings')} icon={<Settings2 size={15} />} onClick={() => void openPluginSettings(p)} />
           )}
           {p.log_path && (
@@ -363,7 +371,13 @@ export const PluginsPage: React.FC<Props> = ({
             />
           )}
           {p.system ? (
-            <span className="plugin-row-fixed">{tr('pluginAlwaysOn')}</span>
+            // Locked on: a disabled switch keeps the column aligned; the
+            // wrapper lets the tooltip work on a disabled control.
+            <Tip label={tr('pluginAlwaysOn')}>
+              <span className="plugin-row-locked" tabIndex={0}>
+                <Switch label={locText(p.name, locale, p.id)} checked disabled onChange={() => {}} />
+              </span>
+            </Tip>
           ) : (
             <Switch
               label={locText(p.name, locale, p.id)}

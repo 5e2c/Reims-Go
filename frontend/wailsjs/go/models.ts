@@ -174,6 +174,7 @@ export namespace app {
 	    panels?: plugin.PanelContribution[];
 	    vm_templates?: plugin.VMTemplateContribution[];
 	    themes?: plugin.ThemeContribution[];
+	    locales?: plugin.ResolvedLocalePack[];
 	    runtime_sources?: plugin.RuntimeSourceContribution[];
 	    runtime_kinds?: runtime.KindSpec[];
 	    drivers?: driver.DriverSummary[];
@@ -194,6 +195,7 @@ export namespace app {
 	        this.panels = this.convertValues(source["panels"], plugin.PanelContribution);
 	        this.vm_templates = this.convertValues(source["vm_templates"], plugin.VMTemplateContribution);
 	        this.themes = this.convertValues(source["themes"], plugin.ThemeContribution);
+	        this.locales = this.convertValues(source["locales"], plugin.ResolvedLocalePack);
 	        this.runtime_sources = this.convertValues(source["runtime_sources"], plugin.RuntimeSourceContribution);
 	        this.runtime_kinds = this.convertValues(source["runtime_kinds"], runtime.KindSpec);
 	        this.drivers = this.convertValues(source["drivers"], driver.DriverSummary);
@@ -975,6 +977,7 @@ export namespace plugin {
 	export class LocalizedText {
 	    "zh-CN"?: string;
 	    "en-US"?: string;
+	    extra?: Record<string, string>;
 	
 	    static createFrom(source: any = {}) {
 	        return new LocalizedText(source);
@@ -984,6 +987,7 @@ export namespace plugin {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this["zh-CN"] = source["zh-CN"];
 	        this["en-US"] = source["en-US"];
+	        this.extra = source["extra"];
 	    }
 	}
 	export class ThemeContribution {
@@ -1384,6 +1388,26 @@ export namespace plugin {
 		    }
 		    return a;
 		}
+	}
+	export class ResolvedLocalePack {
+	    locale: string;
+	    label: string;
+	    fallback?: string;
+	    messages?: Record<string, string>;
+	    pluginIds?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ResolvedLocalePack(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.locale = source["locale"];
+	        this.label = source["label"];
+	        this.fallback = source["fallback"];
+	        this.messages = source["messages"];
+	        this.pluginIds = source["pluginIds"];
+	    }
 	}
 	export class RuntimeSourceContribution {
 	    id: string;
@@ -2096,6 +2120,7 @@ export namespace version {
 	    download_url?: string;
 	    asset_name?: string;
 	    asset_size?: number;
+	    sums_url?: string;
 	    published_at?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -2111,6 +2136,7 @@ export namespace version {
 	        this.download_url = source["download_url"];
 	        this.asset_name = source["asset_name"];
 	        this.asset_size = source["asset_size"];
+	        this.sums_url = source["sums_url"];
 	        this.published_at = source["published_at"];
 	    }
 	}

@@ -35,6 +35,7 @@ export function taskTitle(locale: Locale, task: Task): string {
     case 'recovery-download': return t(locale, 'taskRecoveryDownload', { name: task.subject })
     case 'vm-create': return t(locale, 'taskCreate', { name: task.subject })
     case 'runtime-install': return t(locale, 'taskRuntime', { v: task.subject })
+    case 'app-update': return t(locale, 'taskAppUpdate', { v: task.subject })
     default: return task.subject
   }
 }

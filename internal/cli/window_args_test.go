@@ -24,6 +24,10 @@ func TestParseWindowArgs(t *testing.T) {
 		{[]string{"--background", "vm", "list"}, WindowArgs{}, false},
 		{[]string{"--help"}, WindowArgs{}, false},
 		{[]string{"--start-vm", "m0"}, WindowArgs{}, false}, // value must be joined with =
+		{[]string{"--wait-pid=4242"}, WindowArgs{WaitPID: 4242}, true},
+		{[]string{"--background", "--wait-pid=7"}, WindowArgs{Background: true, WaitPID: 7}, true},
+		{[]string{"--wait-pid=0"}, WindowArgs{}, false},
+		{[]string{"--wait-pid=abc"}, WindowArgs{}, false},
 	}
 	for _, c := range cases {
 		got, ok := ParseWindowArgs(c.args)
@@ -37,7 +41,7 @@ func TestParseWindowArgs(t *testing.T) {
 }
 
 func TestWindowArgsRoundTrip(t *testing.T) {
-	w := WindowArgs{Background: true, StartVM: "mac os", StartResult: `D:\Data\tmp\cli-start-9.json`}
+	w := WindowArgs{Background: true, StartVM: "mac os", StartResult: `D:\Data\tmp\cli-start-9.json`, WaitPID: 31337}
 	got, ok := ParseWindowArgs(w.Args())
 	if !ok || got != w {
 		t.Fatalf("round trip = %+v, %v", got, ok)

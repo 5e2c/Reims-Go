@@ -136,7 +136,7 @@ export function formatUptime(sec: number, locale: Locale): string {
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
   const s = sec % 60
-  if (locale === 'zh-CN') {
+  if (locale.toLowerCase().startsWith('zh')) {
     if (h > 0) return `${h}小时 ${m}分`
     if (m > 0) return `${m}分 ${s}秒`
     return `${s}秒`
@@ -210,13 +210,18 @@ export const GUEST_LANG_PRESETS: GuestLangPreset[] = [
 ]
 
 export function defaultGuestLang(locale: Locale): string {
-  return locale === 'en-US' ? 'en-US:0' : 'zh-Hans:0'
+  const l = locale.toLowerCase()
+  if (l === 'zh-tw' || l === 'zh-hk' || l === 'zh-mo' || l.startsWith('zh-hant')) return 'zh-Hant:0'
+  if (l.startsWith('zh')) return 'zh-Hans:0'
+  if (l.startsWith('ja')) return 'ja-JP:0'
+  if (l.startsWith('ko')) return 'ko-KR:0'
+  return 'en-US:0'
 }
 
 export function guestLangLabel(locale: Locale, code: string | undefined): string {
   if (!code) return defaultGuestLang(locale)
   const hit = GUEST_LANG_PRESETS.find((p) => p.value === code)
-  if (hit) return locale === 'zh-CN' ? hit.zh : hit.en
+  if (hit) return locale.toLowerCase().startsWith('zh') ? hit.zh : hit.en
   return code
 }
 

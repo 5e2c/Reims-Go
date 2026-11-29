@@ -93,3 +93,65 @@ func TestDetectPrecedenceAndOSLocale(t *testing.T) {
 		t.Fatalf("REIMS_GO_LANG override -> %s, want zh-CN", got)
 	}
 }
+
+func TestParseLocaleAndResolve(t *testing.T) {
+	cases := []struct {
+		in   string
+		want Locale
+		ok   bool
+	}{
+		{"zh_CN.UTF-8", ZhCN, true},
+		{"zh-Hans", ZhCN, true},
+		{"en_US.UTF-8", EnUS, true},
+		{"ja_jp", Locale("ja-JP"), true},
+		{"zh-tw", Locale("zh-TW"), true},
+		{"zh-hant-hk", Locale("zh-Hant-HK"), true},
+		{"ko", Locale("ko"), true},
+		{"", "", false},
+		{"../evil", "", false},
+		{"123-45", "", false},
+	}
+	for _, tc := range cases {
+		got, ok := ParseLocale(tc.in)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("ParseLocale(%q) = (%q, %v), want (%q, %v)", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+	if got := ResolveLocale("ja-JP"); got != Locale("ja-JP") {
+		t.Fatalf("ResolveLocale(ja-JP) = %q, want ja-JP", got)
+	}
+	if got := ResolveLocale("invalid/tag"); got != ZhCN {
+		t.Fatalf("ResolveLocale(invalid/tag) = %q, want zh-CN", got)
+	}
+}
+
+func TestPluginCatalogOverlayAndFallback(t *testing.T) {
+	t.Cleanup(func() { SetPluginCatalogs(nil) })
+
+	SetPluginCatalogs(map[Locale]PluginCatalog{
+		Locale("ja-JP"): {
+			Fallback: EnUS,
+			Messages: map[string]string{
+				"doctor.os": "オペレーティングシステム",
+			},
+		},
+		Locale("zh-TW"): {
+			Fallback: ZhCN,
+			Messages: map[string]string{
+				"doctor.os": "作業系統",
+			},
+		},
+	})
+
+	if got := T(Locale("ja-JP"), "doctor.os"); got != "オペレーティングシステム" {
+		t.Fatalf("ja-JP doctor.os = %q", got)
+	}
+	// Missing key falls back to en-US for ja-JP.
+	if got := T(Locale("ja-JP"), "doctor.ram"); got != "Host Memory" {
+		t.Fatalf("ja-JP fallback doctor.ram = %q, want Host Memory", got)
+	}
+	// Missing key falls back to zh-CN for zh-TW.
+	if got := T(Locale("zh-TW"), "doctor.ram"); got != "宿主机内存" {
+		t.Fatalf("zh-TW fallback doctor.ram = %q, want 宿主机内存", got)
+	}
+}

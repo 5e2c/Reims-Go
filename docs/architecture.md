@@ -57,7 +57,9 @@ flowchart TB
 | `internal/vmstart` | GUI 与 CLI 共用的启动前准备：提交内存预检、离线辅助盘、恢复模式引导、客体语言重放、WHPX 兼容处理、启动后 CPU 绑核 |
 | `internal/cli` | 命令行子命令实现、单实例参数解析与向界面进程交接 `vm start` |
 | `internal/host` | 宿主机体检与硬件调优：WHPX 检测与 UAC 启用、提交内存预检、Vulkan ICD 扫描、三层大小核拓扑与实时绑核、显示器 HiDPI 推荐、音频与磁盘总线探测、窗口置前、IME 文本钩子 |
-| `internal/runtime` | 便携运行时拉取（GitHub 主源 + GitCode 国内镜像回退）、HTTP 续传、SHA-256 校验、原子解压、多版本切换与子进程环境变量构造 |
+| `internal/runtime` | 便携运行时拉取（GitHub 主源 + GitCode 国内镜像回退）、原子解压、多版本切换与子进程环境变量构造 |
+| `internal/fetch` | 发布附件下载：HTTP `Range` 续传与按发布页 `SHA256SUMS.txt` 强制校验，运行时安装与应用内更新共用 |
+| `internal/selfupdate` | 应用内更新：把已校验的新版 `reims-go.exe` 换入运行中程序的位置、重新拉起与残留清理 |
 | `internal/installer` | 包装 `reims-util --json` 实现 macOS 离线安装包查询、宿主机直连下载、断点续传、互斥锁保护与缓存清理 |
 | `internal/driver/reims` | `reims-ctl` 与 `qemu-img` 受控子进程包装、输出解析、快照/派生/导入操作、日志与配置脱敏 |
 | `internal/qmp` | QMP 客户端：键盘键入、截屏与 Win10 冷重启监视 |
@@ -65,7 +67,7 @@ flowchart TB
 | `internal/opencore` | 改写 OpenCore 镜像中的 `prev-lang:kbd`，实现系统外预设 macOS 语言 |
 | `internal/netproxy` | 统一 HTTP Transport：优先环境变量代理，回退读取 Windows 系统代理配置 |
 | `internal/config`、`internal/i18n` | 应用配置持久化（`reims-go.json`）与 Go 端双语消息/结构化错误码 |
-| `internal/thumb`、`internal/tray`、`internal/version` | 4K 截屏行级缩放预览、Windows 系统托盘常驻、版本信息与在线更新检查 |
+| `internal/thumb`、`internal/tray`、`internal/version` | 4K 截屏行级缩放预览、Windows 系统托盘常驻、版本信息与新版本检查 |
 | `frontend/src` | 桌面界面：`components/`（页面与对话框）、`ui/`（Radix 基件封装）、`lib/`（格式化、日志与任务）、`styles/`（设计令牌） |
 | `patches/` | 上游临时补丁队列与 PR 跟踪，见 [`patches/README.md`](../patches/README.md) |
 | `scripts/` | 便携运行时打包、二进制裁剪与符号分离、MSYS2 源码归档、`alpha` 准入与冒烟脚本 |
@@ -93,7 +95,14 @@ flowchart TB
 - **提交内存预检**：通过 `GlobalMemoryStatusEx` 检查可用提交内存（`AvailPageFile`），因为 QEMU 在 Windows 上会一次性提交整块客体内存；建机时推荐安全档位，启动前余量不足时提前拦截。
 - **GPU 与大小核**：扫描注册表 Vulkan ICD 并过滤虚拟显示适配器；解析 `GetLogicalProcessorInformationEx` 识别 P / E / LP-E 三层混合核心，支持按 VM 实时调整进程亲和性，避免超售卡顿。
 
-### 4.5 资源回收与内存约束
+### 4.5 应用内更新
+- 界面启动后检查一次新版本，之后每 6 小时检查一次（后端缓存 10 分钟），只看 `vX.Y.Z` 正式版，忽略草稿与预发布。有新版本时侧栏顶部显示更新胶囊卡片，关于页提供同样的操作。
+- 下载作为 `app-update` 任务进行，落在 `<DataRoot>\downloads\app\`，支持取消后续传。发布页没有 `SHA256SUMS.txt`、或文件与其中记录不符时拒绝安装；安装前再次校验，防止下载后被改动。
+- 安装不依赖独立的更新程序：Windows 不允许覆盖运行中的 exe，但允许重命名，因此把运行中的程序改名为 `<exe>.old`，把新文件放到原路径（失败即回滚），再以 `--wait-pid=<旧进程 PID>` 拉起新程序后退出。新进程先等旧进程退出再占用单实例锁，启动后清理 `.old` 与下载文件。文件名保持不变，快捷方式和自启动项继续有效。
+- 虚拟机是独立进程，更新期间继续运行；Guest Tools 桥接与输入法桥接在新界面启动后自动恢复。Win10 冷重启监视不会接回已在运行的虚拟机，这些虚拟机下次客体重启后需要手动启动，确认对话框会提示。
+- 开发构建（`wails dev`，`dev` 标签）与非 Windows 平台不支持应用内更新；程序所在目录不可写（如未提权的 `Program Files`）时提示改为手动更新。
+
+### 4.6 资源回收与内存约束
 - 按 VM 生命周期分配的状态（缩略图锁、Guest Tools 注册与 WebDAV handler、进程采样、绑核记录、文本队列与 worker）在删除 VM 或轮询发现外部删除时立即回收。
 - 日志监视器对单行无换行输出设 **64 KiB** 内存上限（原始日志文件完整保留）；已结束任务在 10 分钟后从前后端状态中清理。
 - 4K 屏幕预览采用按行流式缩放降低单帧分配；手动复制截图仍保留全分辨率。不在热路径中人为调用 `debug.FreeOSMemory`。

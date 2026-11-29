@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 // Activator runs when a plugin transitions to active; all side effects must be
@@ -769,8 +771,17 @@ func (r *Registry) UIScripts() []UIScriptContribution {
 }
 
 func (r *Registry) RegisterLocale(sc *Scope, lc LocaleContribution) {
-	if lc.Locale == "" {
+	canon, ok := i18n.ParseLocale(lc.Locale)
+	if !ok {
 		return
+	}
+	lc.Locale = string(canon)
+	if lc.Fallback != "" {
+		if fb, ok := i18n.ParseLocale(lc.Fallback); ok {
+			lc.Fallback = string(fb)
+		} else {
+			lc.Fallback = ""
+		}
 	}
 	lc.PluginID = sc.PluginID()
 	r.mu.Lock()
@@ -792,6 +803,23 @@ func (r *Registry) RegisterLocale(sc *Scope, lc LocaleContribution) {
 		}
 		r.mu.Unlock()
 	})
+}
+
+// Locales returns a deterministic snapshot of all active locale contributions.
+func (r *Registry) Locales() []LocaleContribution {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []LocaleContribution
+	for _, list := range r.locales {
+		out = append(out, list...)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Locale != out[j].Locale {
+			return out[i].Locale < out[j].Locale
+		}
+		return out[i].PluginID < out[j].PluginID
+	})
+	return out
 }
 
 func (r *Registry) RegisterInputFilter(sc *Scope, flt InputFilterContribution) {

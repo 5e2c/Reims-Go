@@ -1,15 +1,16 @@
 import { FolderOpen, HardDrive } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
-import { I18nKey, joinNotices, t } from '../i18n'
-import { AppState, DataRootCheck, DataRootChoice, Locale, RuntimeSource, Task } from '../types'
+import { getLocaleOptions, I18nKey, joinNotices, t } from '../i18n'
+import { AppState, DataRootCheck, DataRootChoice, Locale, ResolvedLocalePack, RuntimeSource, Task } from '../types'
 import { Button } from '../ui/controls'
-import { Segmented } from '../ui/settings'
+import { PopupSelect } from '../ui/settings'
 import { recommendedMemoryGB, shortGPUName } from '../lib/format'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
 interface Props {
   locale: Locale
+  locales?: ResolvedLocalePack[]
   state: AppState
   stage: 'folder' | 'runtime'
   runtimeTask: Task | null
@@ -40,7 +41,7 @@ export const Setup: React.FC<Props> = (p) => {
 
 type StepProps = Props & { tr: (k: I18nKey, v?: Record<string, string | number>) => string }
 
-const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, onError }) => {
+const FolderStep: React.FC<StepProps> = ({ locale, locales, tr, onLocale, onFolderDone, onError }) => {
   const [choices, setChoices] = useState<DataRootChoice[]>([])
   const [custom, setCustom] = useState('')
   const [customMode, setCustomMode] = useState(false)
@@ -142,14 +143,11 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
         <div className="hint">{tr('setupFree', { n: check.free_gb.toFixed(0) })}</div>
       )}
       <div className="setup-foot">
-        <Segmented
+        <PopupSelect
           label={tr('language')}
           value={locale}
           onChange={onLocale}
-          options={[
-            { value: 'zh-CN', label: '中文' },
-            { value: 'en-US', label: 'English' },
-          ]}
+          options={getLocaleOptions(locales)}
         />
         <Button variant="primary" busy={busy} disabled={!selected || !!check?.error} onClick={next}>{tr('setupContinue')}</Button>
       </div>

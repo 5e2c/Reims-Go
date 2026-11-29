@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 )
 
 type Locale string
@@ -13,7 +14,133 @@ const (
 	EnUS Locale = "en-US"
 )
 
-// Normalize maps user or OS locale strings to supported locales.
+// PluginCatalog holds backend/CLI message overrides contributed by enabled
+// locale plugins for a single canonical locale tag.
+type PluginCatalog struct {
+	Fallback Locale
+	Messages map[string]string
+}
+
+var (
+	pluginCatalogMu sync.RWMutex
+	pluginCatalogs  map[Locale]PluginCatalog
+)
+
+// SetPluginCatalogs replaces the active backend/CLI plugin translation overlay.
+func SetPluginCatalogs(packs map[Locale]PluginCatalog) {
+	copied := make(map[Locale]PluginCatalog, len(packs))
+	for loc, p := range packs {
+		canon, ok := ParseLocale(string(loc))
+		if !ok {
+			continue
+		}
+		msgs := make(map[string]string, len(p.Messages))
+		for k, v := range p.Messages {
+			if k != "" && v != "" {
+				msgs[k] = v
+			}
+		}
+		fb := p.Fallback
+		if fb != "" {
+			if cfb, ok := ParseLocale(string(fb)); ok {
+				fb = cfb
+			} else {
+				fb = ""
+			}
+		}
+		copied[canon] = PluginCatalog{Fallback: fb, Messages: msgs}
+	}
+	pluginCatalogMu.Lock()
+	pluginCatalogs = copied
+	pluginCatalogMu.Unlock()
+}
+
+// ParseLocale validates and canonicalizes a BCP-47-like locale tag (e.g.
+// "zh_CN.UTF-8" -> "zh-CN", "ja_jp" -> "ja-JP", "zh-hant" -> "zh-Hant").
+func ParseLocale(raw string) (Locale, bool) {
+	s := strings.TrimSpace(raw)
+	if idx := strings.IndexAny(s, ".@"); idx >= 0 {
+		s = s[:idx]
+	}
+	s = strings.ReplaceAll(s, "_", "-")
+	if len(s) < 2 || len(s) > 35 {
+		return "", false
+	}
+	parts := strings.Split(s, "-")
+	if len(parts) == 0 || len(parts) > 4 {
+		return "", false
+	}
+	for i, part := range parts {
+		if part == "" || len(part) > 8 {
+			return "", false
+		}
+		for j := 0; j < len(part); j++ {
+			c := part[j]
+			isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			isDigit := c >= '0' && c <= '9'
+			if i == 0 && !isLetter {
+				return "", false
+			}
+			if !isLetter && !isDigit {
+				return "", false
+			}
+		}
+	}
+	if len(parts[0]) < 2 || len(parts[0]) > 3 {
+		return "", false
+	}
+	lower := strings.ToLower(strings.Join(parts, "-"))
+	switch lower {
+	case "zh", "zh-cn", "zh-hans", "zh-hans-cn", "zh-sg":
+		return ZhCN, true
+	case "en", "en-us":
+		return EnUS, true
+	}
+	out := make([]string, len(parts))
+	out[0] = strings.ToLower(parts[0])
+	for i := 1; i < len(parts); i++ {
+		p := parts[i]
+		switch {
+		case len(p) == 4 && isAllLetters(p):
+			out[i] = strings.ToUpper(p[:1]) + strings.ToLower(p[1:])
+		case len(p) == 2 && isAllLetters(p):
+			out[i] = strings.ToUpper(p)
+		default:
+			out[i] = strings.ToLower(p)
+		}
+	}
+	return Locale(strings.Join(out, "-")), true
+}
+
+func isAllLetters(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// ResolveLocale preserves any valid canonical BCP-47 locale tag (including
+// plugin-provided locales such as "ja-JP" or "zh-TW") and falls back to
+// Normalize for empty or invalid input.
+func ResolveLocale(raw string) Locale {
+	if loc, ok := ParseLocale(raw); ok {
+		return loc
+	}
+	return Normalize(raw)
+}
+
+// DefaultFallback returns the built-in fallback locale for any locale tag.
+func DefaultFallback(loc Locale) Locale {
+	if strings.HasPrefix(strings.ToLower(string(loc)), "zh") {
+		return ZhCN
+	}
+	return EnUS
+}
+
+// Normalize maps user or OS locale strings to built-in locales.
 func Normalize(raw string) Locale {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	switch {
@@ -86,6 +213,14 @@ var catalog = map[Locale]map[string]string{
 		"vm.install_guide.step3":     "3. 看到「设置助理」后，运行 `reims-go vm eject %s`（或在界面点「退出恢复模式」）移除安装盘，下次启动生效。",
 		"err.runtime_not_installed":  "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
 		"err.guest_tools_disabled":   "Guest Tools 传输服务已在插件页停用，启用后才能使用剪贴板、共享文件夹与防休眠",
+		"err.update_dev_build": "开发版本不支持应用内更新",
+		"err.update_none": "已是最新版本",
+		"err.update_no_asset": "这个版本没有提供 Windows 程序文件，请到发布页手动下载",
+		"err.update_no_sums": "这个版本没有 SHA256SUMS.txt，无法校验下载内容，已停止更新",
+		"err.update_not_ready": "请先下载更新",
+		"err.update_changed": "已下载的更新文件被改动过，请重新下载",
+		"err.update_not_writable": "无法写入 Reims-Go 所在目录（%s），请把程序放到可写的位置，或到发布页手动更新",
+		"err.update_relaunch": "新版本已安装，但没能自动重新打开，请手动启动 Reims-Go",
 		"err.commit_memory":          "内存不够启动：这台虚拟机要 %.0f GB，Windows 现在只能再分配 %.1f GB。关掉一些程序再试，或在设置里把内存改为 %.0f GB",
 		"installer.paused":           "已暂停。再次运行 `reims-go installer download %s` 会从中断处继续。",
 		"installer.done":             "离线安装包已就绪：macOS %s -> %s",
@@ -170,6 +305,14 @@ var catalog = map[Locale]map[string]string{
 		"vm.install_guide.step3":     "3. When Setup Assistant appears, run `reims-go vm eject %s` (or click 'Exit recovery mode') to remove the installer at next start.",
 		"err.runtime_not_installed":  "no active portable runtime found; run `reims-go runtime install <archive>` first",
 		"err.guest_tools_disabled":   "Guest Tools Transport is turned off on the Plugins page; turn it on to use clipboard, shared folders and keep-awake",
+		"err.update_dev_build": "In-app update is disabled in development builds",
+		"err.update_none": "Already up to date",
+		"err.update_no_asset": "This release has no Windows executable; download it from the release page",
+		"err.update_no_sums": "This release has no SHA256SUMS.txt to verify the download against; update stopped",
+		"err.update_not_ready": "Download the update first",
+		"err.update_changed": "The downloaded update changed on disk; download it again",
+		"err.update_not_writable": "Can't write to the folder Reims-Go runs from (%s); move it somewhere writable, or update from the release page",
+		"err.update_relaunch": "The new version is installed but didn't reopen; start Reims-Go again",
 		"err.commit_memory":          "Not enough memory to start: this VM needs %.0f GB and Windows can commit only %.1f GB more. Close some programs, or set its memory to %.0f GB",
 		"installer.paused":           "Paused. Run `reims-go installer download %s` again to continue where it stopped.",
 		"installer.done":             "Offline installer ready: macOS %s -> %s",
@@ -219,20 +362,50 @@ var catalog = map[Locale]map[string]string{
 
 // T looks up a localized template and formats optional args.
 func T(loc Locale, key string, args ...any) string {
-	table, ok := catalog[loc]
-	if !ok {
-		table = catalog[EnUS]
-	}
-	tmpl, ok := table[key]
-	if !ok {
-		if fallback, ok2 := catalog[EnUS][key]; ok2 {
-			tmpl = fallback
-		} else {
-			return key
-		}
-	}
+	canon := ResolveLocale(string(loc))
+	tmpl := lookupTemplate(canon, key)
 	if len(args) == 0 {
 		return tmpl
 	}
 	return fmt.Sprintf(tmpl, args...)
+}
+
+func lookupTemplate(loc Locale, key string) string {
+	pluginCatalogMu.RLock()
+	pPack, hasPlugin := pluginCatalogs[loc]
+	var pFallback PluginCatalog
+	fb := DefaultFallback(loc)
+	if hasPlugin && pPack.Fallback != "" {
+		fb = pPack.Fallback
+	}
+	if pPack.Messages != nil {
+		if v, ok := pPack.Messages[key]; ok {
+			pluginCatalogMu.RUnlock()
+			return v
+		}
+	}
+	if fb != loc {
+		pFallback = pluginCatalogs[fb]
+	}
+	pluginCatalogMu.RUnlock()
+
+	if table, ok := catalog[loc]; ok {
+		if v, ok := table[key]; ok {
+			return v
+		}
+	}
+	if pFallback.Messages != nil {
+		if v, ok := pFallback.Messages[key]; ok {
+			return v
+		}
+	}
+	if table, ok := catalog[fb]; ok {
+		if v, ok := table[key]; ok {
+			return v
+		}
+	}
+	if v, ok := catalog[EnUS][key]; ok {
+		return v
+	}
+	return key
 }

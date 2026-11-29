@@ -1,5 +1,5 @@
 import * as Ctx from '@radix-ui/react-context-menu'
-import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
+import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
@@ -11,6 +11,10 @@ export const HOST_ID = '__host__'
 export const INSTALLERS_ID = '__installers__'
 export const PLUGINS_ID = '__plugins__'
 export const SETTINGS_ID = '__settings__'
+export const ABOUT_ID = '__about__'
+
+/** Pages that are not VMs; everything else selectable in the sidebar is a VM name. */
+export const PAGE_IDS: readonly string[] = [HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID, ABOUT_ID]
 
 interface Props {
   locale: Locale
@@ -31,14 +35,18 @@ interface Props {
   downloading?: boolean
   /** Safe mode is active (third-party plugins skipped). */
   safeMode?: boolean
+  /** Update capsule card shown under the brand (null when nothing to show). */
+  updateCard?: React.ReactNode
+  /** A newer release exists: dot on the About entry. */
+  updateDot?: boolean
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode,
+  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
-  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID]
+  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -62,6 +70,7 @@ export const Sidebar: React.FC<Props> = ({
     stateLabel: string,
     kind: ReturnType<typeof statusKind> | null,
     onDoubleClick?: () => void,
+    dot?: boolean,
   ) => (
     <button
       key={id}
@@ -77,6 +86,7 @@ export const Sidebar: React.FC<Props> = ({
     >
       <span className={`nav-icon-badge ${badgeClass}`} aria-hidden="true">{icon}</span>
       <span className="nav-label">{label}</span>
+      {dot && <span className="nav-dot" aria-hidden="true" />}
       {kind && (
         <Tip label={stateLabel} side="right">
           <span className="hstack"><StatusShape kind={kind} /></span>
@@ -88,11 +98,17 @@ export const Sidebar: React.FC<Props> = ({
   return (
     <div className="sidebar-wrap">
       <aside className="sidebar rg-p-sidebar">
+        <div className="sidebar-brand">
+          <img className="sidebar-brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
+          <span className="sidebar-brand-name">Reims-Go</span>
+        </div>
+        {updateCard}
         <div className="sidebar-head rg-p-sidebar-head">
           <span>{tr('sidebarVMs')}</span>
           <IconButton small label={tr('newVM')} shortcut="Ctrl+N" icon={<Plus size={15} />} onClick={onNew} tipSide="right" />
         </div>
         <div className="nav rg-p-nav" role="listbox" aria-label={tr('sidebarVMs')} ref={listRef} onKeyDown={onKeyDown}>
+          <div className="nav-group nav-vms" role="group" aria-label={tr('sidebarVMs')}>
           {vms.length === 0 && <div className="nav-empty rg-p-empty" data-rg-slot="empty.state">{tr('emptyVMs')}</div>}
           {vms.map((vm) => {
             const st = transitions[vm.name] ?? vm.state
@@ -165,8 +181,8 @@ export const Sidebar: React.FC<Props> = ({
               </Ctx.Root>
             )
           })}
-          <div className="sidebar-sep" role="presentation" />
-          <div className="sidebar-section-label" aria-hidden="true">{tr('sidebarSystem')}</div>
+          </div>
+          <div className="nav-group nav-system" role="group" aria-label={tr('sidebarSystem')}>
           {navBtn(
             INSTALLERS_ID,
             tr('sidebarInstallers'),
@@ -199,6 +215,17 @@ export const Sidebar: React.FC<Props> = ({
             '',
             null,
           )}
+          {navBtn(
+            ABOUT_ID,
+            tr('settingsAbout'),
+            <Info size={13} />,
+            'nav-icon-about',
+            '',
+            null,
+            undefined,
+            updateDot,
+          )}
+          </div>
         </div>
         <div className="rg-slot-anchor" data-rg-slot="sidebar.footer" />
       </aside>

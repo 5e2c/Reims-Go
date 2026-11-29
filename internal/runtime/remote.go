@@ -13,7 +13,6 @@ package runtime
 // smoke test, spec §6). The client lists stable only unless alpha is asked for.
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -26,11 +25,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/fetch"
 	"github.com/Nwflower/reims-go/internal/netproxy"
 )
 
@@ -42,7 +41,7 @@ const (
 	DefaultGitCodeAPIBase = "https://api.gitcode.com/api/v5"
 	DefaultGitCodeWebBase = "https://gitcode.com"
 	runtimeTagPrefix      = "runtime-"
-	sumsAsset             = "SHA256SUMS.txt"
+	sumsAsset             = fetch.SumsAsset
 )
 
 const (
@@ -212,20 +211,7 @@ func (s Source) client() *http.Client {
 }
 
 func newRequest(ctx context.Context, url string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	// A generic client name; nothing about the user (GitHub requires a User-Agent).
-	req.Header.Set("User-Agent", "reims-go")
-	if req.URL.Host == "api.github.com" {
-		if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
-			req.Header.Set("Authorization", "Bearer "+tok)
-		} else if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
-			req.Header.Set("Authorization", "Bearer "+tok)
-		}
-	}
-	return req, nil
+	return fetch.NewRequest(ctx, url)
 }
 
 func (s Source) providerName() string {
@@ -557,134 +543,19 @@ func Pick(list []Remote, want string) (*Remote, error) {
 }
 
 // Progress reports bytes of the archive download.
-type Progress func(done, total int64)
+type Progress = fetch.Progress
 
 // Download fetches r's archive into dir, continuing a partial download, and
 // checks it against the release's SHA256SUMS.txt. It returns the archive path.
 func (s Source) Download(ctx context.Context, r Remote, dir string, onProgress Progress) (string, error) {
-	if onProgress == nil {
-		onProgress = func(int64, int64) {}
-	}
-	want, err := s.expectedSum(ctx, r)
+	want, err := fetch.ExpectedSum(ctx, s.client(), r.SumsURL, r.ArchiveName)
 	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	final := filepath.Join(dir, r.ArchiveName)
-	if got, err := fileSHA256(final); err == nil && strings.EqualFold(got, want) {
-		onProgress(r.ArchiveSize, r.ArchiveSize)
-		return final, nil
-	}
-	part := final + ".part"
-
-	var have int64
-	if st, err := os.Stat(part); err == nil {
-		have = st.Size()
-	}
-	req, err := newRequest(ctx, r.ArchiveURL)
-	if err != nil {
-		return "", err
-	}
-	if have > 0 {
-		req.Header.Set("Range", "bytes="+strconv.FormatInt(have, 10)+"-")
-	}
-	resp, err := s.client().Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download %s: %w", r.ArchiveName, err)
-	}
-	defer resp.Body.Close()
-
-	flags := os.O_CREATE | os.O_WRONLY
-	switch resp.StatusCode {
-	case http.StatusPartialContent:
-		flags |= os.O_APPEND
-	case http.StatusOK:
-		have = 0 // server ignored the range: start over
-		flags |= os.O_TRUNC
-	case http.StatusRequestedRangeNotSatisfiable:
-		os.Remove(part)
-		return s.Download(ctx, r, dir, onProgress)
-	default:
-		return "", fmt.Errorf("download %s: HTTP %d", r.ArchiveName, resp.StatusCode)
-	}
-	total := r.ArchiveSize
-	if total <= 0 && resp.ContentLength > 0 {
-		total = have + resp.ContentLength
-	}
-
-	f, err := os.OpenFile(part, flags, 0o644)
-	if err != nil {
-		return "", err
-	}
-	done := have
-	onProgress(done, total)
-	buf := make([]byte, 256*1024)
-	last := time.Now()
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				f.Close()
-				return "", werr
-			}
-			done += int64(n)
-			if time.Since(last) > 100*time.Millisecond {
-				onProgress(done, total)
-				last = time.Now()
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			f.Close()
-			return "", fmt.Errorf("download %s: %w", r.ArchiveName, rerr) // .part kept for resume
-		}
-	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	onProgress(done, total)
-
-	got, err := fileSHA256(part)
-	if err != nil {
-		return "", err
-	}
-	if !strings.EqualFold(got, want) {
-		os.Remove(part)
-		return "", fmt.Errorf("%s: SHA256 mismatch (expected %s, got %s); the download was discarded", r.ArchiveName, want, got)
-	}
-	if err := os.Rename(part, final); err != nil {
-		return "", err
-	}
-	return final, nil
-}
-
-// expectedSum reads r's archive hash from the release's SHA256SUMS.txt
-// ("<hex>  <name>" lines, as sha256sum writes them).
-func (s Source) expectedSum(ctx context.Context, r Remote) (string, error) {
-	req, err := newRequest(ctx, r.SumsURL)
-	if err != nil {
-		return "", err
-	}
-	resp, err := s.client().Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download %s: %w", sumsAsset, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download %s: HTTP %d", sumsAsset, resp.StatusCode)
-	}
-	sc := bufio.NewScanner(io.LimitReader(resp.Body, 1<<20))
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == r.ArchiveName && len(fields[0]) == 64 {
-			return strings.ToLower(fields[0]), nil
-		}
-	}
-	return "", fmt.Errorf("%s has no entry for %s", sumsAsset, r.ArchiveName)
+	return fetch.Resume(ctx, s.client(), r.ArchiveURL, filepath.Join(dir, r.ArchiveName), r.ArchiveSize, want, onProgress)
 }
 
 // DownloadsDir is where runtime archives are downloaded before install.

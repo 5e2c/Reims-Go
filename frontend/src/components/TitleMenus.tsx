@@ -5,10 +5,10 @@ import { I18nKey, t } from '../i18n'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
 import type { ThemeMode } from './AppSettingsPage'
-import { HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID } from './Sidebar'
+import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID } from './Sidebar'
 import { VMAction } from './VMPage'
 
-const REPO_URL = 'https://github.com/Nwflower/Reims-Go'
+export const REPO_URL = 'https://github.com/Nwflower/Reims-Go'
 
 interface Props {
   locale: Locale
@@ -145,7 +145,8 @@ export const TitleMenus: React.FC<Props> = ({
           <>
             {item(tr('helpProjectPage'), () => onOpenURL(REPO_URL))}
             {item(tr('helpReportIssue'), () => onOpenURL(`${REPO_URL}/issues`))}
-            {item(tr('helpCheckUpdate'), () => onNavigate(SETTINGS_ID))}
+            {item(tr('helpCheckUpdate'), () => onNavigate(ABOUT_ID))}
+            {item(tr('helpAbout'), () => onNavigate(ABOUT_ID))}
             <Menu.Separator className="menu-sep" />
             <Menu.Label className="menu-group-label">Reims-Go {appVersion}</Menu.Label>
           </>

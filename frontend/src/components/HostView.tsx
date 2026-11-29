@@ -2,7 +2,6 @@ import { Cpu, HardDrive, MemoryStick, Plus, RefreshCw, ShieldCheck } from 'lucid
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { formatBytes } from '../lib/format'
-import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, Locale, RuntimeSource, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
@@ -24,9 +23,8 @@ interface Props {
 export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
-  const [openingSched, setOpeningSched] = useState(false)
   const [storage, setStorage] = useState<StorageBreakdown | null>(null)
-  const { host, config, runtimes, optimizations } = state
+  const { host, config, runtimes } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
 
   useEffect(() => {
@@ -34,9 +32,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
     api.GetStorageBreakdown().then((s) => { if (live) setStorage(s) }).catch(() => {})
     return () => { live = false }
   }, [state.config.data_root, state.vms?.length, state.runtimes?.length])
-  const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
-  const rebootOpt = findOptimization(optimizations, 'cold_reboot')
-  const gpuOpt = findOptimization(optimizations, 'discrete_gpu')
 
   const whpx = {
     ready: { short: tr('whpxReady'), hint: '', tone: 'ok' },
@@ -58,14 +53,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
     setEnabling(true)
     await guard(() => api.EnableWHPX())()
     setEnabling(false)
-  }
-
-  // One UAC prompt, then Windows' own Performance Options; the choice shows
-  // here on the next refresh.
-  const openScheduling = async () => {
-    setOpeningSched(true)
-    await guard(() => api.OpenProcessorScheduling())()
-    setOpeningSched(false)
   }
 
   const importRuntime = async () => {
@@ -206,61 +193,6 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
               </div>
             </div>
           ))}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-title">{tr('hostOptimizations')}</div>
-        <div className="list">
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('optKernelIrqchipTitle')}
-                <span className={`badge ${optBadgeClass(irqOpt?.status)}`}>{optStatusLabel(locale, irqOpt?.status)}</span>
-              </div>
-              <div className="row-sub">{kernelIrqchipHint(locale, irqOpt)}</div>
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('optColdRebootTitle')}
-                <span className={`badge ${optBadgeClass(rebootOpt?.status)}`}>{optStatusLabel(locale, rebootOpt?.status)}</span>
-              </div>
-              <div className="row-sub">
-                {tr(rebootOpt?.supported ? 'optColdRebootAuto' : 'optColdRebootUnavailable')}
-              </div>
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('optDiscreteGpuTitle')}
-                <span className={`badge ${optBadgeClass(gpuOpt?.status)}`}>{optStatusLabel(locale, gpuOpt?.status)}</span>
-              </div>
-              <div className="row-sub">
-                {gpuOpt?.status === 'recommended'
-                  ? tr('optDiscreteGpuRec', { name: gpuOpt.detail ?? '' })
-                  : gpuOpt?.status === 'available'
-                    ? tr('optDiscreteGpuIntegrated', { name: gpuOpt.detail ?? '' })
-                    : tr('optDiscreteGpuUnavailable')}
-              </div>
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">
-                {tr('optSchedTitle')}
-                {host.processor_scheduling && (
-                  <span className="badge">{tr(host.processor_scheduling === 'background' ? 'optSchedBackground' : 'optSchedPrograms')}</span>
-                )}
-              </div>
-              <div className="row-sub">{tr('optSchedSub')}</div>
-            </div>
-            <div className="row-right">
-              <Button busy={openingSched} onClick={openScheduling}>{tr('optSchedOpen')}</Button>
-            </div>
-          </div>
         </div>
       </section>
 

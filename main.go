@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"os"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/app"
 	"github.com/Nwflower/reims-go/internal/cli"
+	"github.com/Nwflower/reims-go/internal/host"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -26,6 +29,13 @@ func main() {
 		os.Exit(cli.Main(args))
 	}
 	launch, _ := cli.ParseWindowArgs(args)
+	if launch.WaitPID != 0 {
+		// Relaunched by an in-app update: let the old window exit first, or the
+		// single-instance lock below hands this launch back to it.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		_ = host.WaitProcessExit(ctx, launch.WaitPID, "")
+		cancel()
+	}
 
 	desktopApp, hooks := app.New(trayIconPNG, launch)
 	err := wails.Run(&options.App{

@@ -140,6 +140,7 @@ func (a *App) startup(ctx context.Context) {
 		a.startIMEBridge()
 		go a.registerExistingGuestTools(pollCtx)
 	}
+	go a.finishAppUpdate()
 	a.startUIHealthWatchdog(pollCtx)
 	go a.pollVMs(pollCtx)
 	a.afterStartup()
@@ -606,7 +607,7 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 func (a *App) SetLocale(raw string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.cfg.Locale = i18n.Normalize(raw)
+	a.cfg.Locale = i18n.ResolveLocale(raw)
 	return config.Save("", a.cfg)
 }
 

@@ -8,17 +8,19 @@ import { SendTextDialog } from './components/SendTextDialog'
 import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { TitleMenus } from './components/TitleMenus'
-import { HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
+import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
+import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { VMAction, VMPage } from './components/VMPage'
-import { I18nKey, t } from './i18n'
+import { I18nKey, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveTheme, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats } from './lib/vmStats'
-import { ActiveThemePayload, AppState, CachedInstaller, CreateOpts, Locale, PluginUIContributions, RuntimeSource, Task, VMDetail } from './types'
-import { Tip, TooltipProvider } from './ui/controls'
+import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, RuntimeSource, Task, VMDetail } from './types'
+import { Button, Tip, TooltipProvider } from './ui/controls'
+import { Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
 import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from './wails'
 
@@ -33,6 +35,7 @@ const HostView = lazy(() => import('./components/HostView').then((m) => ({ defau
 const InstallersPage = lazy(() => import('./components/InstallersPage').then((m) => ({ default: m.InstallersPage })))
 const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({ default: m.PluginsPage })))
 const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
+const AboutPage = lazy(() => import('./components/AboutPage').then((m) => ({ default: m.AboutPage })))
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
 
@@ -62,6 +65,17 @@ const failKey: Record<VMAction, I18nKey> = {
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null)
   const [selected, setSelected] = useState<string>(HOST_ID)
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
+  // Check for a new release once the app is up, then every 6 hours, so the
+  // sidebar's update button shows up without opening the About page.
+  const stateReady = !!state
+  useEffect(() => {
+    if (!stateReady) return
+    const check = () => { api.CheckAppUpdate(false).then(setAppUpdate).catch(() => {}) }
+    check()
+    const id = window.setInterval(check, 6 * 60 * 60 * 1000)
+    return () => window.clearInterval(id)
+  }, [stateReady])
   const [detail, setDetail] = useState<VMDetail | null>(null)
   const [detailRevision, setDetailRevision] = useState(0)
   const [showWizard, setShowWizard] = useState(false)
@@ -171,7 +185,7 @@ export const App: React.FC = () => {
       setState(s)
       setLoadError('')
       setSelected((cur) => {
-        if (cur === HOST_ID || cur === INSTALLERS_ID || cur === PLUGINS_ID || cur === SETTINGS_ID) return cur
+        if (PAGE_IDS.includes(cur)) return cur
         if ((s.vms ?? []).some((v) => v.name === cur)) return cur
         return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
       })
@@ -233,7 +247,7 @@ export const App: React.FC = () => {
 
   const vms = state?.vms ?? []
   const runningVMCount = vms.filter((v) => (state?.transitions[v.name] ?? v.state) === 'running').length
-  const selectedVM = selected !== HOST_ID && selected !== INSTALLERS_ID && selected !== PLUGINS_ID && selected !== SETTINGS_ID
+  const selectedVM = !PAGE_IDS.includes(selected)
     ? vms.find((v) => v.name === selected)
     : undefined
 
@@ -276,7 +290,8 @@ export const App: React.FC = () => {
   // Live VM stats are polled by lib/vmStats.ts and read where they are shown
   // (VMPage), so a 3-second tick no longer re-renders the whole App.
 
-  const locale: Locale = state?.config.locale ?? 'zh-CN'
+  setPluginLocales(pluginUI?.locales)
+  const locale: Locale = resolveActiveLocale(state?.config.locale, pluginUI?.locales)
   useEffect(() => {
     document.documentElement.lang = locale
   }, [locale])
@@ -286,6 +301,10 @@ export const App: React.FC = () => {
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
 
   onTaskRef.current = (task: Task) => {
+    if (task.kind === 'app-update' && task.status === 'failed' && !notifiedTasks.current.has(task.id)) {
+      notifiedTasks.current.set(task.id, task.updated_at)
+      fail(tr('updateFailed'), task.error ?? '')
+    }
     // Toast once per finished download; only live events reach here, not the seed list.
     const notify = task.kind === 'installer-download' || task.kind === 'recovery-download' || task.kind === 'runtime-install'
     if (task.status !== 'running' && notify && !notifiedTasks.current.has(task.id)) {
@@ -319,6 +338,52 @@ export const App: React.FC = () => {
     api.SetRuntimeSource(source).then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
+
+  // In-app update: one task per release; its state drives the sidebar capsule
+  // and the About page alike.
+  const updateTask = appUpdate?.has_update
+    ? Object.values(taskMap)
+      .filter((x) => x.kind === 'app-update' && x.subject === appUpdate.latest)
+      .sort((a, b) => b.updated_at - a.updated_at)[0] ?? null
+    : null
+  const updatePhase: UpdatePhase = !appUpdate?.has_update ? 'none'
+    : updateTask?.status === 'running' ? 'downloading'
+      : updateTask?.status === 'done' ? 'ready'
+        : updateTask?.status === 'failed' ? 'failed'
+          : 'available'
+  const [dismissedUpdate, setDismissedUpdate] = useState<string>(() => {
+    try { return localStorage.getItem('reims-go-update-dismissed') ?? '' } catch { return '' }
+  })
+  const dismissUpdate = () => {
+    if (!appUpdate) return
+    setDismissedUpdate(appUpdate.latest)
+    try { localStorage.setItem('reims-go-update-dismissed', appUpdate.latest) } catch {}
+  }
+  const [confirmUpdate, setConfirmUpdate] = useState(false)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const downloadUpdate = () => { api.DownloadAppUpdate().catch((e) => fail(tr('updateFailed'), e)) }
+  const runInstallUpdate = () => {
+    setConfirmUpdate(false)
+    setInstallingUpdate(true)
+    api.InstallAppUpdate().catch((e) => {
+      setInstallingUpdate(false)
+      fail(tr('updateFailed'), e)
+    })
+  }
+  // Restarting leaves VMs running but pauses the host-guest bridges: say so first.
+  const installUpdate = () => { if (runningVMCount > 0) setConfirmUpdate(true); else runInstallUpdate() }
+  const showUpdateCard = updatePhase !== 'none' && !(updatePhase === 'available' && dismissedUpdate === appUpdate?.latest)
+
+  // One toast after an update restart: the version changed since the last run.
+  useEffect(() => {
+    const v = state?.app_version
+    if (!v) return
+    try {
+      const last = localStorage.getItem('reims-go-last-version')
+      if (last && last !== v) toasts.push({ kind: 'ok', title: tr('updateDoneToast', { v }) })
+      localStorage.setItem('reims-go-last-version', v)
+    } catch {}
+  }, [state?.app_version])
   const importRuntime = async () => {
     try {
       const file = await api.PickFile(tr('importRuntime'), '*.tar.zst;*.zip')
@@ -337,7 +402,7 @@ export const App: React.FC = () => {
   const showSetup = !!state && (state.needs_setup || setupStage === 'runtime')
 
   // UI Contract v1 read-only document state attributes (§5.1).
-  const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : 'vm'
+  const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : selected === ABOUT_ID ? 'about' : 'vm'
   const isBusyAny = Object.keys(busy).length > 0 || runningTasks > 0
   const hasAnyError = unseenErrors > 0 || !!loadError
   const uiStateRef = useRef<UIStateSnapshot>({
@@ -797,6 +862,7 @@ export const App: React.FC = () => {
           <Suspense fallback={null}>
           <Setup
             locale={locale}
+            locales={pluginUI?.locales}
             state={state}
             stage={state.needs_setup ? 'folder' : 'runtime'}
             runtimeTask={runtimeTask}
@@ -827,6 +893,20 @@ export const App: React.FC = () => {
             onVMContextAction={onSidebarContextAction}
             downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
             safeMode={state?.safe_mode}
+            updateDot={!!appUpdate?.has_update}
+            updateCard={showUpdateCard ? (
+              <UpdateCapsule
+                locale={locale}
+                phase={installingUpdate ? 'ready' : updatePhase}
+                latest={appUpdate?.latest ?? ''}
+                task={updateTask}
+                onOpen={() => setSelected(ABOUT_ID)}
+                onDownload={downloadUpdate}
+                onCancel={() => { if (updateTask) cancelTask(updateTask.id) }}
+                onInstall={installUpdate}
+                onDismiss={dismissUpdate}
+              />
+            ) : null}
           />
 
           <main className="main rg-p-main">
@@ -905,13 +985,28 @@ export const App: React.FC = () => {
                 <AppSettingsPage
                   state={state}
                   locale={locale}
+                  locales={pluginUI?.locales}
                   themeMode={effectiveThemeMode}
                   canLight={canLight}
                   canDark={canDark}
                   onThemeMode={setThemeMode}
                   onSetLocale={setLang}
-                  onCopy={copy}
                   onRefresh={refresh}
+                  onError={fail}
+                />
+              ) : selected === ABOUT_ID ? (
+                <AboutPage
+                  locale={locale}
+                  appVersion={state.app_version}
+                  appUpdate={appUpdate}
+                  onAppUpdate={setAppUpdate}
+                  updatePhase={updatePhase}
+                  updateTask={updateTask}
+                  installing={installingUpdate}
+                  onDownloadUpdate={downloadUpdate}
+                  onCancelUpdate={() => { if (updateTask) cancelTask(updateTask.id) }}
+                  onInstallUpdate={installUpdate}
+                  onCopy={copy}
                   onError={fail}
                 />
               ) : (
@@ -985,6 +1080,7 @@ export const App: React.FC = () => {
             onDiskChanged={refresh}
             onOpenAffinity={() => setAffinityTarget(detail.name)}
             affinityVersion={affinityVersion}
+            onHostChanged={refresh}
             onClose={() => setShowSettings(false)}
             onSaved={() => {
               setShowSettings(false)
@@ -1019,6 +1115,26 @@ export const App: React.FC = () => {
             }}
           />
           </Suspense>
+        )}
+
+        {confirmUpdate && (
+          <Modal
+            title={tr('updateConfirmTitle', { v: appUpdate?.latest ?? '' })}
+            closeLabel={tr('close')}
+            onClose={() => setConfirmUpdate(false)}
+          >
+            <div className="stack-2" style={{ padding: 'var(--sp-4)', fontSize: 'var(--fs-13)', color: 'var(--text-2)' }}>
+              <p style={{ margin: 0 }}>{tr('updateConfirmBody', { n: runningVMCount })}</p>
+              {state?.host.needs_cold_reboot_workaround && <p style={{ margin: 0 }}>{tr('updateConfirmWin10')}</p>}
+            </div>
+            <div className="dialog-foot">
+              <span />
+              <span className="hstack">
+                <Button variant="ghost" onClick={() => setConfirmUpdate(false)}>{tr('cancel')}</Button>
+                <Button variant="primary" onClick={runInstallUpdate}>{tr('updateRestart')}</Button>
+              </span>
+            </div>
+          </Modal>
         )}
 
         {deleteTarget && (

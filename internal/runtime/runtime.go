@@ -2,8 +2,6 @@ package runtime
 
 import (
 	"archive/zip"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/fetch"
 )
 
 type Manifest struct {
@@ -393,16 +392,7 @@ func verifySidecarSHA256(archivePath string) error {
 }
 
 func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return fetch.FileSHA256(path)
 }
 
 // tarCommand is Windows' own bsdtar (System32/tar.exe, Windows 10 1803+),

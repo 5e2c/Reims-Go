@@ -102,6 +102,10 @@ export function DownloadAndAttachOnlineRecovery(arg1, arg2) {
   return window['go']['app']['App']['DownloadAndAttachOnlineRecovery'](arg1, arg2);
 }
 
+export function DownloadAppUpdate() {
+  return window['go']['app']['App']['DownloadAppUpdate']();
+}
+
 export function DownloadInstaller(arg1) {
   return window['go']['app']['App']['DownloadInstaller'](arg1);
 }
@@ -192,6 +196,10 @@ export function GetVMStats(arg1) {
 
 export function GetVMThumbnail(arg1) {
   return window['go']['app']['App']['GetVMThumbnail'](arg1);
+}
+
+export function InstallAppUpdate() {
+  return window['go']['app']['App']['InstallAppUpdate']();
 }
 
 export function InstallPluginArchive(arg1) {

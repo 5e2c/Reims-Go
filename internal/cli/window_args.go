@@ -1,6 +1,9 @@
 package cli
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // The desktop window's own flags. `vm start` launches the window with them
 // (or sends them to a window already running), so they are the whole
@@ -11,6 +14,7 @@ const (
 	flagSafeMode    = "--safe-mode"
 	flagStartVM     = "--start-vm="
 	flagStartResult = "--start-result="
+	flagWaitPID     = "--wait-pid="
 )
 
 // WindowArgs is what the desktop window was asked to do at launch, or by a
@@ -26,6 +30,10 @@ type WindowArgs struct {
 	// StartResult is a file the window writes a StartResult to once StartVM
 	// has returned, so the command that asked can report it.
 	StartResult string
+	// WaitPID is a Reims-Go process that is quitting after installing an
+	// update: the new window waits for it to exit before taking the
+	// single-instance lock, which it would otherwise hand straight back to it.
+	WaitPID uint32
 }
 
 // ParseWindowArgs reads the window flags. ok is false when args hold
@@ -42,6 +50,12 @@ func ParseWindowArgs(args []string) (w WindowArgs, ok bool) {
 			w.StartVM = strings.TrimPrefix(a, flagStartVM)
 		case strings.HasPrefix(a, flagStartResult):
 			w.StartResult = strings.TrimPrefix(a, flagStartResult)
+		case strings.HasPrefix(a, flagWaitPID):
+			pid, err := strconv.ParseUint(strings.TrimPrefix(a, flagWaitPID), 10, 32)
+			if err != nil || pid == 0 {
+				return WindowArgs{}, false
+			}
+			w.WaitPID = uint32(pid)
 		default:
 			return WindowArgs{}, false
 		}
@@ -63,6 +77,9 @@ func (w WindowArgs) Args() []string {
 	}
 	if w.StartResult != "" {
 		out = append(out, flagStartResult+w.StartResult)
+	}
+	if w.WaitPID != 0 {
+		out = append(out, flagWaitPID+strconv.FormatUint(uint64(w.WaitPID), 10))
 	}
 	return out
 }

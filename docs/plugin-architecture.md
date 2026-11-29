@@ -128,7 +128,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | `themes`（令牌、配色方案、字体、图标、背景、提示音、样式表、状态装饰） | Builtin · L1 | 按 id，同一时刻仅一个主题包生效 | 回退内置默认主题 |
 | `uiScripts`（交互主题脚本） | 主窗口受信任脚本 | 随所属主题包 | 单个功能出错只停用该功能；整体失败回退到无脚本的主题 |
-| `locales` | Builtin · L1 | 按 id | 回退内置 |
+| `locales`（多语种语言包：`locale` / `label` / `fallback` / `file` / `backendFile` / `messages` / `backend`） | Builtin · L1（纯 JSON，免高危权限） | 按 BCP-47 语种合并，自动出现在设置语言下拉框 | 缺失词条回退 `fallback` / 内置英语；停用插件后自动回退内置语言 |
 | `inputFilters` | Builtin · L1（仅声明式规则） | 有序列表 | 规则非法即忽略；宿主输入服务异常时卸载钩子、放行原始输入 |
 | `vmTemplates` | Builtin · L1 | 列表 | 跳过非法项 |
 | `runtimeSources` | Builtin · L1 | 列表 | 跳过该源，回退其他源 |

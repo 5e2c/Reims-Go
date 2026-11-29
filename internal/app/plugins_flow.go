@@ -17,6 +17,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
@@ -35,8 +36,9 @@ type PluginUIContributions struct {
 	SettingsPages  []plugin.SettingsPageContribution `json:"settings_pages,omitempty"`
 	StatusItems    []plugin.StatusItemContribution  `json:"status_items,omitempty"`
 	Panels         []plugin.PanelContribution       `json:"panels,omitempty"`
-	VMTemplates    []plugin.VMTemplateContribution  `json:"vm_templates,omitempty"`
-	Themes         []plugin.ThemeContribution       `json:"themes,omitempty"`
+	VMTemplates    []plugin.VMTemplateContribution    `json:"vm_templates,omitempty"`
+	Themes         []plugin.ThemeContribution         `json:"themes,omitempty"`
+	Locales        []plugin.ResolvedLocalePack        `json:"locales,omitempty"`
 	RuntimeSources []plugin.RuntimeSourceContribution `json:"runtime_sources,omitempty"`
 	RuntimeKinds   []rt.KindSpec                    `json:"runtime_kinds,omitempty"`
 	Drivers        []driver.DriverSummary           `json:"drivers,omitempty"`
@@ -163,11 +165,12 @@ func (a *App) initPlugins() {
 		a.emitLog("plugin", "External plugin load warning: "+err.Error())
 	}
 
-	// Sync runtime kinds and input filters whenever registry state changes.
+	// Sync runtime kinds, input filters, clipboard policies, and locales whenever registry state changes.
 	mgr.Registry().OnChange(func() {
 		a.syncRuntimeKinds(kindReg, mgr.Registry())
 		a.syncInputFilters()
 		a.syncClipboardPolicies()
+		a.syncLocales()
 		if a.ctx != nil {
 			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}
@@ -183,6 +186,7 @@ func (a *App) initPlugins() {
 	mgr.MarkBootComplete()
 	a.syncInputFilters()
 	a.syncClipboardPolicies()
+	a.syncLocales()
 }
 
 func (a *App) shutdownPlugins() {
@@ -190,9 +194,22 @@ func (a *App) shutdownPlugins() {
 	mgr := a.pluginMgr
 	a.pluginMgr = nil
 	a.mu.Unlock()
+	i18n.SetPluginCatalogs(nil)
 	if mgr != nil {
 		mgr.Close()
 	}
+}
+
+func (a *App) syncLocales() {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	if mgr == nil {
+		i18n.SetPluginCatalogs(nil)
+		return
+	}
+	_, backendPacks := mgr.ResolvedLocalePacks()
+	i18n.SetPluginCatalogs(backendPacks)
 }
 
 func (a *App) syncRuntimeKinds(kr *rt.KindRegistry, reg *plugin.Registry) {
@@ -542,6 +559,7 @@ func (a *App) GetPluginUIContributions() PluginUIContributions {
 		return PluginUIContributions{}
 	}
 	reg := mgr.Registry()
+	uiLocales, _ := mgr.ResolvedLocalePacks()
 	out := PluginUIContributions{
 		SafeMode:       mgr.SafeMode(),
 		CrashDetected:  mgr.CrashDetected(),
@@ -552,6 +570,7 @@ func (a *App) GetPluginUIContributions() PluginUIContributions {
 		Panels:         reg.Panels(""),
 		VMTemplates:    reg.VMTemplates(),
 		Themes:         reg.Themes(),
+		Locales:        uiLocales,
 		RuntimeSources: reg.RuntimeSources(),
 		AssetToken:     mgr.Assets().Token(),
 	}

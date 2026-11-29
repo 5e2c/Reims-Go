@@ -138,7 +138,8 @@ h1, h2, h3, p { margin: 0; }
 .sidebar {
   flex: 1; min-height: 0;
   display: flex; flex-direction: column; gap: var(--sp-1);
-  padding: 10px 8px; overflow-y: auto; overscroll-behavior: contain;
+  /* Brand and system items stay put; only the VM list scrolls. */
+  padding: 10px 8px; overflow: hidden;
   /* Translucent over a fixed gradient: a backdrop blur would look the same. */
   background: var(--surface-sidebar);
   border: 1px solid var(--surface-sidebar-border);
@@ -157,7 +158,68 @@ h1, h2, h3, p { margin: 0; }
   color: var(--text);
 }
 .sidebar-sep { height: 1px; background: var(--border); margin: 8px 10px 6px; }
-.nav { display: flex; flex-direction: column; gap: 3px; }
+.sidebar-brand {
+  display: flex; align-items: center; gap: 9px;
+  padding: 2px 4px 12px 8px; min-height: 34px;
+}
+.sidebar-brand-mark {
+  /* The SVG carries its own shadow padding; scale so the squircle reads ~26px. */
+  width: 30px; height: 30px; margin: -2px; display: block; flex-shrink: 0;
+}
+.sidebar-brand-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 15px; font-weight: var(--fw-strong); letter-spacing: -0.015em; color: var(--text);
+}
+/* Update capsule: one line under the brand with the update's state and action. */
+.update-capsule {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 4px;
+  margin: -4px 2px 8px; padding: 4px 4px 4px 4px; min-height: 32px;
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.update-capsule.is-failed { background: var(--warn-soft); color: var(--warn-text); }
+.update-capsule-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
+  padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
+}
+.update-capsule-icon {
+  width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent); color: var(--accent-text);
+}
+.update-capsule.is-failed .update-capsule-icon { background: var(--warn-text); }
+.update-capsule-title {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; font-weight: var(--fw-medium);
+}
+.update-capsule-btn {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px;
+  height: 22px; padding: 0 9px; border: 0; border-radius: 999px;
+  background: var(--surface-1); color: inherit;
+  font-size: 11.5px; font-weight: var(--fw-medium); cursor: pointer;
+  transition: filter var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+}
+.update-capsule-btn.is-primary { background: var(--accent); color: var(--accent-text); }
+.update-capsule-btn:hover { filter: brightness(1.06); }
+.update-capsule-btn:active { transform: scale(0.96); }
+.update-capsule-x {
+  flex-shrink: 0; width: 22px; height: 22px; border: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; color: inherit; opacity: 0.7; cursor: pointer;
+}
+.update-capsule-x:hover { opacity: 1; background: var(--surface-hover); }
+.update-capsule-bar { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 2px; border-radius: 999px; background: var(--surface-active); overflow: hidden; }
+.update-capsule-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width var(--dur) var(--ease-out); }
+.update-capsule-bar > span.is-indeterminate { width: 30%; animation: update-capsule-slide 1.2s var(--ease-out) infinite; }
+@keyframes update-capsule-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .update-capsule-bar > span.is-indeterminate { animation: none; width: 100%; opacity: 0.5; } }
+.about-update-progress { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
+.nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; }
+.nav-group { display: flex; flex-direction: column; gap: 3px; }
+.nav-vms { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.nav-system { flex-shrink: 0; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--accent); }
+.nav-item[aria-selected="true"] .nav-dot { background: var(--accent-text); }
 .nav-empty { padding: 8px 10px; font-size: var(--fs-12); color: var(--text-3); }
 .nav-item {
   width: 100%; height: 36px; padding: 0 10px;
@@ -211,6 +273,7 @@ h1, h2, h3, p { margin: 0; }
 .nav-icon-plugins { background: linear-gradient(145deg, #af52de 0%, #8944ab 100%); }
 .nav-icon-settings { background: linear-gradient(145deg, #8e8e93 0%, #636366 100%); }
 .nav-icon-installers { background: linear-gradient(145deg, #34c759 0%, #248a3d 100%); }
+.nav-icon-about { background: linear-gradient(145deg, #32a0ff 0%, #007aff 100%); }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); }
 
 /* Status shapes (differ by shape as well as colour) */
@@ -621,6 +684,14 @@ h1, h2, h3, p { margin: 0; }
 .installers-page .page-head { align-items: flex-start; }
 .installers-page-title { flex-direction: column; align-items: flex-start; gap: 1px; }
 .installers-page-title > span { color: var(--text-3); font-size: var(--fs-12); line-height: 1.45; }
+
+/* About: brand header, then the update row and community links. */
+.about-page { max-width: 680px; }
+.about-hero { display: flex; align-items: center; gap: 16px; padding: 8px 4px 4px; }
+.about-hero-mark { width: 72px; height: 72px; margin: -4px; display: block; flex-shrink: 0; }
+.about-hero-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.about-hero-text h1 { font-size: 22px; font-weight: var(--fw-strong); letter-spacing: -0.02em; color: var(--text); }
+.about-hero-text p { margin: 0; font-size: var(--fs-13); color: var(--text-2); line-height: 1.5; }
 .section-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-active); color: var(--text-3); font-size: 11px; font-weight: var(--fw-medium); text-align: center; }
 .installer-row { min-height: 62px; }
 .installer-art, .release-art { display: block; flex-shrink: 0; overflow: hidden; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 2px 5px rgba(15, 23, 42, 0.12); }
@@ -1547,7 +1618,8 @@ button.status-issue + .status-metric { margin-left: 6px; }
 }
 .plugin-row-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .plugin-row-alert { display: flex; align-items: center; gap: 5px; color: var(--warn-text); }
-.plugin-row-fixed { font-size: var(--fs-12); color: var(--text-3); white-space: nowrap; }
+.plugin-row-locked { display: inline-flex; border-radius: 999px; }
+.plugin-row-locked .switch { pointer-events: none; }
 .plugin-trust { display: inline-flex; align-items: center; gap: 3px; font-weight: var(--fw-medium); }
 .plugin-trust.is-official, .plugin-trust.is-verified { color: var(--ok-text); }
 .plugin-trust.is-dev { color: var(--accent-soft-text); }

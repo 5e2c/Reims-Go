@@ -181,7 +181,7 @@ func Load(path string) (*Config, error) {
 	if cfg.DataRoot == "" {
 		cfg.DataRoot = filepath.Dir(path)
 	}
-	cfg.Locale = i18n.Normalize(string(cfg.Locale))
+	cfg.Locale = i18n.ResolveLocale(string(cfg.Locale))
 	if cfg.RuntimeChannel == "candidate" {
 		cfg.RuntimeChannel = "alpha"
 	}

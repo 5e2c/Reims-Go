@@ -17,14 +17,7 @@ import {
   shortGPUName,
   sshCommand,
 } from '../lib/format'
-import {
-  applyKernelIrqchip,
-  findOptimization,
-  kernelIrqchipHint,
-  optBadgeClass,
-  optStatusLabel,
-  parseKernelIrqchip,
-} from '../lib/optimizations'
+import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { DiskCompactResult, DiskResizeResult, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -133,11 +126,13 @@ interface Props {
   onDiskChanged?: () => void
   onOpenAffinity?: () => void
   affinityVersion?: number
+  /** Re-probe the host, e.g. after Windows' processor scheduling may have changed. */
+  onHostChanged?: () => void
   onClose: () => void
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -291,6 +286,21 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   const selectedDrives = () => (driveSettings?.drives ?? []).filter((d) => d.selected).map((d) => d.drive)
 
+  // Windows-wide, not staged with Save: one UAC prompt opens Windows' own
+  // Performance Options, and the new choice shows after the host refresh.
+  const [openingSched, setOpeningSched] = useState(false)
+  const openScheduling = async () => {
+    setOpeningSched(true)
+    try {
+      await api.OpenProcessorScheduling()
+      onHostChanged?.()
+    } catch (e) {
+      setErr(String(e).replace(/^Error:\s*/, ''))
+    } finally {
+      setOpeningSched(false)
+    }
+  }
+
   const handleSave = async () => {
     if (busy || changed.length === 0 || localBlock) return
     setErr('')
@@ -373,6 +383,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     </>
   )
 
+  const irqMode = parseKernelIrqchip(form.extra_args)
   const cpuOver = (form.cpus ?? 0) > threads - 2 && threads > 2
   const memOver = memGB > memSafe
   const compute = (
@@ -430,6 +441,40 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               marks={MEMORY_MARKS.concat(memMax).map((n) => ({ value: n, label: String(n) }))}
             />
           }
+        />
+      </SetGroup>
+      <SetGroup title={tr('groupPerformance')}>
+        <SetRow
+          {...rowProps('extra_args')}
+          dirty={parseKernelIrqchip(form.extra_args) !== parseKernelIrqchip(base.extra_args)}
+          onReset={() => set({ extra_args: applyKernelIrqchip(form.extra_args, parseKernelIrqchip(base.extra_args)) })}
+          error={undefined}
+          field={undefined}
+          title={tr('kernelIrqchipLabel')}
+          desc={<span className={irqOpt?.detail?.startsWith('0x') ? 'warn-text' : undefined}>{kernelIrqchipHint(locale, irqOpt)}</span>}
+          control={
+            <Segmented
+              label={tr('kernelIrqchipLabel')}
+              value={irqMode}
+              onChange={(mode) => set({ extra_args: applyKernelIrqchip(form.extra_args, mode) })}
+              options={[
+                { value: 'auto', label: tr('kernelIrqchipAuto') },
+                { value: 'on', label: tr('kernelIrqchipOn'), disabled: !irqOpt?.supported },
+                { value: 'off', label: tr('kernelIrqchipOff') },
+              ]}
+            />
+          }
+        />
+        <SetRow
+          title={tr('optSchedTitle')}
+          desc={
+            host.processor_scheduling === 'background'
+              ? tr('optSchedNowBackground')
+              : host.processor_scheduling
+                ? <span className="warn-text">{tr('optSchedNowPrograms')}</span>
+                : tr('optSchedSub')
+          }
+          control={<Button variant="secondary" busy={openingSched} onClick={openScheduling}>{tr('optSchedOpen')}</Button>}
         />
       </SetGroup>
     </>
@@ -733,15 +778,15 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           (detail.guest_tools_agent_version ?? 0) < driveSettings.required_agent_version && (
             <div className="notice">{tr('driveShareNeedsTools', { version: driveSettings.required_agent_version })}</div>
           )}
-        {(driveSettings?.drives ?? []).map((drive) => {
+        {/* Drives are only worth choosing once sharing is on. */}
+        {driveSettings?.enabled && driveSettings.drives.map((drive) => {
           const title = `Windows (${drive.drive}:)`
           return (
             <SetRow
               key={drive.drive}
               title={title}
-              desc={drive.system ? tr('driveShareSystem', { root: drive.root }) : tr('driveShareDrive', { root: drive.root })}
-              disabled={!driveSettings?.enabled || driveBusy || !!detail.guest_tools_disabled}
-              reason={!driveSettings?.enabled ? tr('driveShareMasterOff') : undefined}
+              desc={drive.system ? <span className="warn-text">{tr('driveShareSystem')}</span> : undefined}
+              disabled={driveBusy || !!detail.guest_tools_disabled}
               control={
                 <Switch
                   label={title}
@@ -805,7 +850,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   const input = (
     <>
-      <SetGroup title={tr('catInput')} note={tr('macKeymapHint')}>
+      <SetGroup title={tr('catInput')}>
         <SetRow
           {...rowProps('capture')}
           title={tr('captureInput')}
@@ -852,7 +897,6 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     </>
   )
 
-  const irqMode = parseKernelIrqchip(form.extra_args)
   const advanced = (
     <>
       <SetGroup title={tr('catLogs')}>
@@ -887,35 +931,6 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
                 />
               )}
             </div>
-          }
-        />
-      </SetGroup>
-      <SetGroup title={tr('groupPerformance')}>
-        <SetRow
-          {...rowProps('extra_args')}
-          dirty={parseKernelIrqchip(form.extra_args) !== parseKernelIrqchip(base.extra_args)}
-          onReset={() => set({ extra_args: applyKernelIrqchip(form.extra_args, parseKernelIrqchip(base.extra_args)) })}
-          error={undefined}
-          field={undefined}
-          title={tr('kernelIrqchipLabel')}
-          desc={
-            <>
-              <span className={`badge ${optBadgeClass(irqOpt?.status)}`}>{optStatusLabel(locale, irqOpt?.status)}</span>
-              {' '}
-              <span className={irqOpt?.status === 'unavailable' && irqOpt.detail?.startsWith('0x') ? 'warn-text' : ''}>{kernelIrqchipHint(locale, irqOpt)}</span>
-            </>
-          }
-          control={
-            <Segmented
-              label={tr('kernelIrqchipLabel')}
-              value={irqMode}
-              onChange={(mode) => set({ extra_args: applyKernelIrqchip(form.extra_args, mode) })}
-              options={[
-                { value: 'auto', label: tr('kernelIrqchipAuto') },
-                { value: 'on', label: tr('kernelIrqchipOn'), disabled: !irqOpt?.supported },
-                { value: 'off', label: tr('kernelIrqchipOff') },
-              ]}
-            />
           }
         />
       </SetGroup>

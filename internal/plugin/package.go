@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 var (
@@ -149,7 +152,7 @@ func ValidateManifest(m Manifest, hostVersion string, isBuiltinOrBundled bool) e
 	if _, err := ParseSemVer(m.Version); err != nil {
 		return fmt.Errorf("invalid plugin version %q: %w", m.Version, err)
 	}
-	if m.Name.ZhCN == "" && m.Name.EnUS == "" {
+	if !m.Name.HasAny() {
 		return errors.New("plugin manifest missing localized name")
 	}
 	if m.DefaultEnabled && !isBuiltinOrBundled {
@@ -233,7 +236,82 @@ func ValidateManifest(m Manifest, hostVersion string, isBuiltinOrBundled bool) e
 			return err
 		}
 	}
+	for _, lc := range m.Contributes.Locales {
+		if err := ValidateLocaleContribution(lc, ""); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+const maxLocaleFileBytes = 2 << 20 // 2 MiB
+
+// ValidateLocaleContribution checks a declarative locale pack contribution.
+// When rootDir is non-empty, referenced JSON files are also read and parsed.
+func ValidateLocaleContribution(lc LocaleContribution, rootDir string) error {
+	if _, ok := i18n.ParseLocale(lc.Locale); !ok {
+		return fmt.Errorf("invalid locale tag %q", lc.Locale)
+	}
+	if strings.TrimSpace(lc.Fallback) != "" {
+		if _, ok := i18n.ParseLocale(lc.Fallback); !ok {
+			return fmt.Errorf("locale %q has invalid fallback tag %q", lc.Locale, lc.Fallback)
+		}
+	}
+	hasFile := strings.TrimSpace(lc.File) != ""
+	hasBackendFile := strings.TrimSpace(lc.BackendFile) != ""
+	if !hasFile && !hasBackendFile && len(lc.Messages) == 0 && len(lc.Backend) == 0 {
+		return fmt.Errorf("locale %q must declare file, backendFile, messages, or backend", lc.Locale)
+	}
+	checkFile := func(rel, field string) error {
+		if strings.TrimSpace(rel) == "" {
+			return nil
+		}
+		if err := validateSafeManifestAsset(rel, rootDir); err != nil {
+			return fmt.Errorf("locale %q invalid %s %q: %w", lc.Locale, field, rel, err)
+		}
+		if !strings.EqualFold(path.Ext(strings.TrimSpace(rel)), ".json") {
+			return fmt.Errorf("locale %q %s %q must be a .json file", lc.Locale, field, rel)
+		}
+		if rootDir != "" {
+			if _, err := loadLocaleJSONFile(rootDir, rel); err != nil {
+				return fmt.Errorf("locale %q invalid %s %q: %w", lc.Locale, field, rel, err)
+			}
+		}
+		return nil
+	}
+	if err := checkFile(lc.File, "file"); err != nil {
+		return err
+	}
+	if err := checkFile(lc.BackendFile, "backendFile"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func loadLocaleJSONFile(rootDir, rel string) (map[string]string, error) {
+	full, err := safeJoin(rootDir, rel)
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if st.IsDir() {
+		return nil, errors.New("path is a directory")
+	}
+	if st.Size() > maxLocaleFileBytes {
+		return nil, fmt.Errorf("file exceeds %d bytes", maxLocaleFileBytes)
+	}
+	raw, err := os.ReadFile(full)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("must be a JSON object mapping string keys to string values: %w", err)
+	}
+	return out, nil
 }
 
 func currentPlatformTag() string {
@@ -452,6 +530,13 @@ func DoctorDirectory(dir string, hostVersion string, contract *UIContract) []Doc
 			for _, issue := range CheckCSSAgainstContract(cssText, *contract) {
 				add("warn", "ui-contract", issue)
 			}
+		}
+	}
+	for _, lc := range m.Contributes.Locales {
+		if err := ValidateLocaleContribution(lc, dir); err != nil {
+			add("error", "locale", err.Error())
+		} else {
+			add("ok", "locale", fmt.Sprintf("locale %s validated", lc.Locale))
 		}
 	}
 	return out

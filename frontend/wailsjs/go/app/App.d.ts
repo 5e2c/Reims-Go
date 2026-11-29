@@ -59,6 +59,8 @@ export function DoctorPlugin(arg1:string):Promise<Array<plugin.DoctorFinding>>;
 
 export function DownloadAndAttachOnlineRecovery(arg1:string,arg2:string):Promise<string>;
 
+export function DownloadAppUpdate():Promise<string>;
+
 export function DownloadInstaller(arg1:string):Promise<string>;
 
 export function EjectInstaller(arg1:string):Promise<void>;
@@ -104,6 +106,8 @@ export function GetVMSSHUser(arg1:string):Promise<string>;
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
+
+export function InstallAppUpdate():Promise<void>;
 
 export function InstallPluginArchive(arg1:string):Promise<plugin.PluginInfo>;
 

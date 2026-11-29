@@ -41,7 +41,9 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 				"html_url":"https://github.com/Nwflower/Reims-Go/releases/tag/v0.2.2",
 				"assets":[
 					{"name":"reims-go-cli-v0.2.2-windows-amd64.exe","size":11000000,"browser_download_url":"https://example.test/cli.exe"},
-					{"name":"reims-go-v0.2.2-windows-amd64.exe","size":14000000,"browser_download_url":"https://example.test/gui.exe"}
+					{"name":"reims-go-v0.2.2-windows-amd64.exe","size":14000000,"browser_download_url":"https://example.test/gui.exe"},
+					{"name":"reims-go-v0.2.2-windows-amd64.zip","size":6000000,"browser_download_url":"https://example.test/gui.zip"},
+					{"name":"SHA256SUMS.txt","size":200,"browser_download_url":"https://example.test/SHA256SUMS.txt"}
 				]
 			}
 		]`))
@@ -61,6 +63,9 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 	}
 	if info.AssetName != "reims-go-v0.2.2-windows-amd64.exe" || info.DownloadURL != "https://example.test/gui.exe" {
 		t.Fatalf("unexpected asset: %+v", info)
+	}
+	if info.SumsURL != "https://example.test/SHA256SUMS.txt" {
+		t.Fatalf("SumsURL = %q, want the release's SHA256SUMS.txt", info.SumsURL)
 	}
 
 	// Same version reports up to date.

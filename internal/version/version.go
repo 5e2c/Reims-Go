@@ -95,6 +95,9 @@ type UpdateInfo struct {
 	DownloadURL string `json:"download_url,omitempty"`
 	AssetName   string `json:"asset_name,omitempty"`
 	AssetSize   int64  `json:"asset_size,omitempty"`
+	// SumsURL is the release's SHA256SUMS.txt; an in-app update refuses to
+	// install without it.
+	SumsURL     string `json:"sums_url,omitempty"`
 	PublishedAt string `json:"published_at,omitempty"`
 }
 
@@ -267,11 +270,13 @@ func (s Source) checkUpdateSingle(ctx context.Context, current string) (UpdateIn
 	}
 	for _, a := range best.Assets {
 		lower := strings.ToLower(a.Name)
-		if strings.HasSuffix(lower, ".exe") && !strings.Contains(lower, "-cli-") {
+		switch {
+		case a.Name == "SHA256SUMS.txt":
+			info.SumsURL = a.URL
+		case info.DownloadURL == "" && strings.HasSuffix(lower, ".exe") && !strings.Contains(lower, "-cli-"):
 			info.AssetName = a.Name
 			info.AssetSize = a.Size
 			info.DownloadURL = a.URL
-			break
 		}
 	}
 	info.HasUpdate = Compare(current, best.TagName) < 0

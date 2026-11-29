@@ -6,7 +6,8 @@ import { app, config, driver, host, installer, plugin, reims, runtime, version }
 /** A generated class as a plain data shape (no convertValues helper). */
 type Model<T> = Omit<T, 'convertValues'>
 
-export type Locale = 'zh-CN' | 'en-US'
+export type BuiltinLocale = 'zh-CN' | 'en-US'
+export type Locale = BuiltinLocale | (string & {})
 
 export type RuntimeSource = 'auto' | 'github' | 'gitcode'
 
@@ -129,6 +130,7 @@ export type ThemeDecorationState = plugin.ThemeDecorationState
 export type ThemeContribution = plugin.ThemeContribution
 export type CustomThemeScheme = plugin.CustomThemeScheme
 export type ActiveThemePayload = plugin.ActiveThemePayload
+export type ResolvedLocalePack = plugin.ResolvedLocalePack
 export type MenuContribution = plugin.MenuContribution
 export type VMCardContribution = plugin.VMCardContribution
 export type PanelContribution = plugin.PanelContribution

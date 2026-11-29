@@ -1,4 +1,4 @@
-import { Locale, LocalizedText } from './types'
+import { BuiltinLocale, Locale, LocalizedText, ResolvedLocalePack } from './types'
 
 // Copy rules: docs/design-guidelines.md §7.2 — verbs on buttons, one short sentence
 // per hint, no 请/您/成功, no full stop on buttons or short hints.
@@ -65,6 +65,33 @@ const dict = {
     helpProjectPage: '项目主页',
     helpReportIssue: '报告问题',
     helpCheckUpdate: '检查更新…',
+    helpAbout: '关于 Reims-Go',
+    updateCapsuleAvailable: '{v} 可用',
+    updateCapsuleDownloading: '正在下载更新',
+    updateCapsuleDownloadingPct: '正在下载 {p}%',
+    updateCapsuleReady: '{v} 已就绪',
+    updateCapsuleFailed: '更新下载失败',
+    updateCapsuleOpen: '查看更新详情',
+    updateDownload: '下载',
+    updateDownloadInstall: '下载并安装',
+    updateRestart: '重启并安装',
+    updateRetry: '重试',
+    updateCancel: '取消下载',
+    updateLater: '以后再提醒我',
+    updateReleaseNotes: '发行说明',
+    updateDownloadingSub: '正在下载 {v}',
+    updateReadySub: '{v} 已下载并通过校验，重启 Reims-Go 即可完成更新',
+    updateFailedSub: '下载或校验失败，可以重试',
+    updateFailed: '更新失败',
+    updateDoneToast: '已更新到 {v}',
+    updateConfirmTitle: '重启并安装 {v}',
+    updateConfirmBody: '有 {n} 台虚拟机正在运行。它们不会被关闭，但 Reims-Go 重启的几秒内，剪贴板、共享文件夹和输入法桥接会暂停，之后自动恢复。',
+    updateConfirmWin10: '这台 Windows 10 宿主依赖冷重启补偿：这些虚拟机里的 macOS 下次重启后不会自动开机，需要手动启动一次。',
+    taskAppUpdate: '下载 Reims-Go {v}',
+    aboutTagline: '在 Windows 上开一台带 GPU 加速的 macOS 虚拟机——免编译，开箱即用。',
+    aboutCommunity: '社区与支持',
+    aboutProjectSub: 'GitHub 上的源码、发布版本与使用文档',
+    aboutIssueSub: '遇到问题或有功能建议，在 GitHub 提交 Issue',
     settingsGeneral: '常规',
     settingsAppearance: '外观与语言',
     settingsAbout: '关于',
@@ -335,6 +362,7 @@ const dict = {
     hostRuntime: '运行时',
     hostGPUs: '显卡',
     language: '语言',
+    languageSub: '内置简体中文与英语，可通过插件扩展更多语言',
     appVersionTitle: '客户端版本',
     appUpToDate: '已是最新',
     appUpdateAvailable: '发现新版本 {v}（稳定版）',
@@ -411,8 +439,8 @@ const dict = {
     diskModeCopy: '复制一份，不改动原盘',
     diskModeInPlace: '直接使用原盘',
     memCommitHint: 'Windows 还能分配 {avail} GB · 推荐 {rec} GB',
-    graphicsBackend: '图形后端',
-    gpuSelect: '宿主 GPU',
+    graphicsBackend: '虚拟显卡',
+    gpuSelect: '显卡',
     gpuAutoOption: '自动（优先独显）',
     resolution: '分辨率',
     displays: '显示器数量',
@@ -456,7 +484,7 @@ const dict = {
     deliverFileShort: '发送文件…',
     openShort: '打开',
     networkTitle: '网络',
-    logLevelDesc: '写入 REIMS_VGPU_LOG',
+    logLevelDesc: '排查问题时再调高',
     secondsUnit: '秒',
     guestLangShort: '系统语言',
     groupMacOS: 'macOS',
@@ -466,7 +494,7 @@ const dict = {
     catGraphics: '图形与显示器',
     catAudio: '音频',
     catInput: '键盘与指针',
-    catLogs: '串口与日志',
+    catLogs: '日志',
     catAdvanced: '高级',
     platformReadonly: '机型、序列号等平台身份信息不在界面显示',
     catGeneral: '通用',
@@ -475,10 +503,10 @@ const dict = {
     catInputAudio: '输入与音频',
     vcpus: '虚拟处理器',
     coresUnit: '核',
-    cpuRecHint: '推荐 {rec} 核 · 宿主共 {n} 线程',
-    cpuOverHint: '只给宿主留下不到 2 个线程，宿主可能会卡顿',
+    cpuRecHint: '推荐 {rec} 核 · 本机共 {n} 线程',
+    cpuOverHint: '留给 Windows 的线程不足 2 个，电脑可能变卡',
     guestMemory: '分配内存',
-    memRecHint: '推荐 {rec} GB · 宿主共 {n} GB',
+    memRecHint: '推荐 {rec} GB · 本机共 {n} GB',
     memOverHint: '超过推荐值，启动时可能分配失败',
     graphicsReimsShort: 'Reims vGPU',
     graphicsSvgaShort: 'VMware SVGA',
@@ -500,17 +528,15 @@ const dict = {
     resInvalid: '格式为 宽x高，例如 2560x1600',
     driveShareTitle: 'Windows 盘符共享',
     driveShareMaster: '共享 Windows 盘符',
-    driveShareMasterDesc: '将所选内部固定磁盘挂载到 macOS Finder，立即生效',
-    driveShareReadOnly: '只读 · macOS 可以打开和复制文件，不能修改 Windows 文件',
-    driveShareSystem: '{root} · 系统盘包含个人文件和凭据，请谨慎共享',
-    driveShareDrive: '{root} · 只读挂载为 Windows 盘符',
-    driveShareNeedsTools: '需要 Guest Tools {version} 或更新版本。运行中的 VM 要先重启以更新 REIMSTOOLS，然后在 macOS 中重新运行安装命令',
-    driveShareMasterOff: '先开启 Windows 盘符共享',
+    driveShareMasterDesc: '在 macOS 访达中显示所选磁盘，立即生效',
+    driveShareReadOnly: '只读：macOS 可以打开和复制，不能修改',
+    driveShareSystem: '系统盘，含个人文件和登录信息，请谨慎共享',
+    driveShareNeedsTools: '需要 Guest Tools {version} 以上：重启虚拟机，再在 macOS 中重新运行安装命令',
     driveShareNoDrives: '没有可共享的内部固定磁盘',
-    affinityTitle: '处理器相关性',
+    affinityTitle: '处理器核心',
     affinityMenu: '处理器相关性…',
     affinityConfigure: '配置…',
-    affinityRowDesc: '控制 QEMU 进程在哪些宿主机逻辑处理器上运行（实时生效，无需重启）',
+    affinityRowDesc: '指定虚拟机在哪些核心上运行，立即生效',
     affinitySubtitleRunning: '运行中（PID {pid}）· {vcpus} vCPU · 修改后立即生效',
     affinitySubtitleStopped: '已停止 · {vcpus} vCPU · 下次启动时自动生效',
     affinityModeAuto: '自动',
@@ -544,11 +570,11 @@ const dict = {
     toastAffinityApplied: '处理器相关性已应用（{count} 个逻辑处理器 · {mask}）',
     toastAffinitySaved: '处理器相关性已保存，下次启动时生效',
     failAffinity: '设置处理器相关性失败',
-    networkDesc: '通过 NAT 共享宿主的网络连接',
+    networkDesc: '通过 Windows 的网络连接上网',
     sshForward: 'SSH 端口转发',
-    sshOffDesc: '把宿主的一个端口转发到 macOS 的 22 端口',
+    sshOffDesc: '从 Windows 用 SSH 登录 macOS',
     sshNeedsNetwork: '需要先开启网络',
-    audioDesc: '把 macOS 的声音输出到宿主',
+    audioDesc: '在 Windows 上播放 macOS 的声音',
     logLevelCustom: '自定义',
     groupPerformance: '性能',
     groupQemu: 'QEMU',
@@ -560,7 +586,7 @@ const dict = {
     resetField: '还原为当前值',
     opencore: 'OpenCore',
     configured: '已配置',
-    diskController: '磁盘控制器',
+    diskController: '磁盘接口',
     diskControllerWarn: '切换前先弹出安装盘',
     captureInput: '点击窗口时捕获键鼠',
     captureInputHint: '开启后 ⌘Tab 等快捷键交给 macOS；关闭时 Win 键和 Alt+Tab 留给 Windows',
@@ -570,7 +596,6 @@ const dict = {
     logLevel: '日志级别',
 
     // Host optimization probes & guidance
-    hostOptimizations: '优化能力',
     optRecommended: '推荐',
     optAvailable: '可用',
     optExperimental: '实验性',
@@ -578,31 +603,25 @@ const dict = {
     optUnavailable: '不可用',
     optPCoreSub: '仅调度到性能核（{detail}），减少卡顿',
     optPCoreUnavailable: '当前处理器无大小核架构，无需开启',
-    optKernelIrqchipTitle: 'WHPX 内核中断',
-    optKernelIrqchipRec: '可降低磁盘 I/O 和多核开销',
-    optKernelIrqchipExp: '当前运行时含 Win10 多核启动补丁，可在虚拟机「高级」设置中手动开启验证',
-    optKernelIrqchipWin10NoPatch: 'Win10 默认关闭；需更新含 startup-ipis 补丁的运行时',
-    optKernelIrqchipNestedErr: '当前 Windows 拒绝嵌套虚拟化属性（{code}），建议选「兼容模式」',
-    optKernelIrqchipUnavailable: '当前宿主 WHPX 环境不支持内核中断仿真',
-    optColdRebootTitle: 'Win10 无感冷重启补偿',
-    optColdRebootAuto: '系统缺少 WHvResetPartition，会自动处理客体重启',
-    optColdRebootUnavailable: '当前 Windows 原生支持分区热重启，无需补偿',
-    optDiscreteGpuTitle: 'Vulkan 独显加速',
-    optDiscreteGpuRec: '已检测到独立显卡（{name}），新建时默认优先使用',
-    optDiscreteGpuIntegrated: '仅检测到核显（{name}），性能弱于独立显卡',
-    optDiscreteGpuUnavailable: '未检测到可用 Vulkan 显卡，可先切换 vmware-svga 排障',
-    optSchedTitle: 'Windows 处理器计划',
+    optKernelIrqchipRec: '由 Windows 直接处理中断，磁盘和多核更流畅。「自动」即开启',
+    optKernelIrqchipExp: '实验性：开启可能更快，启动卡住就改回「自动」（Win10 上自动为关闭）',
+    optKernelIrqchipWin10NoPatch: 'Win10 上需要先更新运行时才能开启',
+    optKernelIrqchipNestedErr: '当前 Windows 不支持（{code}），「自动」会保持关闭',
+    optKernelIrqchipUnavailable: '当前电脑不支持',
+    optSchedTitle: 'Windows 处理器调度',
     optSchedPrograms: '程序优先',
     optSchedBackground: '后台服务',
-    optSchedSub: '「程序」偏向前台窗口；「后台服务」让各进程平均分配 CPU。虚拟机常在后台跑任务时，选「后台服务」更稳定',
-    optSchedOpen: '以管理员身份打开…',
-    kernelIrqchipLabel: 'WHPX 中断模式',
+    optSchedSub: '选「后台服务」，虚拟机在后台时更稳定（影响整个 Windows）',
+    optSchedNowPrograms: '当前为「程序优先」，虚拟机在后台时可能变慢，建议改为「后台服务」（影响整个 Windows）',
+    optSchedNowBackground: '当前为「后台服务」，适合虚拟机在后台运行（影响整个 Windows）',
+    optSchedOpen: '更改…',
+    kernelIrqchipLabel: '中断加速',
     kernelIrqchipAuto: '自动',
     kernelIrqchipOn: '开启',
     kernelIrqchipOff: '关闭',
     diskControllerNvmeHint: 'NVMe 读写更快',
     diskControllerInstallHint: '装机时保持 SATA，装完弹出安装盘再改 NVMe',
-    gpuUnavailableHint: '没有找到可用的 Vulkan 显卡',
+    gpuUnavailableHint: '没有找到能加速的显卡，可改用 VMware SVGA',
 
     // Tray, Guest Tools, displays, fullscreen & resource bar
     minimizeToTray: '关闭窗口时最小化到系统托盘',
@@ -620,7 +639,6 @@ const dict = {
     fullscreenLaunchHint: '启动后直接进入无边框全屏',
     shortcutBarFullscreen: '切换全屏',
     shortcutBarRelease: '释放键盘和鼠标',
-    macKeymapHint: '键盘习惯提示：关闭「输入捕获」时 Alt+Tab / Win 键留在 Windows；自由指针下的 Win → Command 映射待上游支持',
     guestToolsModeWebDAV: 'WebDAV 挂载',
     guestToolsModeSync: '文件同步模式',
     guestToolsUpgradeHint: 'macOS 里的工具是旧版，重新运行安装命令即可升级',
@@ -632,31 +650,31 @@ const dict = {
     guestLang: 'macOS 系统语言',
     guestLangHint: '恢复模式、设置助理和登录界面使用的语言；选美式键盘，在终端输命令不易出错',
     guestLangSettingsHint: '恢复模式、设置助理和登录界面使用的语言',
-    diskControllerVirtioHint: 'VirtIO-blk 在已装 macOS 26 上虚拟化开销更低（实验性，仅装机完成后可用；建议结合宿主实测对比 NVMe 与 VirtIO）',
-    diskControllerNvmeReadyHint: 'NVMe 使用苹果原生驱动、支持 TRIM 空间回收且兼容恢复模式与已装系统（推荐默认）',
-    diskUsageSummary: '宿主机实际占用 {actual} / 虚拟上限 {virtual}（{format}）',
-    diskResizeTitle: '虚拟磁盘扩容',
-    diskResizeDesc: '停机扩容后，还需在 macOS 终端执行下方 diskutil 命令把 APFS 容器扩展到新容量（只增不减，不损数据）',
+    diskControllerVirtioHint: 'VirtIO 开销更低，仍属实验性；遇到问题请改回 NVMe',
+    diskControllerNvmeReadyHint: 'NVMe 速度快，也兼容恢复模式，推荐',
+    diskUsageSummary: '已占用 {actual}，上限 {virtual}',
+    diskResizeTitle: '扩大磁盘',
+    diskResizeDesc: '只能增大。扩大后在 macOS 终端运行提示的命令，新空间才能使用',
     diskResizeAction: '扩容',
-    diskResizeDone: '磁盘上限已扩展至 {size}；请在 macOS 终端执行下方命令扩展 APFS 容器：',
-    diskCompactTitle: '回收未用空间（瘦身）',
-    diskCompactDesc: '停机重写稀疏 .qcow2 并校验完整性，释放系统内已删除/TRIM 的空间（需留出不低于当前实际占用的临时空闲空间）',
+    diskResizeDone: '已扩大到 {size}。在 macOS 终端运行：',
+    diskCompactTitle: '回收空间',
+    diskCompactDesc: '把 macOS 里已删除文件占用的空间还给 Windows，过程中需要与当前占用差不多的空闲空间',
     diskCompactAction: '立即回收',
-    diskCompactDone: '瘦身完成：{before} → {after}（回收 {reclaimed}）',
-    diskCompactNoGain: '磁盘已较紧凑：{before} → {after}（无额外可回收空间）',
-    diskCompactQcow2Only: '仅独立 .qcow2 磁盘支持回收未用空间',
-    stopBeforeDiskOp: '请先停止虚拟机再调整磁盘容量或回收空间',
-    audioBackendTitle: '音频后端',
-    audioBackendDesc: 'Windows 默认使用 DirectSound（dsound）；选「静音设备」可在保留 macOS 虚拟声卡的同时不占用宿主音频设备',
-    audioBackendAuto: '自动（dsound）',
+    diskCompactDone: '已回收 {reclaimed}（{before} → {after}）',
+    diskCompactNoGain: '没有可回收的空间',
+    diskCompactQcow2Only: '这块磁盘不支持回收空间',
+    stopBeforeDiskOp: '关机后才能操作',
+    audioBackendTitle: '声音输出',
+    audioBackendDesc: '「静音」保留 macOS 的声卡但不出声，适合排查音频问题',
+    audioBackendAuto: '自动',
     audioBackendDsound: 'DirectSound',
-    audioBackendNone: '静音设备',
+    audioBackendNone: '静音',
     audioDisabledReason: '请先开启音频',
-    hostAudioOutput: '宿主播放设备',
-    hostAudioInput: '宿主录音 / 麦克风',
-    hostAudioMissingOut: '未检测到音频输出设备，VM 启动后将静音运行（请先连接扬声器或耳机）',
-    hostAudioMissingIn: '未检测到麦克风/录音设备，macOS 内将录得静音（上游 reims-ctl 会自动路由到 none）',
-    audioTroubleshootNote: '延迟与麦克风排查：若偶发爆音，建议开启 P-Core 绑核与 WHPX 内核中断，并在 Windows 声音设置将默认播放/录制格式设为 48000 Hz；录音不可用时请检查 Windows「隐私 → 麦克风」权限，并在 macOS「系统设置 → 声音」选择 VirtIO Sound。',
+    hostAudioOutput: 'Windows 播放设备',
+    hostAudioInput: 'Windows 麦克风',
+    hostAudioMissingOut: '没有检测到扬声器或耳机，虚拟机将没有声音',
+    hostAudioMissingIn: '没有检测到麦克风，macOS 录不到声音',
+    audioTroubleshootNote: '有爆音时，把 Windows 声音格式设为 48000 Hz；麦克风没声音时，检查 Windows「隐私 › 麦克风」权限',
     toastPreventSleepOff: '已关闭 macOS 防休眠守护',
     toastBorderlessUpdated: '已保存全屏启动偏好',
     toastBorderlessNextStart: '已保存全屏启动偏好，重启虚拟机后生效',
@@ -758,7 +776,7 @@ const dict = {
     pluginSafeModeShort: '安全模式',
     pluginSearchPlaceholder: '筛选插件',
     pluginSearchEmpty: '没有匹配的插件',
-    pluginAlwaysOn: '始终启用',
+    pluginAlwaysOn: '核心组件，始终启用',
     pluginSchemeDefault: '默认',
     pluginThemeEmptyHint: '导入本地主题包（.zip）后可在此切换外观与配色方案',
     pluginActiveCount: '已启用 {active} / {total}',
@@ -834,6 +852,33 @@ const dict = {
     helpProjectPage: 'Project Page',
     helpReportIssue: 'Report an Issue',
     helpCheckUpdate: 'Check for Updates…',
+    helpAbout: 'About Reims-Go',
+    updateCapsuleAvailable: '{v} available',
+    updateCapsuleDownloading: 'Downloading update',
+    updateCapsuleDownloadingPct: 'Downloading {p}%',
+    updateCapsuleReady: '{v} ready',
+    updateCapsuleFailed: 'Update download failed',
+    updateCapsuleOpen: 'Update details',
+    updateDownload: 'Download',
+    updateDownloadInstall: 'Download and install',
+    updateRestart: 'Restart to install',
+    updateRetry: 'Retry',
+    updateCancel: 'Cancel download',
+    updateLater: 'Remind me later',
+    updateReleaseNotes: 'Release notes',
+    updateDownloadingSub: 'Downloading {v}',
+    updateReadySub: '{v} is downloaded and verified; restart Reims-Go to finish',
+    updateFailedSub: 'Download or verification failed; try again',
+    updateFailed: 'Update failed',
+    updateDoneToast: 'Updated to {v}',
+    updateConfirmTitle: 'Restart to install {v}',
+    updateConfirmBody: '{n} VM(s) are running. They keep running, but clipboard, shared folders and the IME bridge pause for the few seconds Reims-Go takes to restart, then reconnect.',
+    updateConfirmWin10: 'This Windows 10 host relies on the cold-reboot workaround: the next time macOS in these VMs restarts, start the VM again by hand.',
+    taskAppUpdate: 'Downloading Reims-Go {v}',
+    aboutTagline: 'Run a GPU-accelerated macOS virtual machine on Windows — prebuilt, ready out of the box.',
+    aboutCommunity: 'Community & support',
+    aboutProjectSub: 'Source code, releases and docs on GitHub',
+    aboutIssueSub: 'Report a problem or suggest a feature on GitHub',
     settingsGeneral: 'General',
     settingsAppearance: 'Appearance & language',
     settingsAbout: 'About',
@@ -1095,6 +1140,7 @@ const dict = {
     hostRuntime: 'Runtime',
     hostGPUs: 'Graphics cards',
     language: 'Language',
+    languageSub: 'Simplified Chinese and English built in; add more via plugins',
     appVersionTitle: 'App version',
     appUpToDate: 'Up to date',
     appUpdateAvailable: 'New stable release {v} available',
@@ -1170,8 +1216,8 @@ const dict = {
     diskModeCopy: 'A copy — original untouched',
     diskModeInPlace: 'In place',
     memCommitHint: 'Windows can allocate {avail} GB more · {rec} GB recommended',
-    graphicsBackend: 'Graphics backend',
-    gpuSelect: 'Host GPU',
+    graphicsBackend: 'Virtual graphics',
+    gpuSelect: 'GPU',
     gpuAutoOption: 'Automatic (prefers discrete)',
     resolution: 'Resolution',
     displays: 'Displays',
@@ -1214,7 +1260,7 @@ const dict = {
     deliverFileShort: 'Send File…',
     openShort: 'Open',
     networkTitle: 'Network',
-    logLevelDesc: 'Sets REIMS_VGPU_LOG',
+    logLevelDesc: 'Raise only when troubleshooting',
     secondsUnit: 's',
     guestLangShort: 'System language',
     groupMacOS: 'macOS',
@@ -1224,7 +1270,7 @@ const dict = {
     catGraphics: 'Graphics & displays',
     catAudio: 'Audio',
     catInput: 'Keyboard & pointer',
-    catLogs: 'Serial & logs',
+    catLogs: 'Logs',
     catAdvanced: 'Advanced',
     platformReadonly: 'Model, serial number and other platform identity are never shown',
     catGeneral: 'General',
@@ -1233,10 +1279,10 @@ const dict = {
     catInputAudio: 'Input & Audio',
     vcpus: 'Virtual CPUs',
     coresUnit: 'cores',
-    cpuRecHint: '{rec} cores recommended · host has {n} threads',
-    cpuOverHint: 'Leaves the host fewer than 2 threads; Windows may stutter',
+    cpuRecHint: '{rec} cores recommended · this PC has {n} threads',
+    cpuOverHint: 'Leaves Windows fewer than 2 threads; your PC may slow down',
     guestMemory: 'Memory',
-    memRecHint: '{rec} GB recommended · host has {n} GB',
+    memRecHint: '{rec} GB recommended · this PC has {n} GB',
     memOverHint: 'Above the recommendation; the VM may fail to start',
     graphicsReimsShort: 'Reims vGPU',
     graphicsSvgaShort: 'VMware SVGA',
@@ -1258,17 +1304,15 @@ const dict = {
     resInvalid: 'Use WIDTHxHEIGHT, e.g. 2560x1600',
     driveShareTitle: 'Windows drive sharing',
     driveShareMaster: 'Share Windows drives',
-    driveShareMasterDesc: 'Mounts selected internal fixed disks in macOS Finder; applies immediately',
-    driveShareReadOnly: 'Read-only · macOS can open and copy files, but cannot change Windows files',
-    driveShareSystem: '{root} · The system disk contains personal files and credentials; share with care',
-    driveShareDrive: '{root} · Mounted read-only as a Windows drive',
-    driveShareNeedsTools: 'Requires Guest Tools {version} or newer. Restart a running VM to update REIMSTOOLS, then run the install command in macOS again',
-    driveShareMasterOff: 'Turn on Windows drive sharing first',
+    driveShareMasterDesc: 'Shows the selected drives in macOS Finder. Applies immediately',
+    driveShareReadOnly: 'Read-only: macOS can open and copy files but not change them',
+    driveShareSystem: 'System drive with personal files and sign-in data; share with care',
+    driveShareNeedsTools: 'Needs Guest Tools {version} or later: restart the VM, then run the install command in macOS again',
     driveShareNoDrives: 'No internal fixed disks are available to share',
-    affinityTitle: 'Processor Affinity',
+    affinityTitle: 'CPU cores',
     affinityMenu: 'Processor Affinity…',
     affinityConfigure: 'Configure…',
-    affinityRowDesc: 'Choose which host logical CPUs QEMU can run on (applies live without restarting)',
+    affinityRowDesc: 'Choose which cores the VM runs on. Applies immediately',
     affinitySubtitleRunning: 'Running (PID {pid}) · {vcpus} vCPU · Applies immediately',
     affinitySubtitleStopped: 'Stopped · {vcpus} vCPU · Applied on next start',
     affinityModeAuto: 'Auto',
@@ -1302,11 +1346,11 @@ const dict = {
     toastAffinityApplied: 'Processor affinity applied ({count} logical CPUs · {mask})',
     toastAffinitySaved: 'Processor affinity saved for next start',
     failAffinity: 'Could not update processor affinity',
-    networkDesc: 'Shares the host connection through NAT',
+    networkDesc: 'Uses the Windows network connection',
     sshForward: 'SSH port forwarding',
-    sshOffDesc: 'Forwards a host port to port 22 in macOS',
+    sshOffDesc: 'Log in to macOS over SSH from Windows',
     sshNeedsNetwork: 'Turn on the network first',
-    audioDesc: 'Plays macOS sound on the host',
+    audioDesc: 'Plays macOS sound through Windows',
     logLevelCustom: 'Custom',
     groupPerformance: 'Performance',
     groupQemu: 'QEMU',
@@ -1318,7 +1362,7 @@ const dict = {
     resetField: 'Revert to current value',
     opencore: 'OpenCore',
     configured: 'Configured',
-    diskController: 'Disk controller',
+    diskController: 'Disk interface',
     diskControllerWarn: 'Eject the installer before switching',
     captureInput: 'Capture keyboard and mouse on click',
     captureInputHint: 'When on, shortcuts like ⌘Tab go to macOS; when off, Win and Alt+Tab stay with Windows',
@@ -1328,7 +1372,6 @@ const dict = {
     logLevel: 'Log level',
 
     // Host optimization probes & guidance
-    hostOptimizations: 'Optimizations',
     optRecommended: 'Recommended',
     optAvailable: 'Available',
     optExperimental: 'Experimental',
@@ -1336,31 +1379,25 @@ const dict = {
     optUnavailable: 'Unavailable',
     optPCoreSub: 'Schedule QEMU on performance cores only ({detail})',
     optPCoreUnavailable: 'CPU has no hybrid P/E cores',
-    optKernelIrqchipTitle: 'WHPX kernel irqchip',
-    optKernelIrqchipRec: 'Lowers disk I/O and multi-core overhead',
-    optKernelIrqchipExp: 'Runtime includes Win10 startup-ipis patch; can be enabled in VM Advanced settings',
-    optKernelIrqchipWin10NoPatch: 'Off by default on Win10; needs a runtime with the startup-ipis patch',
-    optKernelIrqchipNestedErr: 'Host rejected nested virtualization property ({code}); use compatibility mode',
-    optKernelIrqchipUnavailable: 'Kernel APIC emulation is unavailable on this WHPX host',
-    optColdRebootTitle: 'Win10 cold-reboot workaround',
-    optColdRebootAuto: 'WHvResetPartition is missing; guest restarts are handled automatically',
-    optColdRebootUnavailable: 'Host supports native partition reset; workaround not needed',
-    optDiscreteGpuTitle: 'Vulkan discrete GPU acceleration',
-    optDiscreteGpuRec: 'Discrete GPU detected ({name}); preferred automatically',
-    optDiscreteGpuIntegrated: 'Integrated GPU only ({name})',
-    optDiscreteGpuUnavailable: 'No Vulkan GPU detected; use vmware-svga for troubleshooting',
+    optKernelIrqchipRec: 'Windows handles interrupts directly for smoother disk and multi-core work. Auto turns it on',
+    optKernelIrqchipExp: 'Experimental: may be faster. If startup hangs, go back to Auto (off on Windows 10)',
+    optKernelIrqchipWin10NoPatch: 'On Windows 10, update the runtime to turn this on',
+    optKernelIrqchipNestedErr: 'Not supported by this Windows ({code}); Auto keeps it off',
+    optKernelIrqchipUnavailable: 'Not supported on this PC',
     optSchedTitle: 'Windows processor scheduling',
     optSchedPrograms: 'Programs',
     optSchedBackground: 'Background services',
-    optSchedSub: 'Programs favours the window in front; Background services shares the CPU evenly. If the VM often works while you use other apps, Background services keeps it steadier',
-    optSchedOpen: 'Open as administrator…',
-    kernelIrqchipLabel: 'WHPX interrupt mode',
+    optSchedSub: 'Background services keeps the VM steady in the background (affects all of Windows)',
+    optSchedNowPrograms: 'Set to Programs, so the VM may slow down in the background. Background services is recommended (affects all of Windows)',
+    optSchedNowBackground: 'Set to Background services, which suits a VM running in the background (affects all of Windows)',
+    optSchedOpen: 'Change…',
+    kernelIrqchipLabel: 'Interrupt acceleration',
     kernelIrqchipAuto: 'Auto',
     kernelIrqchipOn: 'On',
     kernelIrqchipOff: 'Off',
     diskControllerNvmeHint: 'NVMe is faster',
     diskControllerInstallHint: 'Keep SATA while installing; switch to NVMe after ejecting the installer',
-    gpuUnavailableHint: 'No Vulkan GPU found',
+    gpuUnavailableHint: 'No GPU available for acceleration; try VMware SVGA',
 
     // Tray, Guest Tools, displays, fullscreen & resource bar
     minimizeToTray: 'Minimize to system tray on close',
@@ -1378,7 +1415,6 @@ const dict = {
     fullscreenLaunchHint: 'Opens macOS in borderless full screen',
     shortcutBarFullscreen: 'Toggle full screen',
     shortcutBarRelease: 'Release keyboard and mouse',
-    macKeymapHint: 'Keymap tip: with Input capture off, Alt+Tab and Win stay with Windows; Win → Command mapping in free-pointer mode awaits upstream support',
     guestToolsModeWebDAV: 'WebDAV mount',
     guestToolsModeSync: 'Folder sync',
     guestToolsUpgradeHint: 'The tools in macOS are out of date; run the install command again to update',
@@ -1390,31 +1426,31 @@ const dict = {
     guestLang: 'macOS system language',
     guestLangHint: 'Used by Recovery, Setup Assistant and the login window; a US keyboard layout keeps Terminal input reliable',
     guestLangSettingsHint: 'Used by Recovery, Setup Assistant and the login window',
-    diskControllerVirtioHint: 'VirtIO-blk offers lower virtualization I/O overhead on installed macOS 26 (experimental — eject installer first and benchmark against NVMe on your host)',
-    diskControllerNvmeReadyHint: 'NVMe uses Apple’s native driver with TRIM/discard support across Recovery and macOS 26 (recommended default)',
-    diskUsageSummary: 'Host usage {actual} / virtual capacity {virtual} ({format})',
-    diskResizeTitle: 'Expand virtual disk',
-    diskResizeDesc: 'Grow-only resize while stopped. After expanding, run the macOS diskutil command shown below to extend the APFS container.',
+    diskControllerVirtioHint: 'Lower overhead but experimental; switch back to NVMe if you hit problems',
+    diskControllerNvmeReadyHint: 'Fast and works with Recovery. Recommended',
+    diskUsageSummary: '{actual} used of {virtual}',
+    diskResizeTitle: 'Expand disk',
+    diskResizeDesc: 'Grow only. Afterwards, run the command shown in macOS Terminal to use the new space',
     diskResizeAction: 'Expand',
-    diskResizeDone: 'Virtual disk expanded to {size}. Run this in macOS Terminal to grow APFS:',
-    diskCompactTitle: 'Reclaim unused space',
-    diskCompactDesc: 'Rewrites sparse .qcow2 and verifies integrity to release deleted/TRIMmed blocks (needs temporary free space >= current actual size + 2 GB).',
+    diskResizeDone: 'Expanded to {size}. Run this in macOS Terminal:',
+    diskCompactTitle: 'Reclaim space',
+    diskCompactDesc: 'Gives space from files deleted in macOS back to Windows. Needs about as much free space as the disk uses now',
     diskCompactAction: 'Reclaim now',
-    diskCompactDone: 'Compacted: {before} → {after} (reclaimed {reclaimed})',
-    diskCompactNoGain: 'Already compact: {before} → {after} (no extra space reclaimed)',
-    diskCompactQcow2Only: 'Space reclamation is only available for standalone .qcow2 disks',
-    stopBeforeDiskOp: 'Stop the VM before resizing or compacting its disk',
-    audioBackendTitle: 'Audio backend',
-    audioBackendDesc: 'Windows uses DirectSound (dsound) by default; Silent keeps virtual sound hardware in macOS without opening host audio devices',
-    audioBackendAuto: 'Auto (dsound)',
+    diskCompactDone: 'Reclaimed {reclaimed} ({before} → {after})',
+    diskCompactNoGain: 'Nothing to reclaim',
+    diskCompactQcow2Only: 'This disk does not support reclaiming space',
+    stopBeforeDiskOp: 'Shut down the VM first',
+    audioBackendTitle: 'Sound output',
+    audioBackendDesc: 'Silent keeps the macOS sound card but plays nothing; useful for troubleshooting',
+    audioBackendAuto: 'Auto',
     audioBackendDsound: 'DirectSound',
     audioBackendNone: 'Silent',
     audioDisabledReason: 'Enable audio first',
-    hostAudioOutput: 'Host playback devices',
-    hostAudioInput: 'Host recording / microphone',
-    hostAudioMissingOut: 'No playback device detected — VM will run silently until speakers/headphones are connected',
-    hostAudioMissingIn: 'No recording device detected — macOS microphone will record silence (upstream reims-ctl routes input to none)',
-    audioTroubleshootNote: 'Latency & mic tips: if audio crackles, keep P-Core pinning and WHPX kernel-irqchip on and set Windows default playback/recording format to 48000 Hz; for microphone input, verify Windows Privacy → Microphone access and choose VirtIO Sound in macOS System Settings → Sound.',
+    hostAudioOutput: 'Windows playback',
+    hostAudioInput: 'Windows microphone',
+    hostAudioMissingOut: 'No speakers or headphones found; the VM will be silent',
+    hostAudioMissingIn: 'No microphone found; macOS will record silence',
+    audioTroubleshootNote: 'If audio crackles, set the Windows sound format to 48000 Hz. If the mic is silent, check Windows Privacy › Microphone',
     toastPreventSleepOff: 'Prevent-sleep guard disabled',
     toastBorderlessUpdated: 'Fullscreen launch preference saved',
     toastBorderlessNextStart: 'Fullscreen launch saved — applies on next restart',
@@ -1515,7 +1551,7 @@ const dict = {
     pluginSafeModeShort: 'Safe mode',
     pluginSearchPlaceholder: 'Filter plugins',
     pluginSearchEmpty: 'No matching plugins',
-    pluginAlwaysOn: 'Always on',
+    pluginAlwaysOn: 'Core component, always on',
     pluginSchemeDefault: 'Default',
     pluginThemeEmptyHint: 'Import a local theme package (.zip) to switch visual themes and color schemes',
     pluginActiveCount: '{active} / {total} active',
@@ -1541,9 +1577,91 @@ void _assertI18nParity
 
 export type I18nKey = ZhKeys
 
+export interface LocaleOption {
+  value: Locale
+  label: string
+  detail?: string
+  builtin?: boolean
+}
+
+export const BUILTIN_LOCALES: readonly LocaleOption[] = [
+  { value: 'zh-CN', label: '简体中文', builtin: true },
+  { value: 'en-US', label: 'English', builtin: true },
+]
+
+const pluginLocaleMap = new Map<string, ResolvedLocalePack>()
+
+/** Synchronizes active plugin-contributed language packs into the runtime lookup table. */
+export function setPluginLocales(packs: ResolvedLocalePack[] | null | undefined): void {
+  pluginLocaleMap.clear()
+  if (!packs) return
+  for (const pack of packs) {
+    if (pack?.locale) {
+      pluginLocaleMap.set(pack.locale, pack)
+    }
+  }
+}
+
+/** Returns all selectable UI languages: built-in zh-CN & en-US plus active plugin packs. */
+export function getLocaleOptions(packs?: ResolvedLocalePack[] | null): LocaleOption[] {
+  const out: LocaleOption[] = BUILTIN_LOCALES.map((o) => ({ ...o }))
+  const seen = new Set<string>(out.map((o) => o.value))
+  const list = packs ?? Array.from(pluginLocaleMap.values())
+  for (const pack of list) {
+    if (!pack?.locale || seen.has(pack.locale)) continue
+    seen.add(pack.locale)
+    const label = (pack.label || '').trim() || pack.locale
+    out.push({
+      value: pack.locale,
+      label,
+      detail: label !== pack.locale ? pack.locale : undefined,
+    })
+  }
+  return out
+}
+
+export function isZhLocale(locale: Locale): boolean {
+  return locale.toLowerCase().startsWith('zh')
+}
+
+function isBuiltinLocale(locale: string): locale is BuiltinLocale {
+  return locale === 'zh-CN' || locale === 'en-US'
+}
+
+/**
+ * Resolves the configured locale against built-in + active plugin locales so
+ * disabling a language plugin falls back cleanly without leaving an orphaned selection.
+ */
+export function resolveActiveLocale(raw: string | undefined, packs?: ResolvedLocalePack[] | null): Locale {
+  if (!raw) return 'zh-CN'
+  if (isBuiltinLocale(raw)) return raw
+  const list = packs ?? Array.from(pluginLocaleMap.values())
+  if (list.some((p) => p.locale === raw)) return raw
+  return isZhLocale(raw) ? 'zh-CN' : 'en-US'
+}
+
+function lookupMessage(locale: Locale, key: I18nKey): string {
+  const pluginPack = pluginLocaleMap.get(locale)
+  const pluginHit = pluginPack?.messages?.[key]
+  if (pluginHit) return pluginHit
+
+  if (isBuiltinLocale(locale)) {
+    return dict[locale][key]
+  }
+
+  const fb: Locale = pluginPack?.fallback || (isZhLocale(locale) ? 'zh-CN' : 'en-US')
+  if (fb !== locale) {
+    const fbPlugin = pluginLocaleMap.get(fb)?.messages?.[key]
+    if (fbPlugin) return fbPlugin
+    if (isBuiltinLocale(fb)) {
+      return dict[fb][key]
+    }
+  }
+  return dict['en-US'][key] ?? dict['zh-CN'][key] ?? key
+}
+
 export function t(locale: Locale, key: I18nKey, vars?: Record<string, string | number>): string {
-  const table = dict[locale] ?? dict['zh-CN']
-  let s: string = table[key] ?? dict['en-US'][key] ?? key
+  let s: string = lookupMessage(locale, key)
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       s = s.replaceAll(`{${k}}`, String(v))
@@ -1553,11 +1671,15 @@ export function t(locale: Locale, key: I18nKey, vars?: Record<string, string | n
 }
 
 export function joinNotices(locale: Locale, items: string[]): string {
-  return items.join(locale === 'zh-CN' ? '；' : '; ')
+  return items.join(isZhLocale(locale) ? '；' : '; ')
 }
 
 export function locText(lt: LocalizedText | undefined, locale: Locale, fallback = ''): string {
   if (!lt) return fallback
   if (locale === 'zh-CN') return lt['zh-CN'] || lt['en-US'] || fallback
+  if (locale === 'en-US') return lt['en-US'] || lt['zh-CN'] || fallback
+  const extraHit = lt.extra?.[locale]
+  if (extraHit) return extraHit
+  if (isZhLocale(locale)) return lt['zh-CN'] || lt['en-US'] || fallback
   return lt['en-US'] || lt['zh-CN'] || fallback
 }

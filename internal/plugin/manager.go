@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 // SidecarDriverFactory builds a guest driver proxy from a Sidecar contribution
@@ -994,6 +996,125 @@ func (m *Manager) ActiveThemePayload() ActiveThemePayload {
 		}
 	}
 	return payload
+}
+
+// ResolvedLocalePacks loads and merges all active plugin locale contributions
+// into frontend UI packs and backend/CLI catalogs. Returns nil in safe mode.
+func (m *Manager) ResolvedLocalePacks() ([]ResolvedLocalePack, map[i18n.Locale]i18n.PluginCatalog) {
+	if m.safeMode {
+		return nil, nil
+	}
+	contribs := m.registry.Locales()
+	if len(contribs) == 0 {
+		return nil, nil
+	}
+
+	m.mu.RLock()
+	dirs := make(map[string]string, len(m.installDirs))
+	for k, v := range m.installDirs {
+		dirs[k] = v
+	}
+	m.mu.RUnlock()
+
+	type mergedPack struct {
+		pack    ResolvedLocalePack
+		seenPID map[string]bool
+		backend map[string]string
+	}
+	byLocale := make(map[string]*mergedPack)
+
+	for _, lc := range contribs {
+		canon, ok := i18n.ParseLocale(lc.Locale)
+		if !ok {
+			continue
+		}
+		key := string(canon)
+		mp := byLocale[key]
+		if mp == nil {
+			mp = &mergedPack{
+				pack: ResolvedLocalePack{
+					Locale:   key,
+					Fallback: string(i18n.DefaultFallback(canon)),
+					Messages: make(map[string]string),
+				},
+				seenPID: make(map[string]bool),
+				backend: make(map[string]string),
+			}
+			byLocale[key] = mp
+		}
+		if lbl := strings.TrimSpace(lc.Label); lbl != "" {
+			mp.pack.Label = lbl
+		}
+		if fb := strings.TrimSpace(lc.Fallback); fb != "" {
+			if cfb, ok := i18n.ParseLocale(fb); ok {
+				mp.pack.Fallback = string(cfb)
+			}
+		}
+		installDir := dirs[lc.PluginID]
+		if installDir != "" && strings.TrimSpace(lc.File) != "" {
+			if loaded, err := loadLocaleJSONFile(installDir, lc.File); err == nil {
+				for k, v := range loaded {
+					if k != "" && v != "" {
+						mp.pack.Messages[k] = v
+					}
+				}
+			}
+		}
+		for k, v := range lc.Messages {
+			if k != "" && v != "" {
+				mp.pack.Messages[k] = v
+			}
+		}
+		if installDir != "" && strings.TrimSpace(lc.BackendFile) != "" {
+			if loaded, err := loadLocaleJSONFile(installDir, lc.BackendFile); err == nil {
+				for k, v := range loaded {
+					if k != "" && v != "" {
+						mp.backend[k] = v
+					}
+				}
+			}
+		}
+		for k, v := range lc.Backend {
+			if k != "" && v != "" {
+				mp.backend[k] = v
+			}
+		}
+		if lc.PluginID != "" && !mp.seenPID[lc.PluginID] {
+			mp.seenPID[lc.PluginID] = true
+			mp.pack.PluginIDs = append(mp.pack.PluginIDs, lc.PluginID)
+		}
+	}
+
+	uiPacks := make([]ResolvedLocalePack, 0, len(byLocale))
+	backendPacks := make(map[i18n.Locale]i18n.PluginCatalog, len(byLocale))
+	for key, mp := range byLocale {
+		if mp.pack.Label == "" {
+			mp.pack.Label = defaultLocaleLabel(key)
+		}
+		sort.Strings(mp.pack.PluginIDs)
+		uiPacks = append(uiPacks, mp.pack)
+		if len(mp.backend) > 0 {
+			backendPacks[i18n.Locale(key)] = i18n.PluginCatalog{
+				Fallback: i18n.Locale(mp.pack.Fallback),
+				Messages: mp.backend,
+			}
+		}
+	}
+	sort.Slice(uiPacks, func(i, j int) bool {
+		return uiPacks[i].Locale < uiPacks[j].Locale
+	})
+	return uiPacks, backendPacks
+}
+
+func defaultLocaleLabel(code string) string {
+	switch code {
+	case string(i18n.ZhCN):
+		return "简体中文"
+	case string(i18n.EnUS):
+		return "English"
+	default:
+		return code
+	}
 }
 
 // ActiveVMNamesWithSetting scans saved VM settings for pluginID where key==true.
