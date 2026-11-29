@@ -4,7 +4,7 @@ import React, { useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
-import { ThemeMode } from './AppSettingsPage'
+import type { ThemeMode } from './AppSettingsPage'
 import { HOST_ID, INSTALLERS_ID, SETTINGS_ID } from './Sidebar'
 import { VMAction } from './VMPage'
 

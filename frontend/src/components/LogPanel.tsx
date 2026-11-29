@@ -56,6 +56,15 @@ function useStickToBottom(dep: unknown, active: boolean) {
   return { ref, stuck, onScroll, jump }
 }
 
+const LogRow = React.memo(({ line }: { line: LogLine }) => (
+  <div className={`log-line ${line.level}`}>
+    <span className="log-ts">{line.ts}</span>
+    <span className="log-src">{line.source}</span>
+    <span className="log-msg">{line.line}</span>
+  </div>
+))
+LogRow.displayName = 'LogRow'
+
 const LOG_HEIGHT_KEY = 'reims-go-log-height'
 const DEFAULT_LOG_HEIGHT = 240
 const MIN_LOG_HEIGHT = 120
@@ -77,6 +86,10 @@ export const LogPanel: React.FC<Props> = ({
       return true
     })
   }, [lines, errorsOnly, q])
+  // Same element list while the lines are unchanged, so an App re-render for
+  // something else doesn't rebuild up to MAX_LOG_LINES rows; a new line renders
+  // just its own row (LogRow is memoised on the line object).
+  const rows = useMemo(() => filteredLines.map((l) => <LogRow key={l.id} line={l} />), [filteredLines])
 
   const filteredText = useMemo(() => {
     const raw = tab === 'serial' ? serialText : qemuText
@@ -302,13 +315,7 @@ export const LogPanel: React.FC<Props> = ({
             {tab === 'app'
               ? (filteredLines.length === 0
                   ? <span className="muted">{tr('logsEmpty')}</span>
-                  : filteredLines.map((l) => (
-                      <div key={l.id} className={`log-line ${l.level}`}>
-                        <span className="log-ts">{l.ts}</span>
-                        <span className="log-src">{l.source}</span>
-                        <span className="log-msg">{l.line}</span>
-                      </div>
-                    )))
+                  : rows)
               : (filteredText || <span className="muted">{tr('logsEmpty')}</span>)}
           </div>
           {!stuck && (

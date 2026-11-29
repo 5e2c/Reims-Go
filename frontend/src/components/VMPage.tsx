@@ -44,7 +44,8 @@ import {
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel, guestLangLabel,
   parseMemoryGB, pendingChangeText, splitLangLabel, sshCommand,
 } from '../lib/format'
-import { DiskSnapshot, HostReport, Locale, PendingChange, VMDetail, VMStats, VMThumbnail } from '../types'
+import { useVMStats } from '../lib/vmStats'
+import { DiskSnapshot, HostReport, Locale, PendingChange, VMDetail, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
@@ -86,7 +87,6 @@ interface Props {
   onDisplayNameSaved: (displayName: string) => void
   state: string
   detail: VMDetail | null
-  stats: VMStats | null
   host: HostReport
   pending: PendingChange[]
   busyAction?: VMAction
@@ -121,12 +121,14 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, state, detail, stats, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping,
+  locale, name, displayName, onDisplayNameSaved, state, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
   const running = state === 'running'
   const transitioning = state === 'starting' || state === 'stopping'
+  // Polled here rather than in App so each tick re-renders only this page.
+  const stats = useVMStats(name, running)
 
   // Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
   // runs, otherwise the last frame saved. Skipped while this window is hidden;

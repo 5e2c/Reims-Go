@@ -1,6 +1,19 @@
 import { t } from '../i18n'
 import { Locale, Task } from '../types'
 
+// Match the finished-task retention period in internal/app/tasks.go.
+export const finishedTaskTTL = 10 * 60 * 1000
+
+export function pruneFinishedTasks(tasks: Record<string, Task>, cutoff: number): Record<string, Task> {
+  let next = tasks
+  for (const task of Object.values(tasks)) {
+    if (task.status === 'running' || task.updated_at >= cutoff) continue
+    if (next === tasks) next = { ...tasks }
+    delete next[task.id]
+  }
+  return next
+}
+
 /** Insert or replace a task by id; events can arrive out of order, keep the newest. */
 export function upsertTask(prev: Record<string, Task>, task: Task): Record<string, Task> {
   const cur = prev[task.id]

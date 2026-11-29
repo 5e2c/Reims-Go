@@ -1,29 +1,36 @@
 import { Minus, Moon, Square, Sun, X } from 'lucide-react'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { CreateWizard, WizardDraft } from './components/CreateWizard'
-import { AffinityDialog } from './components/AffinityDialog'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import type { WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
 import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
 import { SendTextDialog } from './components/SendTextDialog'
-import { HostView } from './components/HostView'
-import { AppSettingsPage, ThemeMode } from './components/AppSettingsPage'
+import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
-import { SettingsModal } from './components/SettingsModal'
 import { TitleMenus } from './components/TitleMenus'
-import { Setup } from './components/Setup'
 import { HOST_ID, INSTALLERS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
-import { InstallersPage } from './components/InstallersPage'
 import { VMAction, VMPage } from './components/VMPage'
 import { I18nKey, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
-import { currentTask, upsertTask } from './lib/tasks'
-import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail, VMStats } from './types'
+import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
+import { latestVMStats } from './lib/vmStats'
+import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail } from './types'
 import { Tip, TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { api, events } from './wails'
 import { OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
+
+// Opened on demand, so each is its own chunk and stays out of the startup
+// bundle: the wizard, VM settings and affinity dialogs, first-run setup, and
+// the Engine / Installers / Settings pages.
+const CreateWizard = lazy(() => import('./components/CreateWizard').then((m) => ({ default: m.CreateWizard })))
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })))
+const AffinityDialog = lazy(() => import('./components/AffinityDialog').then((m) => ({ default: m.AffinityDialog })))
+const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
+const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
+const InstallersPage = lazy(() => import('./components/InstallersPage').then((m) => ({ default: m.InstallersPage })))
+const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
 
@@ -54,7 +61,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null)
   const [selected, setSelected] = useState<string>(HOST_ID)
   const [detail, setDetail] = useState<VMDetail | null>(null)
-  const [vmStats, setVmStats] = useState<VMStats | null>(null)
+  const [detailRevision, setDetailRevision] = useState(0)
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
@@ -120,12 +127,12 @@ export const App: React.FC = () => {
   logsOpenRef.current = logsOpen
   const [taskMap, setTaskMap] = useState<Record<string, Task>>({})
   const onTaskRef = useRef<(task: Task) => void>(() => {})
-  const notifiedTasks = useRef(new Set<string>())
+  const notifiedTasks = useRef(new Map<string, number>())
   const [setupStage, setSetupStage] = useState<'folder' | 'runtime' | null>(null)
 
   const toasts = useToasts()
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reloadDetail = false) => {
     try {
       const s = await api.GetState()
       setState(s)
@@ -135,6 +142,7 @@ export const App: React.FC = () => {
         if ((s.vms ?? []).some((v) => v.name === cur)) return cur
         return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
       })
+      if (reloadDetail) setDetailRevision((revision) => revision + 1)
     } catch (e) {
       setLoadError(errText(e))
     }
@@ -142,7 +150,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refresh()
-    const offState = events.onStateChanged(() => { refresh() })
+    const offState = events.onStateChanged(() => { refresh(true) })
     // Logs never pop the panel open (docs/ui-redesign.md §5.2); errors only bump a badge.
     const offLog = events.onLog((entry) => {
       setLogLines((prev) => {
@@ -162,6 +170,11 @@ export const App: React.FC = () => {
     // Keep host telemetry (memory load, free disk) fresh while the window is visible.
     const hostTimer = window.setInterval(() => {
       if (!document.hidden) void refresh()
+      const cutoff = Date.now() - finishedTaskTTL
+      setTaskMap((prev) => pruneFinishedTasks(prev, cutoff))
+      for (const [id, updatedAt] of notifiedTasks.current) {
+        if (updatedAt < cutoff) notifiedTasks.current.delete(id)
+      }
     }, 10000)
     return () => { offState(); offLog(); offTask(); window.clearInterval(hostTimer) }
   }, [refresh])
@@ -173,9 +186,9 @@ export const App: React.FC = () => {
     : undefined
 
   useEffect(() => {
-    if (!selectedVM) { setDetail(null); setVmStats(null); return }
+    if (!selectedVM) { setDetail(null); return }
     api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
-  }, [selectedVM?.name, state])
+  }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM?.name ?? ''], detailRevision])
 
   // Display names (the VM's note, .reims-go-note): shown in place of the VM's
   // name in the sidebar and page title; the name itself stays the identifier.
@@ -192,17 +205,8 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vmNamesKey])
 
-  useEffect(() => {
-    if (!selectedVM) { setVmStats(null); return }
-    let live = true
-    const vmName = selectedVM.name
-    const sample = () => {
-      api.GetVMStats(vmName).then((st) => { if (live) setVmStats(st) }).catch(() => {})
-    }
-    sample()
-    const timer = window.setInterval(sample, 3000)
-    return () => { live = false; window.clearInterval(timer) }
-  }, [selectedVM?.name, selectedVM?.state])
+  // Live VM stats are polled by lib/vmStats.ts and read where they are shown
+  // (VMPage), so a 3-second tick no longer re-renders the whole App.
 
   const locale: Locale = state?.config.locale ?? 'zh-CN'
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -214,7 +218,7 @@ export const App: React.FC = () => {
     // Toast once per finished download; only live events reach here, not the seed list.
     const notify = task.kind === 'installer-download' || task.kind === 'recovery-download' || task.kind === 'runtime-install'
     if (task.status !== 'running' && notify && !notifiedTasks.current.has(task.id)) {
-      notifiedTasks.current.add(task.id)
+      notifiedTasks.current.set(task.id, task.updated_at)
       const isRuntime = task.kind === 'runtime-install'
       const isRecovery = task.kind === 'recovery-download'
       if (task.status === 'done') {
@@ -238,10 +242,10 @@ export const App: React.FC = () => {
     api.InstallRuntimeOnline(commit).catch((e) => fail(tr('failRuntime'), e))
   }
   const setChannel = (alpha: boolean) => {
-    api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
+    api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
   const setSource = (source: RuntimeSource) => {
-    api.SetRuntimeSource(source).then(refresh).catch((e) => fail(tr('failGeneric'), e))
+    api.SetRuntimeSource(source).then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
   const importRuntime = async () => {
@@ -648,6 +652,7 @@ export const App: React.FC = () => {
         </header>
 
         {showSetup && state ? (
+          <Suspense fallback={null}>
           <Setup
             locale={locale}
             state={state}
@@ -663,6 +668,7 @@ export const App: React.FC = () => {
             onCancelTask={cancelTask}
             onImportRuntime={importRuntime}
           />
+          </Suspense>
         ) : (
         <div className={`workspace${sidebarOpen ? '' : ' sidebar-hidden'}`}>
           <Sidebar
@@ -681,6 +687,7 @@ export const App: React.FC = () => {
 
           <main className="main">
             <div className="scroll">
+              <Suspense fallback={null}>
               {!state ? (
                 <div className="page">
                   {loadError ? <div className="notice notice-error">{loadError}</div> : <span className="muted">…</span>}
@@ -702,7 +709,6 @@ export const App: React.FC = () => {
                   onDisplayNameSaved={(n) => setDisplayNames((m) => ({ ...m, [selectedVM.name]: n }))}
                   state={effectiveState}
                   detail={detail}
-                  stats={vmStats}
                   host={state.host}
                   pending={pending}
                   busyAction={busy[selectedVM.name]}
@@ -764,6 +770,7 @@ export const App: React.FC = () => {
                   onCancelTask={cancelTask}
                 />
               )}
+              </Suspense>
             </div>
           </main>
         </div>
@@ -796,6 +803,7 @@ export const App: React.FC = () => {
         )}
 
         {showWizard && state && (
+          <Suspense fallback={null}>
           <CreateWizard
             locale={locale}
             host={state.host}
@@ -803,13 +811,15 @@ export const App: React.FC = () => {
             onClose={() => { setShowWizard(false); setWizardDraft(null) }}
             onSubmit={submitCreate}
           />
+          </Suspense>
         )}
 
         {showSettings && state && detail && (
+          <Suspense fallback={null}>
           <SettingsModal
             locale={locale}
             detail={detail}
-            stats={vmStats}
+            stats={latestVMStats(detail.name)}
             host={state.host}
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
@@ -824,9 +834,11 @@ export const App: React.FC = () => {
               refresh()
             }}
           />
+          </Suspense>
         )}
 
         {affinityTarget && state && (
+          <Suspense fallback={null}>
           <AffinityDialog
             locale={locale}
             vmName={affinityTarget}
@@ -848,6 +860,7 @@ export const App: React.FC = () => {
               refresh()
             }}
           />
+          </Suspense>
         )}
 
         {deleteTarget && (
@@ -877,7 +890,7 @@ export const App: React.FC = () => {
           <SendTextDialog
             locale={locale}
             vmName={sendTextTarget}
-            guestToolsConnected={Boolean(vmStats?.guest_tools_connected ?? detail?.guest_tools_connected)}
+            guestToolsConnected={Boolean(latestVMStats(sendTextTarget)?.guest_tools_connected ?? detail?.guest_tools_connected)}
             onCancel={() => setSendTextTarget(null)}
             onConfirm={(text) => {
               const target = sendTextTarget
