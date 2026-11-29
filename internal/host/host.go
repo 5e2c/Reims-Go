@@ -35,11 +35,11 @@ type WHPXCapabilities struct {
 }
 
 type Report struct {
-	OS               string  `json:"os"`
-	Arch             string  `json:"arch"`
-	LogicalCPUs      int     `json:"logical_cpus"`
-	PhysicalCores    int     `json:"physical_cores"`
-	HasHybridCores   bool    `json:"has_hybrid_cores"`
+	OS                string  `json:"os"`
+	Arch              string  `json:"arch"`
+	LogicalCPUs       int     `json:"logical_cpus"`
+	PhysicalCores     int     `json:"physical_cores"`
+	HasHybridCores    bool    `json:"has_hybrid_cores"`
 	PCoreCount        int     `json:"p_core_count"`
 	ECoreCount        int     `json:"e_core_count"`
 	LPECoreCount      int     `json:"lpe_core_count,omitempty"`
@@ -50,9 +50,9 @@ type Report struct {
 	NonLPEMask        uint64  `json:"non_lpe_mask,omitempty"`
 	NonLPEMaskHex     string  `json:"non_lpe_mask_hex,omitempty"`
 	NonLPELogicalCPUs []int   `json:"non_lpe_logical_cpus,omitempty"`
-	TotalRAMGB                float64          `json:"total_ram_gb"`
-	AvailRAMGB                float64          `json:"avail_ram_gb"`
-	MemoryLoadPct             int              `json:"memory_load_pct"`
+	TotalRAMGB        float64 `json:"total_ram_gb"`
+	AvailRAMGB        float64 `json:"avail_ram_gb"`
+	MemoryLoadPct     int     `json:"memory_load_pct"`
 	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
 	// a VM needs its memory free in the commit charge, not just in physical RAM.
 	// Measured 2026-11-28: 14.7 GiB commit free with 17.3 GiB physical free, and a
@@ -71,6 +71,7 @@ type Report struct {
 	PrimaryDisplay            *DisplayInfo     `json:"primary_display,omitempty"`
 	RecommendedResolution     string           `json:"recommended_resolution,omitempty"`
 	DisplayPresets            []DisplayPreset  `json:"display_presets,omitempty"`
+	HiDPIAdvice               string           `json:"hidpi_advice,omitempty"` // how to reach HiDPI when no preset does (display.go)
 	Audio                     AudioInfo        `json:"audio"`
 }
 

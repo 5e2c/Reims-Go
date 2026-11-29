@@ -1,4 +1,4 @@
-import { t } from '../i18n'
+import { I18nKey, t } from '../i18n'
 import { DisplayPreset, GPUInfo, HostReport, Locale, VMDetail } from '../types'
 
 // Human-readable values for the main view (docs/ui-redesign.md §4.3).
@@ -133,12 +133,33 @@ export function formatUptime(sec: number, locale: Locale): string {
   return `${s}s`
 }
 
+// Used only when the host report has no presets: with nothing known about the
+// screen, no size can be called HiDPI (internal/host/display.go).
 const DEFAULT_DISPLAY_PRESETS: DisplayPreset[] = [
   { resolution: '1920x1080', label: '1920 × 1080', hidpi: false, recommended: true },
   { resolution: '2560x1440', label: '2560 × 1440', hidpi: false },
-  { resolution: '2880x1800', label: '2880 × 1800', hidpi: true },
-  { resolution: '3840x2160', label: '3840 × 2160', hidpi: true },
+  { resolution: '2880x1800', label: '2880 × 1800', hidpi: false },
 ]
+
+// The resolution row's description: the main display, the recommended size
+// and, when no size gives macOS a HiDPI desktop, how to get one.
+export function hostDisplayDesc(host: HostReport, tr: (k: I18nKey, v?: Record<string, string | number>) => string): string | undefined {
+  const d = host.primary_display
+  if (!d) return undefined
+  const base = tr('hostDisplayHint', {
+    w: d.width,
+    h: d.height,
+    scale: d.scale_pct || 100,
+    rec: host.recommended_resolution || '1920x1080',
+  })
+  const tip: Record<string, I18nKey> = {
+    fullscreen: 'hidpiTipFullscreen',
+    scale: 'hidpiTipScale',
+    unavailable: 'hidpiTipUnavailable',
+  }
+  const key = host.hidpi_advice ? tip[host.hidpi_advice] : undefined
+  return key ? `${base} · ${tr(key)}` : base
+}
 
 export function recommendedDisplayPresets(host: HostReport): DisplayPreset[] {
   if (host.display_presets && host.display_presets.length > 0) {

@@ -12,6 +12,7 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
+  hostDisplayDesc,
   recommendedDisplayPresets,
   recommendedMemoryGB,
   recommendedResolution,
@@ -444,14 +445,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 title={tr('resolution')}
                 disabled={opts.graphics !== 'reims-vgpu'}
                 reason={tr('gpuSvgaReason')}
-                desc={host.primary_display
-                  ? tr('hostDisplayHint', {
-                    w: host.primary_display.width,
-                    h: host.primary_display.height,
-                    scale: host.primary_display.scale_pct || 100,
-                    rec: host.recommended_resolution || '1920x1080',
-                  })
-                  : undefined}
+                desc={hostDisplayDesc(host, tr)}
                 control={
                   <PopupSelect
                     id="vm-res"

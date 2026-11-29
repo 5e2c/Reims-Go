@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,42 +10,93 @@ import (
 	"time"
 )
 
+func TestGuestStartsHiDPI(t *testing.T) {
+	cases := []struct {
+		w, h, scale int
+		want        bool
+	}{
+		{1920, 1080, 200, false}, // too small at any scale: the case of a 1x desktop on a 200% screen
+		{2048, 1536, 150, true},  // smallest HiDPI window above 160 ppi
+		{2047, 1536, 200, false},
+		{2560, 1440, 200, false}, // 1440 high is under 1536
+		{2560, 1600, 150, true},
+		{2880, 1800, 145, false}, // 145% is exactly 160 ppi, not above
+		{2880, 1800, 125, false},
+		{3200, 1800, 100, false},
+		{3840, 2160, 100, true}, // any density from 3840 x 2160
+		{3840, 2152, 100, false},
+		{2880, 1800, 0, false}, // unknown scale counts as 1x
+	}
+	for _, c := range cases {
+		if got := GuestStartsHiDPI(c.w, c.h, c.scale); got != c.want {
+			t.Errorf("GuestStartsHiDPI(%d, %d, %d%%) = %v, want %v", c.w, c.h, c.scale, got, c.want)
+		}
+	}
+}
+
 func TestRecommendDisplayPresets(t *testing.T) {
 	cases := []struct {
-		name    string
-		primary *DisplayInfo
-		wantRec string
-		wantHi  bool
+		name      string
+		primary   *DisplayInfo
+		wantRec   string
+		wantHi    bool
+		wantSizes []string
+		advice    string
 	}{
 		{
-			name:    "4K at 150%",
-			primary: &DisplayInfo{Width: 3840, Height: 2160, ScalePct: 150, Primary: true},
-			wantRec: "3840x2160",
-			wantHi:  true,
+			name:      "3072x1920 at 200%, as a Retina remote display",
+			primary:   &DisplayInfo{Width: 3072, Height: 1920, ScalePct: 200, WorkWidth: 3072, WorkHeight: 1824},
+			wantRec:   "2560x1600",
+			wantHi:    true,
+			wantSizes: []string{"2560x1600", "1920x1200", "1680x1050", "1280x800"},
 		},
 		{
-			name:    "2K 16:9 at 125%",
-			primary: &DisplayInfo{Width: 2560, Height: 1440, ScalePct: 125, Primary: true},
-			wantRec: "2560x1440",
-			wantHi:  false,
+			name:      "4K at 150%",
+			primary:   &DisplayInfo{Width: 3840, Height: 2160, ScalePct: 150, WorkWidth: 3840, WorkHeight: 2088},
+			wantRec:   "3200x1800",
+			wantHi:    true,
+			wantSizes: []string{"3200x1800", "2880x1620", "2560x1440", "1920x1080"},
 		},
 		{
-			name:    "2.5K 16:10 at 150%",
-			primary: &DisplayInfo{Width: 2560, Height: 1600, ScalePct: 150, Primary: true},
-			wantRec: "2560x1600",
-			wantHi:  true,
+			// No window fits 3840 x 2160, the one size HiDPI at 100%; full screen is.
+			name:      "4K at 100%",
+			primary:   &DisplayInfo{Width: 3840, Height: 2160, ScalePct: 100, WorkWidth: 3840, WorkHeight: 2112},
+			wantRec:   "3200x1800",
+			wantHi:    false,
+			wantSizes: []string{"3200x1800", "2880x1620", "2560x1440", "1920x1080"},
+			advice:    HiDPIAdviceFullscreen,
 		},
 		{
-			name:    "1080p at 100%",
-			primary: &DisplayInfo{Width: 1920, Height: 1080, ScalePct: 100, Primary: true},
-			wantRec: "1920x1080",
-			wantHi:  false,
+			name:      "2.5K 16:10 laptop at 150%",
+			primary:   &DisplayInfo{Width: 2560, Height: 1600, ScalePct: 150, WorkWidth: 2560, WorkHeight: 1528},
+			wantRec:   "1920x1200",
+			wantHi:    false,
+			wantSizes: []string{"1920x1200", "1680x1050", "1280x800"},
+			// The whole 2560 x 1600 screen is HiDPI at 150%.
+			advice: HiDPIAdviceFullscreen,
 		},
 		{
-			name:    "nil fallback",
-			primary: nil,
-			wantRec: "1920x1080",
-			wantHi:  false,
+			name:      "1080p at 100%, work area unknown",
+			primary:   &DisplayInfo{Width: 1920, Height: 1080, ScalePct: 100},
+			wantRec:   "1600x900",
+			wantHi:    false,
+			wantSizes: []string{"1600x900", "1280x720"},
+			advice:    HiDPIAdviceUnavailable,
+		},
+		{
+			name:      "2880x1800 laptop at 100%",
+			primary:   &DisplayInfo{Width: 2880, Height: 1800, ScalePct: 100, WorkWidth: 2880, WorkHeight: 1752},
+			wantRec:   "2560x1600",
+			wantHi:    false,
+			wantSizes: []string{"2560x1600", "1920x1200", "1680x1050", "1280x800"},
+			advice:    HiDPIAdviceScale,
+		},
+		{
+			name:      "nil fallback",
+			primary:   nil,
+			wantRec:   "1920x1080",
+			wantHi:    false,
+			wantSizes: []string{"1920x1080", "2560x1440", "2880x1800"},
 		},
 	}
 
@@ -54,23 +106,34 @@ func TestRecommendDisplayPresets(t *testing.T) {
 			if rec != tc.wantRec {
 				t.Fatalf("rec = %q, want %q", rec, tc.wantRec)
 			}
-			if len(presets) < 3 {
-				t.Fatalf("expected >= 3 presets, got %d", len(presets))
-			}
-			var foundRec bool
+			var sizes []string
+			recs := 0
 			for _, p := range presets {
+				sizes = append(sizes, p.Resolution)
+				var w, h int
+				_, _ = fmt.Sscanf(p.Resolution, "%dx%d", &w, &h)
+				scale := 0
+				if tc.primary != nil {
+					scale = tc.primary.ScalePct
+				}
+				if p.HiDPI != (tc.primary != nil && GuestStartsHiDPI(w, h, scale)) {
+					t.Errorf("%s HiDPI = %v disagrees with GuestStartsHiDPI", p.Resolution, p.HiDPI)
+				}
 				if p.Recommended {
-					foundRec = true
-					if p.Resolution != tc.wantRec {
-						t.Fatalf("recommended preset %q != %q", p.Resolution, tc.wantRec)
-					}
-					if p.HiDPI != tc.wantHi {
-						t.Fatalf("recommended preset HiDPI = %v, want %v", p.HiDPI, tc.wantHi)
+					recs++
+					if p.Resolution != tc.wantRec || p.HiDPI != tc.wantHi {
+						t.Errorf("recommended %s HiDPI=%v, want %s HiDPI=%v", p.Resolution, p.HiDPI, tc.wantRec, tc.wantHi)
 					}
 				}
 			}
-			if !foundRec {
-				t.Fatalf("no preset marked recommended")
+			if recs != 1 {
+				t.Errorf("%d presets recommended, want 1", recs)
+			}
+			if fmt.Sprint(sizes) != fmt.Sprint(tc.wantSizes) {
+				t.Errorf("sizes = %v, want %v", sizes, tc.wantSizes)
+			}
+			if got := HiDPIAdvice(tc.primary, presets); got != tc.advice {
+				t.Errorf("HiDPIAdvice = %q, want %q", got, tc.advice)
 			}
 		})
 	}

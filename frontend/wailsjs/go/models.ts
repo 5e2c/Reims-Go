@@ -56,6 +56,8 @@ export namespace host {
 	    scale_pct: number;
 	    refresh_hz?: number;
 	    primary: boolean;
+	    work_width?: number;
+	    work_height?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new DisplayInfo(source);
@@ -69,6 +71,8 @@ export namespace host {
 	        this.scale_pct = source["scale_pct"];
 	        this.refresh_hz = source["refresh_hz"];
 	        this.primary = source["primary"];
+	        this.work_width = source["work_width"];
+	        this.work_height = source["work_height"];
 	    }
 	}
 	export class DisplayPreset {
@@ -178,6 +182,7 @@ export namespace host {
 	    primary_display?: DisplayInfo;
 	    recommended_resolution?: string;
 	    display_presets?: DisplayPreset[];
+	    hidpi_advice?: string;
 	    audio: AudioInfo;
 	
 	    static createFrom(source: any = {}) {
@@ -218,6 +223,7 @@ export namespace host {
 	        this.primary_display = this.convertValues(source["primary_display"], DisplayInfo);
 	        this.recommended_resolution = source["recommended_resolution"];
 	        this.display_presets = this.convertValues(source["display_presets"], DisplayPreset);
+	        this.hidpi_advice = source["hidpi_advice"];
 	        this.audio = this.convertValues(source["audio"], AudioInfo);
 	    }
 	
@@ -392,11 +398,11 @@ export namespace main {
 	    root: string;
 	    selected: boolean;
 	    system: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DriveShareInfo(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.drive = source["drive"];
@@ -410,11 +416,11 @@ export namespace main {
 	    read_only: boolean;
 	    required_agent_version: number;
 	    drives: DriveShareInfo[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new DriveShareSettings(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.enabled = source["enabled"];
@@ -422,7 +428,7 @@ export namespace main {
 	        this.required_agent_version = source["required_agent_version"];
 	        this.drives = this.convertValues(source["drives"], DriveShareInfo);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

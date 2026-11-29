@@ -9,6 +9,7 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
+  hostDisplayDesc,
   recommendedDisplayPresets,
   recommendedMemoryGB,
   shortGPUName,
@@ -408,14 +409,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           {...rowProps('resolution')}
           error={issueOf('resolution') ?? (resBad ? tr('resInvalid') : undefined)}
           title={tr('resolution')}
-          desc={host.primary_display
-            ? tr('hostDisplayHint', {
-              w: host.primary_display.width,
-              h: host.primary_display.height,
-              scale: host.primary_display.scale_pct || 100,
-              rec: host.recommended_resolution || '1920x1080',
-            })
-            : undefined}
+          desc={hostDisplayDesc(host, tr)}
           block={
             <>
               <OptionCards

@@ -15,7 +15,7 @@ var (
 	procGetDC               = user32.NewProc("GetDC")
 	procReleaseDC           = user32.NewProc("ReleaseDC")
 
-	gdi32            = syscall.NewLazyDLL("gdi32.dll")
+	gdi32             = syscall.NewLazyDLL("gdi32.dll")
 	procGetDeviceCaps = gdi32.NewProc("GetDeviceCaps")
 
 	shcore               = syscall.NewLazyDLL("shcore.dll")
@@ -34,11 +34,11 @@ type winRect struct {
 }
 
 type monitorInfoExW struct {
-	Size      uint32
-	Monitor   winRect
-	Work      winRect
-	Flags     uint32
-	Device    [32]uint16
+	Size    uint32
+	Monitor winRect
+	Work    winRect
+	Flags   uint32
+	Device  [32]uint16
 }
 
 type devModeW struct {
@@ -116,13 +116,22 @@ func probeDisplays() []DisplayInfo {
 		}
 
 		if w > 0 && h > 0 {
+			// The work area in the same units as the monitor rectangle (pixels for a
+			// DPI-aware process, scaled points otherwise), carried over to w x h.
+			var workW, workH int
+			if monW, monH := int(mi.Monitor.Right-mi.Monitor.Left), int(mi.Monitor.Bottom-mi.Monitor.Top); monW > 0 && monH > 0 {
+				workW = int(mi.Work.Right-mi.Work.Left) * w / monW
+				workH = int(mi.Work.Bottom-mi.Work.Top) * h / monH
+			}
 			displays = append(displays, DisplayInfo{
-				Name:      name,
-				Width:     w,
-				Height:    h,
-				ScalePct:  scalePct,
-				RefreshHz: refresh,
-				Primary:   mi.Flags&monitorInfoPrimary != 0,
+				Name:       name,
+				Width:      w,
+				Height:     h,
+				ScalePct:   scalePct,
+				RefreshHz:  refresh,
+				Primary:    mi.Flags&monitorInfoPrimary != 0,
+				WorkWidth:  workW,
+				WorkHeight: workH,
 			})
 		}
 		return 1

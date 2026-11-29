@@ -13,14 +13,19 @@ type DisplayInfo struct {
 	ScalePct  int    `json:"scale_pct"` // Windows DPI scaling percentage, e.g. 100, 125, 150, 200
 	RefreshHz int    `json:"refresh_hz,omitempty"`
 	Primary   bool   `json:"primary"`
+	// WorkWidth and WorkHeight are the work area (the screen less the taskbar) in
+	// pixels; 0 where unknown.
+	WorkWidth  int `json:"work_width,omitempty"`
+	WorkHeight int `json:"work_height,omitempty"`
 }
 
 // DisplayPreset is a suggested macOS VM resolution option tailored to the host monitor.
 type DisplayPreset struct {
-	Resolution  string `json:"resolution"`
-	Label       string `json:"label"`
-	HiDPI       bool   `json:"hidpi"`
-	Recommended bool   `json:"recommended,omitempty"`
+	Resolution string `json:"resolution"`
+	Label      string `json:"label"`
+	// HiDPI: macOS starts this window size HiDPI on the primary screen (GuestStartsHiDPI).
+	HiDPI       bool `json:"hidpi"`
+	Recommended bool `json:"recommended,omitempty"`
 }
 
 // PrimaryDisplayOf picks the primary monitor (or the first detected monitor).
@@ -38,139 +43,148 @@ func PrimaryDisplayOf(displays []DisplayInfo) *DisplayInfo {
 	return nil
 }
 
-// RecommendDisplayPresets computes crisp 1x / 2x HiDPI resolution presets
-// based on the host primary monitor's physical pixel dimensions and Windows DPI scaling.
+// When an x86-64 macOS guest on reims-vgpu starts its desktop HiDPI. Upstream
+// steelbrain/reims-vgpu 3731afd, guest/kext/src/RgfxDisplayIdentity.hpp:33-41
+// and 68-79, crates/reims-vgpu-window/features.md:138-150:
+//   - the display has 110 pixels per inch a point at the host screen's scale;
+//   - it starts HiDPI from a window of 2048 x 1536 pixels above 160 pixels per
+//     inch, which is a screen at 150% or more (145% gives exactly 160);
+//   - and from 3840 x 2160 pixels at any scale.
+//
+// On Windows the window's points are the screen's pixels
+// (crates/reims-vgpu-window/src/geometry.rs:68-73), so --resolution is the
+// window's size in pixels and a borderless window is the screen's.
+const (
+	guestPointsPerInch    = 110
+	guestHiDPIMinPPI      = 160
+	guestHiDPIMinWidth    = 2048
+	guestHiDPIMinHeight   = 1536
+	guestHiDPIAnyWidth    = 3840
+	guestHiDPIAnyHeight   = 2160
+	windowTitleBarPoints  = 32 // a window's title bar and frame, in Windows points
+	defaultTaskbarPoints  = 48 // used where the work area is unknown
+	maxDisplayPresetCount = 4
+)
+
+// guestPixelsPerInch mirrors rgfxDisplayPixelsPerInch for a screen at scalePct.
+func guestPixelsPerInch(scalePct int) int {
+	if scalePct <= 0 {
+		return guestPointsPerInch
+	}
+	scale120ths := (scalePct*120 + 50) / 100
+	return (guestPointsPerInch*scale120ths + 60) / 120
+}
+
+// GuestStartsHiDPI reports whether macOS starts HiDPI in a reims-vgpu window of
+// w x h pixels on a host screen at scalePct.
+func GuestStartsHiDPI(w, h, scalePct int) bool {
+	if w >= guestHiDPIAnyWidth && h >= guestHiDPIAnyHeight {
+		return true
+	}
+	return guestPixelsPerInch(scalePct) > guestHiDPIMinPPI && w >= guestHiDPIMinWidth && h >= guestHiDPIMinHeight
+}
+
+// FullscreenStartsHiDPI reports whether a borderless window, which fills the
+// screen, starts macOS HiDPI on d.
+func FullscreenStartsHiDPI(d *DisplayInfo) bool {
+	if d == nil || d.Width <= 0 || d.Height <= 0 {
+		return false
+	}
+	return GuestStartsHiDPI(d.Width, d.Height, d.ScalePct)
+}
+
+// What HiDPIAdvice returns.
+const (
+	HiDPIAdviceFullscreen  = "fullscreen"  // a borderless window is HiDPI
+	HiDPIAdviceScale       = "scale"       // the screen would be at 150% Windows scaling
+	HiDPIAdviceUnavailable = "unavailable" // too few pixels at any scale
+)
+
+// HiDPIAdvice says how to get a HiDPI desktop on d when none of presets is
+// one, and "" when one is or nothing is known about d.
+func HiDPIAdvice(d *DisplayInfo, presets []DisplayPreset) string {
+	if d == nil || d.Width <= 0 || d.Height <= 0 {
+		return ""
+	}
+	for _, p := range presets {
+		if p.HiDPI {
+			return ""
+		}
+	}
+	switch {
+	case FullscreenStartsHiDPI(d):
+		return HiDPIAdviceFullscreen
+	case d.ScalePct < 150 && GuestStartsHiDPI(d.Width, d.Height, 150):
+		return HiDPIAdviceScale
+	default:
+		return HiDPIAdviceUnavailable
+	}
+}
+
+var (
+	presetSizes16x9  = [][2]int{{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {2880, 1620}, {3200, 1800}, {3840, 2160}}
+	presetSizes16x10 = [][2]int{{1280, 800}, {1680, 1050}, {1920, 1200}, {2560, 1600}, {2880, 1800}, {3840, 2400}}
+)
+
+// RecommendDisplayPresets lists window sizes that fit the primary screen's
+// work area below a title bar, largest first, each marked HiDPI where macOS
+// starts it so there. The recommended one is the largest HiDPI size, else the
+// largest size: text on a 1x macOS desktop is visibly rough, as macOS has no
+// subpixel antialiasing.
 func RecommendDisplayPresets(primary *DisplayInfo) ([]DisplayPreset, string) {
 	if primary == nil || primary.Width <= 0 || primary.Height <= 0 {
-		presets := []DisplayPreset{
+		// Nothing known about the screen: no size can be called HiDPI.
+		return []DisplayPreset{
 			{Resolution: "1920x1080", Label: "1920 × 1080", Recommended: true},
 			{Resolution: "2560x1440", Label: "2560 × 1440"},
-			{Resolution: "2880x1800", Label: "2880 × 1800", HiDPI: true},
-			{Resolution: "3840x2160", Label: "3840 × 2160", HiDPI: true},
-		}
-		return presets, "1920x1080"
+			{Resolution: "2880x1800", Label: "2880 × 1800"},
+		}, "1920x1080"
 	}
 
-	w, h := primary.Width, primary.Height
 	scale := primary.ScalePct
 	if scale <= 0 {
 		scale = 100
 	}
-	aspect := float64(w) / float64(h)
-	is16by10 := math.Abs(aspect-1.6) < 0.08
-
-	type cand struct {
-		res   string
-		label string
-		hidpi bool
+	usableW, usableH := primary.WorkWidth, primary.WorkHeight
+	if usableW <= 0 || usableH <= 0 {
+		usableW = primary.Width
+		usableH = primary.Height - defaultTaskbarPoints*scale/100
 	}
+	usableH -= windowTitleBarPoints * scale / 100
 
-	var list []cand
-	var rec string
-
-	add := func(res string, hidpi bool) {
-		for _, existing := range list {
-			if existing.res == res {
-				return
-			}
-		}
-		var cw, ch int
-		_, _ = fmt.Sscanf(res, "%dx%d", &cw, &ch)
-		lbl := res
-		if cw > 0 && ch > 0 {
-			lbl = fmt.Sprintf("%d × %d", cw, ch)
-		}
-		list = append(list, cand{res: res, label: lbl, hidpi: hidpi})
+	sizes := presetSizes16x9
+	if math.Abs(float64(primary.Width)/float64(primary.Height)-1.6) < 0.08 {
+		sizes = presetSizes16x10
 	}
-
-	switch {
-	case w >= 3440:
-		// 4K / ultrawide 4K host: 3840x2160 gives razor-sharp 2x HiDPI (1920x1080 logical).
-		rec = "3840x2160"
-		add("3840x2160", true)
-		add("2880x1800", true)
-		add("2560x1440", scale >= 150)
-		add("1920x1080", false)
-	case w >= 2880:
-		// 3K / 2880x1800 laptop or 3200x1800 display.
-		if is16by10 {
-			rec = "2880x1800"
-			add("2880x1800", true)
-			add("2560x1600", scale >= 150)
-			add("2560x1440", false)
-			add("1920x1080", false)
-		} else {
-			rec = "2560x1440"
-			add("2560x1440", scale >= 150)
-			add("2880x1800", true)
-			add("3840x2160", true)
-			add("1920x1080", false)
-		}
-	case w >= 2560:
-		// 2K / QHD (2560x1440 or 2560x1600): match aspect ratio cleanly.
-		if is16by10 {
-			rec = "2560x1600"
-			add("2560x1600", scale >= 150)
-			add("2880x1800", true)
-			add("2560x1440", false)
-			add("1920x1080", false)
-		} else {
-			rec = "2560x1440"
-			add("2560x1440", scale >= 150)
-			add("2880x1800", true)
-			add("1920x1080", false)
-			add("3840x2160", true)
-		}
-	case w >= 1920:
-		// 1080p / 1920x1200 display.
-		if is16by10 {
-			rec = "1920x1200"
-			add("1920x1200", false)
-			add("1920x1080", false)
-			add("2560x1600", true)
-			add("2880x1800", true)
-		} else {
-			rec = "1920x1080"
-			add("1920x1080", false)
-			add("2560x1440", true)
-			add("2880x1800", true)
-			add("1600x900", false)
-		}
-	default:
-		// Smaller laptops (e.g., 1366x768 or 1600x900).
-		rec = "1600x900"
-		if w >= 1280 && h >= 720 {
-			native := fmt.Sprintf("%dx%d", w, h)
-			rec = native
-			add(native, false)
-		}
-		add("1600x900", false)
-		add("1920x1080", false)
-	}
-
-	// If host native resolution is standard even dimensions and not yet listed, offer it too.
-	if w >= 1280 && h >= 720 && w%2 == 0 && h%2 == 0 {
-		native := fmt.Sprintf("%dx%d", w, h)
-		hasNative := false
-		for _, c := range list {
-			if c.res == native {
-				hasNative = true
-				break
-			}
-		}
-		if !hasNative && len(list) < 5 {
-			list = append(list, cand{res: native, label: fmt.Sprintf("%d × %d", w, h), hidpi: scale >= 150})
+	var fit [][2]int
+	for i := len(sizes) - 1; i >= 0; i-- {
+		if sizes[i][0] <= usableW && sizes[i][1] <= usableH {
+			fit = append(fit, sizes[i])
 		}
 	}
+	if len(fit) == 0 {
+		fit = [][2]int{sizes[0]} // a screen smaller than every size: the window shrinks to fit
+	}
+	if len(fit) > maxDisplayPresetCount {
+		fit = fit[:maxDisplayPresetCount]
+	}
 
-	out := make([]DisplayPreset, 0, len(list))
-	for _, c := range list {
+	out := make([]DisplayPreset, 0, len(fit))
+	rec := -1
+	for i, sz := range fit {
+		hidpi := GuestStartsHiDPI(sz[0], sz[1], scale)
+		if hidpi && rec < 0 {
+			rec = i
+		}
 		out = append(out, DisplayPreset{
-			Resolution:  c.res,
-			Label:       c.label,
-			HiDPI:       c.hidpi,
-			Recommended: c.res == rec,
+			Resolution: fmt.Sprintf("%dx%d", sz[0], sz[1]),
+			Label:      fmt.Sprintf("%d × %d", sz[0], sz[1]),
+			HiDPI:      hidpi,
 		})
 	}
-	return out, rec
+	if rec < 0 {
+		rec = 0
+	}
+	out[rec].Recommended = true
+	return out, out[rec].Resolution
 }
