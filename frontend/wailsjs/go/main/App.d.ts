@@ -72,6 +72,8 @@ export function ListOfflineReleases():Promise<Array<installer.Release>>;
 
 export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
 
+export function OpenProcessorScheduling():Promise<void>;
+
 export function OpenSharedFolder(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;

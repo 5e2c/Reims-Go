@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -616,6 +617,19 @@ func (a *App) PickFile(title, pattern string) (string, error) {
 func (a *App) EnableWHPX() error {
 	a.emitLog("host", "Requesting Windows UAC to enable HypervisorPlatform...")
 	return host.EnableWHPXElevated()
+}
+
+// OpenProcessorScheduling opens Windows' Performance Options as administrator
+// (one UAC prompt) for the processor scheduling choice. Declining the prompt
+// is not an error.
+func (a *App) OpenProcessorScheduling() error {
+	a.emitLog("host", "Requesting Windows UAC to open Performance Options (processor scheduling)...")
+	err := host.OpenPerformanceOptionsElevated()
+	if errors.Is(err, host.ErrElevationDeclined) {
+		a.emitLog("host", "UAC prompt declined; Performance Options not opened")
+		return nil
+	}
+	return err
 }
 
 func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {

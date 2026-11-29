@@ -184,6 +184,7 @@ export namespace host {
 	    display_presets?: DisplayPreset[];
 	    hidpi_advice?: string;
 	    fullscreen_hidpi: boolean;
+	    processor_scheduling?: string;
 	    audio: AudioInfo;
 	
 	    static createFrom(source: any = {}) {
@@ -226,6 +227,7 @@ export namespace host {
 	        this.display_presets = this.convertValues(source["display_presets"], DisplayPreset);
 	        this.hidpi_advice = source["hidpi_advice"];
 	        this.fullscreen_hidpi = source["fullscreen_hidpi"];
+	        this.processor_scheduling = source["processor_scheduling"];
 	        this.audio = this.convertValues(source["audio"], AudioInfo);
 	    }
 	

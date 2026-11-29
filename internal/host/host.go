@@ -71,8 +71,9 @@ type Report struct {
 	PrimaryDisplay            *DisplayInfo     `json:"primary_display,omitempty"`
 	RecommendedResolution     string           `json:"recommended_resolution,omitempty"`
 	DisplayPresets            []DisplayPreset  `json:"display_presets,omitempty"`
-	HiDPIAdvice               string           `json:"hidpi_advice,omitempty"` // how to reach HiDPI when no preset does (display.go)
-	FullscreenHiDPI           bool             `json:"fullscreen_hidpi"`       // a borderless window on the primary screen is HiDPI
+	HiDPIAdvice               string           `json:"hidpi_advice,omitempty"`         // how to reach HiDPI when no preset does (display.go)
+	FullscreenHiDPI           bool             `json:"fullscreen_hidpi"`               // a borderless window on the primary screen is HiDPI
+	ProcessorScheduling       string           `json:"processor_scheduling,omitempty"` // "programs" or "background" (scheduling.go)
 	Audio                     AudioInfo        `json:"audio"`
 }
 

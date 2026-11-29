@@ -105,6 +105,7 @@ func Inspect(dataRoot string) Report {
 	rep.DisplayPresets, rep.RecommendedResolution = RecommendDisplayPresets(rep.PrimaryDisplay)
 	rep.HiDPIAdvice = HiDPIAdvice(rep.PrimaryDisplay, rep.DisplayPresets)
 	rep.FullscreenHiDPI = FullscreenStartsHiDPI(rep.PrimaryDisplay)
+	rep.ProcessorScheduling = probeProcessorScheduling()
 	rep.Audio = ProbeAudio()
 	return rep
 }

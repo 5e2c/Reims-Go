@@ -22,6 +22,7 @@ interface Props {
 export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
+  const [openingSched, setOpeningSched] = useState(false)
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateErr, setUpdateErr] = useState('')
@@ -69,6 +70,14 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
     setEnabling(true)
     await guard(() => api.EnableWHPX())()
     setEnabling(false)
+  }
+
+  // One UAC prompt, then Windows' own Performance Options; the choice shows
+  // here on the next refresh.
+  const openScheduling = async () => {
+    setOpeningSched(true)
+    await guard(() => api.OpenProcessorScheduling())()
+    setOpeningSched(false)
   }
 
   const pickDataRoot = guard(async () => {
@@ -287,6 +296,20 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
                     ? tr('optDiscreteGpuIntegrated', { name: gpuOpt.detail ?? '' })
                     : tr('optDiscreteGpuUnavailable')}
               </div>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">
+                {tr('optSchedTitle')}
+                {host.processor_scheduling && (
+                  <span className="badge">{tr(host.processor_scheduling === 'background' ? 'optSchedBackground' : 'optSchedPrograms')}</span>
+                )}
+              </div>
+              <div className="row-sub">{tr('optSchedSub')}</div>
+            </div>
+            <div className="row-right">
+              <Button busy={openingSched} onClick={openScheduling}>{tr('optSchedOpen')}</Button>
             </div>
           </div>
         </div>

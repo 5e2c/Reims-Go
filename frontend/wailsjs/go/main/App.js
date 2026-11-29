@@ -134,6 +134,10 @@ export function ListRemoteRuntimes() {
   return window['go']['main']['App']['ListRemoteRuntimes']();
 }
 
+export function OpenProcessorScheduling() {
+  return window['go']['main']['App']['OpenProcessorScheduling']();
+}
+
 export function OpenSharedFolder(arg1) {
   return window['go']['main']['App']['OpenSharedFolder'](arg1);
 }
