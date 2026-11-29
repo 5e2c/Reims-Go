@@ -25,11 +25,10 @@ export const SendTextDialog: React.FC<Props> = ({ locale, vmName, guestToolsConn
             <Alert.Description className="dialog-desc">
               {t(locale, guestToolsConnected ? 'sendTextDesc' : 'sendTextDescNoGT')}
             </Alert.Description>
-            <div className="field" style={{ marginTop: 10 }}>
+            <div className="field field-spaced">
               <textarea
-                className="input"
+                className="input textarea"
                 rows={4}
-                style={{ height: 'auto', minHeight: 88, resize: 'vertical', padding: '8px 10px', lineHeight: 1.5 }}
                 placeholder={t(locale, 'sendTextPlaceholder')}
                 value={text}
                 onChange={(e) => setText(e.target.value)}

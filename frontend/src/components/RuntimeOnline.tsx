@@ -4,6 +4,7 @@ import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { InstalledRuntime, Locale, RemoteRuntime, RuntimeSource, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
+import { Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 
 interface Props {
@@ -58,8 +59,12 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, source, instal
   if (running && task) {
     sub = (
       <div className="row-sub task-inline">
-        <LoaderCircle size={14} className="spin" />
-        {task.percent >= 0 && <span className="progress"><div style={{ width: `${task.percent}%` }} /></span>}
+        <LoaderCircle size={14} className="spin" aria-hidden="true" />
+        {task.percent >= 0 && (
+          <span className="progress" aria-hidden="true">
+            <span className="progress-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, task.percent / 100))})` }} />
+          </span>
+        )}
         <span>{task.percent >= 0 ? `${Math.floor(task.percent)}%` : ''} {taskDetail(task)}</span>
       </div>
     )
@@ -116,18 +121,15 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, source, instal
           <div className="row-sub">{tr('runtimeSourceHint')}</div>
         </div>
         <div className="row-right">
-          <div className="segmented" role="group" aria-label={tr('runtimeSource')}>
-            {(['auto', 'github', 'gitcode'] as RuntimeSource[]).map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={source === s}
-                onClick={() => onSource(s)}
-              >
-                {tr(`runtimeSource_${s}` as I18nKey)}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label={tr('runtimeSource')}
+            value={source}
+            onChange={onSource}
+            options={(['auto', 'github', 'gitcode'] as RuntimeSource[]).map((s) => ({
+              value: s,
+              label: tr(`runtimeSource_${s}` as I18nKey),
+            }))}
+          />
         </div>
       </div>
       <div className="row">
@@ -136,15 +138,7 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, source, instal
           <div className="row-sub">{tr('runtimeAlphaHint')}</div>
         </div>
         <div className="row-right">
-          <label className="switch">
-            <input
-              type="checkbox"
-              aria-label={tr('runtimeAlpha')}
-              checked={channel === 'alpha'}
-              onChange={(e) => onChannel(e.target.checked)}
-            />
-            <span className="slider" />
-          </label>
+          <Switch label={tr('runtimeAlpha')} checked={channel === 'alpha'} onChange={onChannel} />
         </div>
       </div>
     </>

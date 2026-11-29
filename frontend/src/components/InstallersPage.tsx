@@ -1,4 +1,4 @@
-import { Download, LoaderCircle, Pause, Plus, RefreshCw, Trash } from 'lucide-react'
+import { AlertTriangle, Download, LoaderCircle, Package, Pause, Plus, RefreshCw, Trash } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
@@ -65,10 +65,28 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
 
   const progress = (task: Task) => (
     <span className="task-inline row-sub">
-      <LoaderCircle size={14} className="spin" />
-      {task.percent >= 0 && <span className="progress"><div style={{ width: `${task.percent}%` }} /></span>}
+      <LoaderCircle size={14} className="spin" aria-hidden="true" />
+      {task.percent >= 0 && (
+        <span className="progress" aria-hidden="true">
+          <span className="progress-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, task.percent / 100))})` }} />
+        </span>
+      )}
       <span>{task.percent >= 0 ? `${Math.floor(task.percent)}%` : ''} {taskDetail(task)}</span>
     </span>
+  )
+
+  const skeleton = (rows: number, label?: string) => (
+    <div className="skeleton-list" role="status" aria-label={label}>
+      {Array.from({ length: rows }).map((_, i) => (
+        <div className="skeleton-row" key={i} aria-hidden="true">
+          <div className="skeleton-stack">
+            <div className="skeleton-bar w-title" />
+            <div className="skeleton-bar w-sub" />
+          </div>
+          <div className="skeleton-bar w-btn" />
+        </div>
+      ))}
+    </div>
   )
 
   return (
@@ -82,12 +100,16 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
 
       <section className="section">
         <div className="section-title">{tr('installersDownloaded')}</div>
+        {cached === null ? (
+          skeleton(2, tr('installersDownloaded'))
+        ) : cached.length === 0 ? (
+          <div className="empty-panel">
+            <Package size={22} aria-hidden="true" />
+            <span>{tr('installersEmpty')}</span>
+          </div>
+        ) : (
         <div className="list">
-          {cached === null ? (
-            <div className="row"><span className="row-sub">…</span></div>
-          ) : cached.length === 0 ? (
-            <div className="row"><span className="row-sub">{tr('installersEmpty')}</span></div>
-          ) : cached.map((c) => {
+          {cached.map((c) => {
             const task = c.version ? running(c.version) : undefined
             return (
               <div className="row" key={c.name}>
@@ -126,16 +148,26 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
             )
           })}
         </div>
+        )}
       </section>
 
       <section className="section">
         <div className="section-title">{tr('installersAvailable')}</div>
+        {releasesErr ? (
+          <div className="notice notice-error" role="alert">
+            <span className="notice-main">
+              <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+              <span>{tr('offlineListFailed')}：{releasesErr}</span>
+            </span>
+          </div>
+        ) : releases === null ? (
+          <>
+            {skeleton(3, tr('offlineLoading'))}
+            <span className="hint">{tr('offlineLoading')}</span>
+          </>
+        ) : (
         <div className="list">
-          {releasesErr ? (
-            <div className="row"><span className="row-sub">{tr('offlineListFailed')}：{releasesErr}</span></div>
-          ) : releases === null ? (
-            <div className="row"><span className="row-sub">{tr('offlineLoading')}</span></div>
-          ) : releases.map((r) => {
+          {releases.map((r) => {
             const task = running(r.version)
             const done = isDownloaded(r.version)
             const short = !done && !task && host.free_disk_gb > 0 && host.free_disk_gb * 1e9 < needBytes(r)
@@ -166,6 +198,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
             )
           })}
         </div>
+        )}
         <span className="hint">{tr('installersHint')}</span>
       </section>
     </div>

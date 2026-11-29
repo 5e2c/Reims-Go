@@ -24,12 +24,14 @@ export const CloneDialog: React.FC<Props> = ({ locale, sourceName, defaultCloneN
             <Alert.Description className="dialog-desc">
               {t(locale, 'cloneDesc')}
             </Alert.Description>
-            <div className="field" style={{ marginTop: 10 }}>
+            <div className="field field-spaced">
               <label className="field-label" htmlFor="clone-name">{t(locale, 'cloneNameLabel')}</label>
               <input
                 id="clone-name"
                 className="input mono"
                 value={cloneName}
+                spellCheck={false}
+                autoComplete="off"
                 onChange={(e) => setCloneName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && trimmed) onConfirm(trimmed) }}
                 autoFocus

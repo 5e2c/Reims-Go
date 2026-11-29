@@ -44,7 +44,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       aria-busy={busy || undefined}
       {...rest}
     >
-      {busy ? <LoaderCircle size={14} className="spin" /> : icon}
+      {busy ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : icon}
       {children}
     </button>
   ),
@@ -73,7 +73,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         aria-busy={busy || undefined}
         {...rest}
       >
-        {busy ? <LoaderCircle size={16} className="spin" /> : icon}
+        {busy ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : icon}
       </button>
     </Tip>
   ),

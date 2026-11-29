@@ -6,6 +6,7 @@ const dict = {
   'zh-CN': {
     // Shell
     sidebarVMs: '虚拟机',
+    sidebarSystem: '系统',
     sidebarHost: '宿主与运行时',
     sidebarInstallers: '安装包',
     installersTitle: '安装包',
@@ -28,6 +29,13 @@ const dict = {
     minimize: '最小化',
     maximize: '最大化',
     closeWindow: '关闭',
+    themeSwitchDark: '切换深色外观',
+    themeSwitchLight: '切换浅色外观',
+    copyTechInfo: '复制技术信息',
+    resizeLogPanel: '拖动调整日志高度',
+    logButton: '日志',
+    statusBarWhpxReady: 'WHPX 硬件加速 · 就绪',
+    statusBarNeedsAction: '宿主环境需要处理',
 
     // Actions
     newVM: '新建虚拟机',
@@ -533,6 +541,7 @@ const dict = {
   },
   'en-US': {
     sidebarVMs: 'Virtual machines',
+    sidebarSystem: 'System',
     sidebarHost: 'Host & runtime',
     sidebarInstallers: 'Installers',
     installersTitle: 'Installers',
@@ -555,6 +564,13 @@ const dict = {
     minimize: 'Minimize',
     maximize: 'Maximize',
     closeWindow: 'Close',
+    themeSwitchDark: 'Switch to dark appearance',
+    themeSwitchLight: 'Switch to light appearance',
+    copyTechInfo: 'Copy technical details',
+    resizeLogPanel: 'Drag to resize log panel',
+    logButton: 'Logs',
+    statusBarWhpxReady: 'WHPX acceleration · Ready',
+    statusBarNeedsAction: 'Host needs attention',
 
     newVM: 'New virtual machine',
     start: 'Start',

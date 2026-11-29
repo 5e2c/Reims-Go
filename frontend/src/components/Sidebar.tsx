@@ -80,6 +80,7 @@ export const Sidebar: React.FC<Props> = ({ locale, vms, transitions, selected, h
             return item(vm.name, vm.name, <Monitor size={13} />, 'nav-icon-vm', t(locale, `state_${st}` as I18nKey), statusKind(st))
           })}
           <div className="sidebar-sep" role="presentation" />
+          <div className="sidebar-section-label" aria-hidden="true">{t(locale, 'sidebarSystem')}</div>
           {item(
             INSTALLERS_ID,
             t(locale, 'sidebarInstallers'),

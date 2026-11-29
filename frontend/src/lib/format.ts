@@ -118,6 +118,19 @@ export function formatBytes(bytes: number): string {
   return `${v.toFixed(digits)} ${units[i]}`
 }
 
+/** Compact "54 / 128 GB" when both are gigabytes, falling back to full units. */
+export function formatDiskUsage(actual: number, virtual: number): string {
+  const GiB = 1024 ** 3
+  if (actual >= GiB && virtual >= GiB && virtual < 1024 * GiB) {
+    const a = actual / GiB
+    const v = virtual / GiB
+    const aStr = a >= 10 ? Math.round(a).toString() : a.toFixed(1)
+    const vStr = Math.round(v).toString()
+    return `${aStr} / ${vStr} GB`
+  }
+  return `${formatBytes(actual)} / ${formatBytes(virtual)}`
+}
+
 export function formatUptime(sec: number, locale: Locale): string {
   if (!sec || sec <= 0) return '—'
   const h = Math.floor(sec / 3600)

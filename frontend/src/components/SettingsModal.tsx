@@ -588,10 +588,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               </div>
               <div className="hstack">
                 <input
-                  className="input mono"
-                  style={{ maxWidth: 140 }}
+                  className="input mono input-compact"
                   aria-label={tr('diskResizeTitle')}
                   value={resizeInput}
+                  spellCheck={false}
+                  autoComplete="off"
                   disabled={running || !!diskOpBusy}
                   onChange={(e) => setResizeInput(e.target.value)}
                   placeholder="+64G / 256G"
@@ -608,7 +609,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               {resizeResult && (
                 <div className="notice">
                   <div>{tr('diskResizeDone', { size: formatBytes(resizeResult.new_virtual_bytes) })}</div>
-                  <div className="cmd-line" style={{ marginTop: 6 }}>
+                  <div className="cmd-line cmd-line-spaced">
                     <code>{resizeResult.guest_expand_cmd}</code>
                     {onCopy && (
                       <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(resizeResult.guest_expand_cmd)} />

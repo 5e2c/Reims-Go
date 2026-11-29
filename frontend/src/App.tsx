@@ -17,7 +17,7 @@ import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './
 import { LogLine, appendLog } from './lib/logs'
 import { currentTask, upsertTask } from './lib/tasks'
 import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail, VMStats } from './types'
-import { TooltipProvider } from './ui/controls'
+import { Tip, TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { api, events } from './wails'
 import { WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
@@ -60,13 +60,36 @@ export const App: React.FC = () => {
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
   const [loadError, setLoadError] = useState('')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try { return localStorage.getItem('reims-go-theme') === 'dark' ? 'dark' : 'light' } catch { return 'light' }
+    try {
+      const saved = localStorage.getItem('reims-go-theme')
+      if (saved === 'dark' || saved === 'light') return saved
+    } catch {}
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    try { localStorage.setItem('reims-go-theme', theme) } catch {}
   }, [theme])
+
+  // Follow system appearance automatically unless the user has explicitly toggled it.
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!mq) return
+    const onChange = (e: MediaQueryListEvent) => {
+      try { if (localStorage.getItem('reims-go-theme')) return } catch {}
+      setTheme(e.matches ? 'dark' : 'light')
+    }
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const toggleTheme = () => {
+    setTheme((cur) => {
+      const next = cur === 'light' ? 'dark' : 'light'
+      try { localStorage.setItem('reims-go-theme', next) } catch {}
+      return next
+    })
+  }
 
   const [logsOpen, setLogsOpen] = useState(false)
   const [logTab, setLogTab] = useState<LogTab>('app')
@@ -467,19 +490,20 @@ export const App: React.FC = () => {
             Reims-Go
           </div>
           <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="theme-toggle"
-              aria-label={theme === 'light' ? 'Dark mode' : 'Light mode'}
-              title={theme === 'light' ? '切换深色外观' : '切换浅色外观'}
-              onClick={() => setTheme((cur) => (cur === 'light' ? 'dark' : 'light'))}
-            >
-              {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
-            </button>
+            <Tip label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}>
+              <button
+                type="button"
+                className="theme-toggle"
+                aria-label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}
+                onClick={toggleTheme}
+              >
+                {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
+              </button>
+            </Tip>
             <div className="win-controls">
-              <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => WindowMinimise()}><Minus size={14} /></button>
-              <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => WindowToggleMaximise()}><Square size={12} /></button>
-              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => api.RequestClose()}><X size={15} /></button>
+              <button type="button" className="win-btn" aria-label={tr('minimize')} onClick={() => WindowMinimise()}><Minus size={14} aria-hidden="true" /></button>
+              <button type="button" className="win-btn" aria-label={tr('maximize')} onClick={() => WindowToggleMaximise()}><Square size={12} aria-hidden="true" /></button>
+              <button type="button" className="win-btn close" aria-label={tr('closeWindow')} onClick={() => api.RequestClose()}><X size={15} aria-hidden="true" /></button>
             </div>
           </div>
         </header>
@@ -583,27 +607,31 @@ export const App: React.FC = () => {
                 />
               )}
             </div>
-
-            <LogPanel
-              locale={locale}
-              open={logsOpen}
-              onToggle={toggleLogs}
-              tab={selectedVM ? logTab : 'app'}
-              onTab={(tab) => { setLogTab(tab); if (tab === 'serial') loadSerial(); if (tab === 'qemu') loadQemu() }}
-              lines={logLines}
-              unseenErrors={unseenErrors}
-              onClear={() => setLogLines([])}
-              serialText={serialLog}
-              qemuText={qemuLog}
-              showSerial={!!selectedVM}
-              onRefreshSerial={() => loadSerial()}
-              onRefreshQemu={() => loadQemu()}
-              task={activeTask}
-              runningTasks={runningTasks}
-              onCancelTask={cancelTask}
-            />
           </main>
         </div>
+        )}
+
+        {!showSetup && (
+          <LogPanel
+            locale={locale}
+            open={logsOpen}
+            onToggle={toggleLogs}
+            tab={selectedVM ? logTab : 'app'}
+            onTab={(tab) => { setLogTab(tab); if (tab === 'serial') loadSerial(); if (tab === 'qemu') loadQemu() }}
+            lines={logLines}
+            unseenErrors={unseenErrors}
+            onClear={() => setLogLines([])}
+            serialText={serialLog}
+            qemuText={qemuLog}
+            showSerial={!!selectedVM}
+            onRefreshSerial={() => loadSerial()}
+            onRefreshQemu={() => loadQemu()}
+            task={activeTask}
+            runningTasks={runningTasks}
+            onCancelTask={cancelTask}
+            statusText={state ? tr(hostReady ? 'statusBarWhpxReady' : 'statusBarNeedsAction') : ''}
+            statusWarn={!!state && !hostReady}
+          />
         )}
 
         {showWizard && state && (

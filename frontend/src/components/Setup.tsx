@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { AppState, DataRootCheck, DataRootChoice, Locale, RuntimeSource, Task } from '../types'
 import { Button } from '../ui/controls'
+import { Segmented } from '../ui/settings'
 import { recommendedMemoryGB, shortGPUName } from '../lib/format'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
@@ -121,6 +122,8 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
               aria-label={tr('setupOther')}
               value={custom}
               placeholder="D:\VMs\reims-go"
+              spellCheck={false}
+              autoComplete="off"
               autoFocus
               onFocus={() => custom && setSelected(custom)}
               onChange={(e) => { setCustom(e.target.value); setSelected(e.target.value.trim()) }}
@@ -139,10 +142,15 @@ const FolderStep: React.FC<StepProps> = ({ locale, tr, onLocale, onFolderDone, o
         <div className="hint">{tr('setupFree', { n: check.free_gb.toFixed(0) })}</div>
       )}
       <div className="setup-foot">
-        <div className="segmented" role="group" aria-label={tr('language')}>
-          <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onLocale('zh-CN')}>中文</button>
-          <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onLocale('en-US')}>English</button>
-        </div>
+        <Segmented
+          label={tr('language')}
+          value={locale}
+          onChange={onLocale}
+          options={[
+            { value: 'zh-CN', label: '中文' },
+            { value: 'en-US', label: 'English' },
+          ]}
+        />
         <Button variant="primary" busy={busy} disabled={!selected || !!check?.error} onClick={next}>{tr('setupContinue')}</Button>
       </div>
     </>

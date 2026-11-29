@@ -4,6 +4,7 @@ import { I18nKey, t } from '../i18n'
 import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, AppUpdateInfo, Locale, RuntimeSource, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
+import { Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
@@ -111,7 +112,10 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
 
       <div className="tiles">
         <div className="tile">
-          <div className="tile-head"><ShieldCheck size={14} /> {tr('whpxTitle')}</div>
+          <div className="tile-head">
+            <span className={`tile-icon ${whpx.tone}`} aria-hidden="true"><ShieldCheck size={13} /></span>
+            {tr('whpxTitle')}
+          </div>
           <div className={`tile-value ${whpx.tone}`}>{whpx.short}</div>
           {host.whpx === 'missing' ? (
             <Button variant="primary" className="tile-action" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
@@ -120,16 +124,28 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
           ) : null}
         </div>
         <div className="tile">
-          <div className="tile-head"><Cpu size={14} /> {tr('hostCPU')}</div>
+          <div className="tile-head">
+            <span className="tile-icon accent" aria-hidden="true"><Cpu size={13} /></span>
+            {tr('hostCPU')}
+          </div>
           <div className="tile-value">{tr('hostCoresThreads', { c: host.physical_cores, t: host.logical_cpus })}</div>
+          {host.p_core_count > 0 && host.e_core_count > 0 && (
+            <div className="tile-sub">{host.p_core_count}P + {host.e_core_count}E</div>
+          )}
         </div>
         <div className="tile">
-          <div className="tile-head"><MemoryStick size={14} /> {tr('hostRAM')}</div>
+          <div className="tile-head">
+            <span className="tile-icon accent" aria-hidden="true"><MemoryStick size={13} /></span>
+            {tr('hostRAM')}
+          </div>
           <div className="tile-value">{tr('hostRAMAvail', { n: host.avail_ram_gb.toFixed(1) })}</div>
           <div className="tile-sub">{tr('hostRAMTotal', { n: host.total_ram_gb.toFixed(1) })}</div>
         </div>
         <div className="tile">
-          <div className="tile-head"><HardDrive size={14} /> {tr('hostDisk')}</div>
+          <div className="tile-head">
+            <span className="tile-icon" aria-hidden="true"><HardDrive size={13} /></span>
+            {tr('hostDisk')}
+          </div>
           <div className="tile-value">{host.free_disk_gb.toFixed(0)} GB</div>
         </div>
       </div>
@@ -192,16 +208,12 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
               </div>
             </div>
             <div className="row-right">
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  aria-label={tr('autoPinPCores')}
-                  disabled={!pcoreOpt?.supported}
-                  checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
-                  onChange={(e) => guard(() => api.SetAutoPinPCores(e.target.checked))()}
-                />
-                <span className="slider" />
-              </label>
+              <Switch
+                label={tr('autoPinPCores')}
+                disabled={!pcoreOpt?.supported}
+                checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
+                onChange={(checked) => guard(() => api.SetAutoPinPCores(checked))()}
+              />
             </div>
           </div>
           <div className="row">
@@ -210,24 +222,25 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
               <div className="row-sub">{tr('minimizeToTraySub')}</div>
             </div>
             <div className="row-right">
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  aria-label={tr('minimizeToTray')}
-                  checked={config.minimize_to_tray !== false}
-                  onChange={(e) => guard(() => api.SetMinimizeToTray(e.target.checked))()}
-                />
-                <span className="slider" />
-              </label>
+              <Switch
+                label={tr('minimizeToTray')}
+                checked={config.minimize_to_tray !== false}
+                onChange={(checked) => guard(() => api.SetMinimizeToTray(checked))()}
+              />
             </div>
           </div>
           <div className="row">
             <div className="row-main"><div className="row-title">{tr('language')}</div></div>
             <div className="row-right">
-              <div className="segmented" role="group" aria-label={tr('language')}>
-                <button type="button" aria-pressed={locale === 'zh-CN'} onClick={() => onSetLocale('zh-CN')}>中文</button>
-                <button type="button" aria-pressed={locale === 'en-US'} onClick={() => onSetLocale('en-US')}>English</button>
-              </div>
+              <Segmented
+                label={tr('language')}
+                value={locale}
+                onChange={onSetLocale}
+                options={[
+                  { value: 'zh-CN', label: '中文' },
+                  { value: 'en-US', label: 'English' },
+                ]}
+              />
             </div>
           </div>
           <div className="row">

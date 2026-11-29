@@ -25,6 +25,8 @@ interface Props {
   task: Task | null
   runningTasks: number
   onCancelTask: (id: string) => void
+  statusText?: string
+  statusWarn?: boolean
 }
 
 /** Sticks to the bottom until the user scrolls up; offers "jump to latest" then. */
@@ -50,29 +52,84 @@ function useStickToBottom(dep: unknown, active: boolean) {
   return { ref, stuck, onScroll, jump }
 }
 
+const LOG_HEIGHT_KEY = 'reims-go-log-height'
+const DEFAULT_LOG_HEIGHT = 240
+const MIN_LOG_HEIGHT = 120
+const MAX_LOG_HEIGHT = 520
+
 export const LogPanel: React.FC<Props> = ({
   locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, qemuText, showSerial, onRefreshSerial, onRefreshQemu,
-  task, runningTasks, onCancelTask,
+  task, runningTasks, onCancelTask, statusText, statusWarn,
 }) => {
   const tr = (k: Parameters<typeof t>[1]) => t(locale, k)
   const content = tab === 'app' ? lines : tab === 'serial' ? serialText : qemuText
   const { ref, stuck, onScroll, jump } = useStickToBottom(content, open)
 
+  const [height, setHeight] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(LOG_HEIGHT_KEY))
+      if (Number.isFinite(saved) && saved >= MIN_LOG_HEIGHT && saved <= MAX_LOG_HEIGHT) return saved
+    } catch {}
+    return DEFAULT_LOG_HEIGHT
+  })
+  const [dragging, setDragging] = useState(false)
+  const dragRef = useRef<{ startY: number; startH: number } | null>(null)
+
+  const onResizeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    dragRef.current = { startY: e.clientY, startH: height }
+    setDragging(true)
+  }
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return
+    const next = Math.min(MAX_LOG_HEIGHT, Math.max(MIN_LOG_HEIGHT, Math.round(dragRef.current.startH + (dragRef.current.startY - e.clientY))))
+    setHeight(next)
+  }
+  const onResizeUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    setDragging(false)
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    try { localStorage.setItem(LOG_HEIGHT_KEY, String(height)) } catch {}
+  }
+
   return (
     <div className="logs">
+      {open && (
+        <div
+          className="log-resize-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={tr('resizeLogPanel')}
+          data-dragging={dragging}
+          onPointerDown={onResizeDown}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeUp}
+          onPointerCancel={onResizeUp}
+          onDoubleClick={() => {
+            setHeight(DEFAULT_LOG_HEIGHT)
+            try { localStorage.setItem(LOG_HEIGHT_KEY, String(DEFAULT_LOG_HEIGHT)) } catch {}
+          }}
+        >
+          <span className="log-resize-pill" aria-hidden="true" />
+        </div>
+      )}
       <div className="logbar">
-        {task && (
+        {task ? (
           <>
             <Tip label={[task.step, taskDetail(task)].filter(Boolean).join(' · ') || taskTitle(locale, task)} side="top">
               <span className="task" tabIndex={0}>
-                <LoaderCircle size={14} className="spin" />
+                <LoaderCircle size={14} className="spin" aria-hidden="true" />
                 <span className="task-label">
                   {runningTasks > 1 ? t(locale, 'tasksRunning', { n: runningTasks }) : taskTitle(locale, task)}
                 </span>
                 {task.percent >= 0 && (
                   <>
-                    <span className="progress" aria-hidden="true"><div style={{ width: `${task.percent}%` }} /></span>
-                    <span>{Math.floor(task.percent)}%</span>
+                    <span className="progress" aria-hidden="true">
+                      <span className="progress-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, task.percent / 100))})` }} />
+                    </span>
+                    <span className="task-pct">{Math.floor(task.percent)}%</span>
                   </>
                 )}
               </span>
@@ -81,7 +138,9 @@ export const LogPanel: React.FC<Props> = ({
               <IconButton small tipSide="top" label={tr('pauseDownload')} icon={<Pause size={14} />} onClick={() => onCancelTask(task.id)} />
             )}
           </>
-        )}
+        ) : statusText ? (
+          <span className={`status-ambient${statusWarn ? ' warn' : ''}`}>{statusText}</span>
+        ) : null}
         <span className="spacer" />
         {open && (
           <div className="tabs" role="tablist">
@@ -110,20 +169,23 @@ export const LogPanel: React.FC<Props> = ({
           <IconButton small tipSide="top" label={tr('refresh')} icon={<RefreshCw size={14} />} onClick={onRefreshQemu} />
         )}
         {!open && unseenErrors > 0 && <span className="badge badge-error" aria-hidden="true">{unseenErrors}</span>}
-        <IconButton
-          small
-          tipSide="top"
-          label={open ? tr('collapseLogs') : tr('expandLogs')}
-          shortcut="Ctrl+L"
-          icon={open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          onClick={onToggle}
-          aria-expanded={open}
-        />
+        <Tip label={open ? tr('collapseLogs') : tr('expandLogs')} shortcut="Ctrl+L" side="top">
+          <button
+            type="button"
+            className="log-toggle-btn"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-label={open ? tr('collapseLogs') : tr('expandLogs')}
+          >
+            <span>{tr('logButton')}</span>
+            {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
+          </button>
+        </Tip>
       </div>
 
       {open && (
         <div className="logs-body-wrap">
-          <div className="logs-body" ref={ref} onScroll={onScroll} role="log" aria-live="off">
+          <div className="logs-body" style={{ height }} ref={ref} onScroll={onScroll} role="log" aria-live="off">
             {tab === 'app'
               ? (lines.length === 0
                   ? <span className="muted">{tr('logsEmpty')}</span>
