@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -22,11 +22,24 @@ import (
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
-func main() {
-	if err := run(os.Args[1:]); err != nil {
+// Package cli is reims-go's command-line mode. The single reims-go.exe opens
+// the desktop window when started without a command and runs this package
+// when given one (see main.go); both share the internal/ packages.
+
+// Main runs one command and returns the process exit code.
+func Main(args []string) int {
+	if err := run(args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
+}
+
+// IsCommand reports whether args ask for command-line mode rather than the
+// desktop window: anything except no arguments or the window's own flags.
+func IsCommand(args []string) bool {
+	_, isWindow := ParseWindowArgs(args)
+	return !isWindow
 }
 
 func run(args []string) error {
@@ -65,7 +78,7 @@ func run(args []string) error {
 	case "runtime":
 		return cmdRuntime(cfg, loc, rest[1:])
 	case "vm":
-		return cmdVM(cfg, loc, rest[1:])
+		return cmdVM(cfg, loc, rest[1:], *dataRootFlag == "")
 	case "installer":
 		return cmdInstaller(cfg, loc, rest[1:])
 	case "version", "-v", "--version":
@@ -81,9 +94,11 @@ func run(args []string) error {
 
 func printUsage(loc i18n.Locale) {
 	if loc == i18n.ZhCN {
-		fmt.Println("reims-go - Windows 一站式免编译 reims-vgpu 启动器与 CLI")
+		fmt.Println("reims-go - Windows 一站式免编译 reims-vgpu 启动器")
 		fmt.Println("\n用法:")
+		fmt.Println("  reims-go                   打开界面（--background：只在托盘运行，不显示窗口）")
 		fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <命令> [参数]")
+		fmt.Println("\n  在交互式 PowerShell / cmd 中提示符会先返回；要等命令结束并拿到退出码，请加 | Out-Host 或用管道。")
 		fmt.Println("\n命令:")
 		fmt.Println("  doctor                     宿主机环境体检（WHPX / 显卡 ICD / P-E 核 / 磁盘 / 运行时）")
 		fmt.Println("  runtime available          列出 GitHub 上发布的运行时（--alpha 含 alpha 版）")
@@ -96,7 +111,8 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
 		fmt.Println("  vm resize <name> <大小>    停机扩容虚拟磁盘（如 256G 或 +64G）")
 		fmt.Println("  vm compact <name>          停机回收 .qcow2 磁盘未用空间")
-		fmt.Println("  vm start|stop|eject <name> 启动 / 停止 / 弹出安装盘")
+		fmt.Println("  vm start <name>            启动虚拟机：交给界面进程（未运行则在托盘拉起），带剪贴板与共享目录；指定 --data-root 时在本进程内启动")
+		fmt.Println("  vm stop|eject <name>       停止 / 弹出安装盘")
 		fmt.Println("  vm type <name> [文本]      把文本按美式键盘敲进运行中的虚拟机（不给文本则读标准输入）")
 		fmt.Println("  installer list             列出 Apple 提供的离线安装包版本（需联网）")
 		fmt.Println("  installer download <版本>  下载离线安装包（如 26.7.1、tahoe、latest；Ctrl+C 暂停，再次运行续传）")
@@ -105,9 +121,12 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  version                    查看当前版本")
 		return
 	}
-	fmt.Println("reims-go - Portable one-stop reims-vgpu launcher & CLI for Windows")
+	fmt.Println("reims-go - Portable one-stop reims-vgpu launcher for Windows")
 	fmt.Println("\nUsage:")
+	fmt.Println("  reims-go                   Open the window (--background: tray only, no window)")
 	fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <command> [args]")
+	fmt.Println("\n  Interactive PowerShell / cmd return to the prompt early; pipe the output (e.g. | Out-Host)")
+	fmt.Println("  to wait for the command and get its exit code.")
 	fmt.Println("\nCommands:")
 	fmt.Println("  doctor                     Inspect host (WHPX / Vulkan GPUs / P-E cores / disk / runtime)")
 	fmt.Println("  runtime available          List runtimes published on GitHub (--alpha includes alpha builds)")
@@ -120,7 +139,9 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
 	fmt.Println("  vm resize <name> <size>    Expand stopped VM disk (e.g. 256G or +64G)")
 	fmt.Println("  vm compact <name>          Compact stopped .qcow2 disk to reclaim unused space")
-	fmt.Println("  vm start|stop|eject <name> Start / stop / eject installer")
+	fmt.Println("  vm start <name>            Start a VM in the Reims-Go window process (launched in the tray if needed),")
+	fmt.Println("                             with clipboard and shared folders; with --data-root it starts in this process")
+	fmt.Println("  vm stop|eject <name>       Stop / eject installer")
 	fmt.Println("  vm type <name> [text]      Type text into a running VM as US-keyboard keys (stdin if no text)")
 	fmt.Println("  installer list             List offline macOS installers Apple offers (needs network)")
 	fmt.Println("  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)")
@@ -259,7 +280,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	}
 }
 
-func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
+func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
 	}
@@ -345,7 +366,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 		}
 		if startAfterCreate {
-			if err := startVM(ctx, cfg, prep, name); err != nil {
+			if err := startVM(ctx, cfg, prep, name, viaWindow); err != nil {
 				return err
 			}
 		}
@@ -396,7 +417,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm start <name>")
 		}
-		return startVM(ctx, cfg, prep, args[1])
+		return startVM(ctx, cfg, prep, args[1], viaWindow)
 	case "stop":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm stop <name>")

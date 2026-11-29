@@ -38,9 +38,11 @@ jobs:
           go test ./...
           go vet ./...
 
-      - name: Build CLI & GUI binaries
+      - name: Build reims-go.exe (window + command-line mode)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build/bin | Out-Null
-          go build -trimpath -o build/bin/reims-go-cli.exe ./cmd/reims-go
           go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o build/bin/reims-go.exe .
+          # Command-line mode must still answer through a pipe from the GUI-subsystem build.
+          $out = & build/bin/reims-go.exe version | Out-String
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch '^reims-go ') { throw "reims-go.exe version failed: $out" }

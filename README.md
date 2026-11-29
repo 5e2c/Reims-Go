@@ -77,15 +77,17 @@ wails build
 
 ### 命令行
 
+命令行模式就在同一个 `reims-go.exe` 里：不带参数打开窗口，带子命令就在终端里执行。
+
 ```powershell
-reims-go doctor                    # 环境体检
-reims-go runtime fetch             # 在线安装运行时
-reims-go installer download tahoe  # 下载离线安装包（支持续传）
-reims-go vm create macos-tahoe     # 新建虚拟机
-reims-go vm start macos-tahoe      # 启动虚拟机
+reims-go doctor | Out-Host                    # 环境体检
+reims-go runtime fetch | Out-Host             # 在线安装运行时
+reims-go installer download tahoe | Out-Host  # 下载离线安装包（支持续传）
+reims-go vm create macos-tahoe | Out-Host     # 新建虚拟机
+reims-go vm start macos-tahoe | Out-Host      # 启动虚拟机（交给托盘里的 Reims-Go，带剪贴板与共享目录）
 ```
 
-运行 `reims-go help` 查看全部子命令，加 `--lang en-US` 切换英文输出。
+`reims-go.exe` 是窗口程序，交互式 PowerShell / cmd 不会等它结束；加 `| Out-Host`（或任何管道、重定向）就会等命令执行完并给出退出码。脚本和 Agent 通过管道调用，不受影响。运行 `reims-go help` 查看全部子命令，加 `--lang en-US` 切换英文输出。
 
 <br />
 

@@ -6,7 +6,7 @@
 
 1. **零编译上手**：用户拿到单个 `reims-go.exe`（或便携压缩包），首次启动向导自动检测环境 → 下载/导入便携运行时 → 创建并启动 macOS Tahoe。
 2. **不重复造 `reims-ctl` 的轮子**：`reims-go` 通过受控子进程包装 `reims-ctl`（及 `qemu-img`），避免像手写 PowerShell 启动脚本那样在每次上游变更参数时失效。
-3. **GUI 与 CLI 同源**：所有核心能力落在 `internal/` Go 包中；既可双击启动 Wails 桌面界面，也可通过 `reims-go <subcommand>` 在终端或 CI 中自动化调用。
+3. **GUI 与 CLI 同源、同一个 exe**：所有核心能力落在 `internal/` Go 包中。只发布一个 `reims-go.exe`：双击（无参数）打开 Wails 桌面界面，带子命令（`reims-go <subcommand>`）走命令行模式，供终端、脚本、CI 和 Agent 调用。2026-11-28 起不再单独发布 `reims-go-cli.exe`。
 4. **C 盘零污染**：所有运行时、下载缓存、VM 磁盘与快照严格留在用户选定的 `<DataRoot>` 下。
 5. **Day-1 中英双语（`zh-CN` / `en-US`）**：前端界面、装机引导文案（默认贴合简体中文 macOS 恢复与安装界面术语，如「磁盘工具 → 抹掉为 APFS → 重新安装 macOS」）与 CLI 输出从第一天即内置双语字典，自动跟随系统语言并支持在界面顶部实时切换（持久化到 `reims-go.json`）。
 6. **跨平台开发友好**：虽然宿主机运行目标优先面向 Windows x86-64（WHPX），但所有 Windows 原生 API（`WinHvPlatform.dll`、注册表 Vulkan ICD、`GetLogicalProcessorInformationEx`、进程亲和性）严格隔离在 `*_windows.go` 构建标签中，提供 `*_other.go` 桩实现，确保在中文 macOS 开发环境上也能直接进行前端开发、`go build` 与 `go test ./...`。
@@ -17,7 +17,7 @@
 flowchart TB
     subgraph UI["交互层"]
         GUI["Wails 桌面界面\n(React / Vite + WebView2)"]
-        CLI["CLI 子命令\n(reims-go doctor/runtime/installer/vm)"]
+        CLI["命令行模式（同一个 exe）\n(reims-go doctor/runtime/installer/vm)"]
     end
 
     subgraph Core["Go 核心服务层 (internal/)"]
@@ -83,8 +83,14 @@ flowchart TB
 - **配置写入只用 `set`**：`reims-ctl set` 的修改在**下次启动**时生效（`cli.rs:73`）；改图形会在 VM 停止时重建 OpenCore 镜像（`cli.rs:242`）。可改字段见 `cli.rs:551-616`，外壳如何呈现见 [`shell-design.md`](shell-design.md)。
 
 ### 3.5 启动编排：`internal/vmstart` 与 GUI 编排层
-- `internal/vmstart` 是 GUI 和 CLI 共用的启动步骤：提交内存预检、离线辅助盘、恢复模式引导菜单、客体语言重放、WHPX 嵌套虚拟化兼容，以及启动后的 P 核绑定。GUI 的 `StartVM`（`app.go`）和 CLI 的 `vm start`（`cmd/reims-go/start.go`）都调用它。
-- 只有 GUI 做的两步：Guest Tools 桥接（`guesttools_flow.go`）和 Win10 冷重启监视（`app.go`）。这两步都需要启动后仍在运行的进程，CLI 命令执行完就退出了，所以做不了。用 CLI 启动的 VM 没有剪贴板和共享目录；在 Win10 上，客体重启后 VM 会停下来，不会自动重新拉起。
+- `internal/vmstart` 是 GUI 和 CLI 共用的启动步骤：提交内存预检、离线辅助盘、恢复模式引导菜单、客体语言重放、WHPX 嵌套虚拟化兼容，以及启动后的 P 核绑定。GUI 的 `StartVM`（`app.go`）调用它；CLI 的 `vm start`（`internal/cli/start.go`）通常把启动交给界面进程，只在指定了 `--data-root` 时自己调用它。
+- 只有界面进程做的两步：Guest Tools 桥接（`guesttools_flow.go`）和 Win10 冷重启监视（`app.go`）。这两步都需要启动后仍在运行的进程，而命令执行完就退出，所以 `vm start` 会把启动交给界面进程：
+  - 界面已在运行：按 Wails 单实例协议（`options.SingleInstanceLock`，WM_COPYDATA）把 `--start-vm=<名称>` 发给它，不弹窗；
+  - 界面没在运行：以 `--background` 拉起一个只在托盘里运行的界面进程（`StartHidden`）。拉起时与调用方的控制台和句柄分离，Agent 读的管道会随命令结束而关闭；
+  - 两种情况都由界面调用 `StartVM`，再把结果写到 `<DataRoot>\tmp\cli-start-*.json`（只接受这个目录下的这类文件名），命令读到后带退出码返回。
+  - 指定了 `--data-root` 的 `vm start` 仍在命令进程里启动，没有剪贴板和共享目录，Win10 上客体重启后不会自动拉起。
+- 单实例：同一用户只运行一个界面进程。再次双击会把已有窗口调到前台。`wails dev` 构建用另一个锁名（`internal/cli/instance_id_dev.go`），不会和已安装的 Reims-Go 互相抢。
+- 命令行模式与 Windows 子系统：`reims-go.exe` 是 GUI 子系统程序。命令行模式会保留调用方传入的句柄（管道、文件），缺失的才用 `AttachConsole` 接回父进程控制台（`console_windows.go`）。所以 Agent、脚本、管道调用都能正常拿到输出和退出码；在交互式 PowerShell / cmd 里，提示符会先返回，要等命令结束需加 `| Out-Host`。
 - GUI 的其余编排仍在根目录的 `App`（`app.go`）和各个 `*_flow.go` 里：CoW 派生（`clone_flow.go`）、磁盘扩容与回收（`disk_flow.go`）、运行监视与里程碑日志（`vm_monitor.go`）。
 - **CoW 派生**：先 `qemu-img create -f qcow2 -F qcow2 -b <golden> <overlay>`，再 `reims-ctl create --disk <overlay> --disk-mode in-place`，原盘不改。真机上从派生盘启动**待验证**。
 - **SSH**：只展示 `reims-ctl` 的 `--ssh-port` 转发端口，没有命令执行通道。
@@ -93,9 +99,10 @@ flowchart TB
 
 ```text
 reims-go/
-├── cmd/
-│   └── reims-go/             # 主入口（无参启动 Wails GUI，带子命令走 CLI 模式）
+├── main.go                   # 唯一入口：无参数启动 Wails 界面，带子命令走 internal/cli
+├── window_launch.go          # 界面处理 --background / --start-vm 与第二次启动
 ├── internal/
+│   ├── cli/                  # 命令行模式：子命令、把 vm start 交给界面进程
 │   ├── config/               # reims-go.json（含 locale: zh-CN|en-US、DataRoot、P-Core 开关）
 │   ├── i18n/                 # Go 端中英双语消息字典与结构化错误码
 │   ├── host/                 # WHPX、提交内存预检、Vulkan ICD、P/E 核拓扑、进程亲和性（*_windows.go + *_other.go）

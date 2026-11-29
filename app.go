@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
@@ -68,6 +69,8 @@ type App struct {
 	procSamples    map[string]host.ProcessSample
 	recentLogs     []string
 	needsSetup     bool
+	launch         cli.WindowArgs           // flags this window was started with (window_launch.go)
+	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
 }
 
 func NewApp() *App {
@@ -95,6 +98,7 @@ func (a *App) startup(ctx context.Context) {
 	a.startIMEBridge()
 	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
+	a.afterStartup()
 }
 
 func (a *App) startIMEBridge() {
@@ -363,6 +367,9 @@ func (a *App) emitLog(source, line string) {
 	a.recentLogs = append(a.recentLogs, fmt.Sprintf("%s [%s] %s", ts, source, redacted))
 	if len(a.recentLogs) > 1000 {
 		a.recentLogs = a.recentLogs[len(a.recentLogs)-1000:]
+	}
+	for _, c := range a.logCaptures[source] {
+		c.add(redacted)
 	}
 	a.mu.Unlock()
 	if a.ctx == nil {

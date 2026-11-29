@@ -56,7 +56,7 @@ jobs:
         shell: pwsh
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 
-      - name: Build Windows x64 GUI & CLI binaries
+      - name: Build Windows x64 binary
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -64,11 +64,10 @@ jobs:
           $dist = 'dist-release'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $verPkg = 'github.com/Nwflower/reims-go/internal/version'
+          # One executable: the window without arguments, command-line mode with a command.
           $guiOut = Join-Path $dist "reims-go-$tag-windows-amd64.exe"
-          $cliOut = Join-Path $dist "reims-go-cli-$tag-windows-amd64.exe"
           wails build -s -trimpath -ldflags "-s -w -X $verPkg.Version=$tag" -o "reims-go-$tag-windows-amd64.exe"
           Copy-Item (Join-Path 'build\bin' "reims-go-$tag-windows-amd64.exe") $guiOut
-          go build -trimpath -ldflags "-s -w -X $verPkg.Version=$tag" -o $cliOut ./cmd/reims-go
           $lines = @(Get-ChildItem -LiteralPath $dist -File | Sort-Object Name | ForEach-Object {
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
             "$h  $($_.Name)"

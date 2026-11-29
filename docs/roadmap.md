@@ -62,7 +62,7 @@ flowchart LR
     - 完整跑完一次离线安装包下载（18.4 GB）；
     - 下载完成时 `done` 事件里是否带 `installer.build` 字段（代码按可选处理）。
 - [x] **M1.4**：`internal/driver/reims` — 封装 `reims-ctl` 的 `list --json`、`show`、`create`、`start`、`stop`、`set`、`insert`、`eject`、`update-opencore`、`delete`、`logs`、`downloads` 与 `qemu-img` 转换/CoW 派生，带单元测试。
-- [x] **M1.5**：`cmd/reims-go` — 提供 `doctor`、`runtime available/fetch/install/list/use`、`installer list/download/cached/delete`、`vm list/create/set/start/stop/eject/type`、`version` 子命令，支持 `--lang zh-CN|en-US` 与中英双语输出。
+- [x] **M1.5**：命令行模式（2026-11-28 起从 `cmd/reims-go` 移到 `internal/cli`，并入 `reims-go.exe`）— 提供 `doctor`、`runtime available/fetch/install/list/use`、`installer list/download/cached/delete`、`vm list/create/set/start/stop/eject/type`、`version` 子命令，支持 `--lang zh-CN|en-US` 与中英双语输出。
 
 **DoD**：
 - 在一个从未 dot-source `reims-env.ps1` 的全新 PowerShell 中，仅运行 `reims-go` CLI 即可完成体检、导入运行时、断点续传下载离线包、启动/查看 VM；
@@ -78,7 +78,8 @@ flowchart LR
 - [x] **M2.2**：**离线安装包下载管理器（核心体验）** — 调用 `reims-util --json` 展示可选 macOS Tahoe 精确版本，在 GUI 内直接触发宿主机直连下载、实时显示进度条 / 速率 / 已下体积 / 自动重试状态、支持「暂停/取消」与「断点续传」，并可视化管理 `<DataRoot>\data\reims-ctl\installers` 缓存。
   - 2026-11-28（v0.2）：侧边栏新增「安装包」页。上半部分是已下载的安装包：可以继续未下载完的、删除（两步确认，删除走 `reims-ctl downloads delete`）。下半部分是 Apple 提供的版本：下载、进度、暂停。下载前检查剩余空间（按安装包大小加 10% 计，因为一开始就会占满整个镜像的空间）。速率显示在进度的悬停提示里。暂停后再次下载会接着下。
 - [x] **M2.3**：**VM 主面板与创建/装机引导（贴合简体中文 / 英文 macOS 界面术语）** — 实例列表、实时状态、一键启停与串口/图形日志抽屉；新建默认推荐复用本地离线包 + 默认 `NVMe` 磁盘控制器，启动前校验提交内存；离线安装通过纯 Go HFS+ 辅助盘 `REIMSHELP` 自动绕过 macOS 26.7.3 缺 `pkgutil` / `installer -target` 失效，支持空白盘自动 APFS 抹盘 + QMP 一键键入；提供对称的「进入/退出恢复模式」切换与约 1 GB 在线恢复镜像兜底拉取。
-- [x] **M2.4**：打包为单文件 `reims-go.exe`（~13.3 MB）与命令行版 `reims-go-cli.exe`（~11.5 MB）。无代码签名，冷启动时间待量化实测。
+- [x] **M2.4**：打包为单文件 `reims-go.exe`（~13.3 MB）。无代码签名，冷启动时间待量化实测。
+  - 2026-11-28：不再单独发布命令行版 `reims-go-cli.exe`，命令行模式并入同一个 exe：带子命令即走命令行；`vm start` 把启动交给界面进程（没在运行就以 `--background` 拉起到托盘），因此命令行启动的 VM 也有剪贴板、共享目录和 Win10 冷重启。细节见 [`architecture.md`](architecture.md) 3.5 节。
 - [x] **M2.5**：**设置面板（对齐 macOS）** — 按 [`shell-design.md`](shell-design.md) 类别分页；VM 运行中可改并标出生效时机；保存前在 Go 侧校验提交内存与 ICD，写入仅走 `reims-ctl set`。
 - [x] **M2.6**：**待生效修改** — 详情页列出「已保存、下次启动才生效」的修改并提供「重启以应用」按钮。
 - [x] **M2.7**：**主窗口结构** — 侧边栏 + 详情 + 工具栏，分步新建助手并在最后一步预览完整 `reims-ctl` 命令。
@@ -116,7 +117,7 @@ flowchart LR
 - [ ] **M4.1**：**上游窗口与性能 PR 跟进（运行时升级，持续跟踪）** — 已建立跟踪清单 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md)，跟踪上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 关键 Windows PR（`#153`、`#152`、`#107`、`#123`、`#172` 与 Win→Command）合入后由 `build-runtime.yml` 的每日构建自动产出 `alpha` 运行时。
 - [x] **M4.2**：编写 GitHub Actions workflow（[ci.yml](../.github/workflows/ci.yml) + [build-runtime.yml](../.github/workflows/build-runtime.yml)）：CI 自动先构建前端再跑 `go test` / `go vet` 并编译 CLI 与 GUI；运行时构建 workflow 每天从上游最新 commit 自动构建（2026-11-28 起；已发布过的 commit 跳过），在 `windows-latest` 上通过 MSYS2 CLANG64 拉取 `vendor/qemu`、按 `patches/series.txt` 应用补丁（已被上游合并的跳过并开 issue 提醒，冲突就停止）、调用上游 `scripts/install-ctl.sh --yes`、执行 `scripts/pack-runtime.ps1`，经 `scripts/check-runtime-alpha.ps1` 准入检查后发布 `alpha` 预发布包与对应源码包，并只保留最近 7 个 alpha。**（GitHub Actions 运行时编译待首次手动触发实跑验证）**
 - [x] **M4.3**：**`alpha` → `stable` 冒烟脚本** — 已编写 [scripts/smoke-runtime.ps1](../scripts/smoke-runtime.ps1)，支持校验 SHA-256、在干净隔离目录（无 MSYS2 PATH）解压并跑 `reims-ctl doctor` / `list --json` 与合规文件核查，产出供人工评审的 Markdown 冒烟报告。
-- [x] **M4.4**：**客户端自动发布与在线更新检查** — 已新增 [.github/workflows/release.yml](../.github/workflows/release.yml)（打 `v*` tag 自动跑测、构建 `reims-go-<tag>-windows-amd64.exe` / `reims-go-cli-<tag>-windows-amd64.exe` + `SHA256SUMS.txt` 并发布 GitHub Release）；客户端与 CLI 接入 `internal/version` 版本号与稳定版在线更新检查（`HostView` 一键检查/跳转下载，运行时支持多版本回滚切换）；合规文件（`NOTICE.md`、`LICENSE`、运行时源码包与 `MSYS2-PACKAGES.txt`）已随构建脚本落盘。
+- [x] **M4.4**：**客户端自动发布与在线更新检查** — 已新增 [.github/workflows/release.yml](../.github/workflows/release.yml)（打 `v*` tag 自动跑测、构建 `reims-go-<tag>-windows-amd64.exe` + `SHA256SUMS.txt`（2026-11-28 前还附带 `reims-go-cli-<tag>-windows-amd64.exe`） 并发布 GitHub Release）；客户端与 CLI 接入 `internal/version` 版本号与稳定版在线更新检查（`HostView` 一键检查/跳转下载，运行时支持多版本回滚切换）；合规文件（`NOTICE.md`、`LICENSE`、运行时源码包与 `MSYS2-PACKAGES.txt`）已随构建脚本落盘。
 - [ ] **M4.5**：**补丁上游化（人工提交 PR）** — 已在 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md) 整理好 4 个 QEMU 补丁的根因、复现步骤与实测证据，待人工向上游提 PR 并合入后从 `patches/` 队列清零。
 
 **DoD**：
