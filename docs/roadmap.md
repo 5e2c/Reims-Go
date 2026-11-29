@@ -134,7 +134,7 @@ flowchart LR
 ### 核心体验的实现与跟进清单
 
 - [ ] **M5.1（上游运行时联动）**：**沉浸全屏、无黑边缩放与 GPU 性能升级**
-  - 本仓已完成：VM 详情页与设置页/新建向导补齐「无边框全屏启动」一键开关（走 `reims-ctl set --borderless`，支持运行中变更进入待生效列表）与 `Ctrl+Alt+Enter` / `Ctrl+Alt+G` 热切快捷键提示条；
+  - 本仓已完成：VM 详情页与设置页/新建向导补齐「无边框全屏启动」开关（走 `reims-ctl set --borderless`，支持运行中变更进入待生效列表）与按显卡后端区分的真实快捷键提示（`reims-vgpu` 捕获时显示 `Ctrl+Alt+Win` 释放输入，`vmware-svga` GTK 窗口显示 `Ctrl+Alt+F` / `Ctrl+Alt+G`）；
   - 待上游跟进：待 [`docs/upstream-pr-prep.md`](upstream-pr-prep.md) 中上游 `reims-vgpu` PR 合入后由 `build-runtime.yml` 产出新 `alpha`，冒烟后升为 `stable`：`#123`（`Ctrl+Alt+Enter` 运行中热切全屏）、`#172`（Windows 拖动窗口动态贴合、消除黑边）、`#152`（原生 Windows Vulkan 后端）、`#153`（NVIDIA MAILBOX/FIFO 首帧优化）、`#107`（采样纹理回读就地消费）。
 - [ ] **M5.2（本仓 + 上游）**：**HiDPI 智能推荐与 Mac 键位习惯适配**
   - 本仓已完成：`internal/host` 新增原生 Windows 物理显示器与 DPI 缩放探测（`EnumDisplayMonitors` + `EnumDisplaySettingsW` + `GetDpiForMonitor`），按主屏分辨率与 DPI 缩放自动推荐 1× / 2× HiDPI 预设（2K/2.5K/4K/16:10），并在宿主页、新建向导第 4 步与设置页展示智能推荐与多屏引导；设置页键盘分类补齐 Mac 键位提示；

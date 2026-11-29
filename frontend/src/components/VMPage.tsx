@@ -1,6 +1,7 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
   Activity,
+  AlertTriangle,
   Archive,
   ChevronRight,
   Copy,
@@ -9,10 +10,14 @@ import {
   Disc,
   Ellipsis,
   FolderOpen,
+  Globe,
   HardDrive,
+  Info,
   Keyboard,
   LifeBuoy,
   MemoryStick,
+  Monitor,
+  Network,
   Play,
   Power,
   RotateCw,
@@ -181,81 +186,120 @@ export const VMPage: React.FC<Props> = ({
   // Each fact is said once (docs/ui-audit.md H1); raw upstream values live in
   // "Technical details" at the bottom.
   const diskUsed = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
-  const specs: { label: string; value: string }[] = detail
+  const specs: { label: string; value: string; icon: React.ReactNode }[] = detail
     ? [
-      { label: tr('factCPU'), value: tr('cores', { n: detail.cpus }) },
-      { label: tr('factMemory'), value: formatMemory(detail.memory) },
-      { label: tr('factGraphics'), value: graphicsLabel(locale, detail, host) + (detail.displays > 1 ? ` × ${detail.displays}` : '') },
+      { label: tr('factCPU'), value: tr('cores', { n: detail.cpus }), icon: <Cpu size={14} aria-hidden="true" /> },
+      { label: tr('factMemory'), value: formatMemory(detail.memory), icon: <MemoryStick size={14} aria-hidden="true" /> },
+      { label: tr('factGraphics'), value: graphicsLabel(locale, detail, host) + (detail.displays > 1 ? ` × ${detail.displays}` : ''), icon: <Monitor size={14} aria-hidden="true" /> },
       {
         label: tr('factDisk'),
         value: diskUsed && stats
           ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats.disk_actual_bytes), max: formatBytes(stats.disk_virtual_bytes) })
           : controllerLabel(detail.disk_controller),
+        icon: <HardDrive size={14} aria-hidden="true" />,
       },
-      { label: tr('fieldNetwork'), value: detail.network ? (detail.ssh_port > 0 ? `NAT · SSH ${detail.ssh_port}` : 'NAT') : tr('off') },
-      ...(detail.guest_lang ? [{ label: tr('specLang'), value: splitLangLabel('', guestLangLabel(locale, detail.guest_lang)).label }] : []),
+      { label: tr('fieldNetwork'), value: detail.network ? (detail.ssh_port > 0 ? `NAT · SSH ${detail.ssh_port}` : 'NAT') : tr('off'), icon: <Network size={14} aria-hidden="true" /> },
+      ...(detail.guest_lang ? [{ label: tr('specLang'), value: splitLangLabel('', guestLangLabel(locale, detail.guest_lang)).label, icon: <Globe size={14} aria-hidden="true" /> }] : []),
     ]
     : []
 
   // QEMU's working set runs a little above the guest's RAM, so the bar is the
   // share of host memory it takes (the label says "host memory").
   const hostBytes = (host.total_ram_gb || 0) * 1024 ** 3
+  const cpuPct = running && stats ? Math.min(100, Math.max(0, stats.cpu_percent || 0)) : 0
   const memPct = running && stats && hostBytes > 0 ? Math.min(100, (stats.memory_rss_bytes / hostBytes) * 100) : 0
+  const meterTone = (pct: number) => (pct >= 90 ? ' high' : pct >= 75 ? ' warn' : '')
+
+  const copyTechSummary = () => {
+    if (!detail) return
+    const rows = [
+      `${tr('fieldKind')}: ${detail.kind || '—'}`,
+      `${tr('fieldCPUModel')}: ${detail.cpu_model || 'auto'}`,
+      `${tr('fieldGraphicsBackend')}: ${detail.graphics}`,
+      ...(detail.gpu && detail.gpu !== 'auto' ? [`${tr('fieldICD')}: ${detail.gpu}`] : []),
+      `${tr('resolution')}: ${detail.displays} × ${detail.resolution}`,
+      `${tr('fieldController')}: ${detail.disk_controller}`,
+      `${tr('fieldDisk')}: ${detail.disk}`,
+      `${tr('fieldNetwork')}: ${detail.network_summary || tr('off')}`,
+      `${tr('fieldAudio')}: ${detail.audio_raw || tr('off')}`,
+      ...(detail.guest_lang ? [`${tr('guestLang')}: ${detail.guest_lang}`] : []),
+      `${tr('fieldDir')}: ${detail.directory}`,
+    ]
+    onCopy(rows.join('\n'))
+  }
 
   return (
     <div className="page vm-page">
       <section className="vm-hero" aria-labelledby="vm-name">
         <VMScreen thumb={thumb} running={running} startLabel={tr('start')} onStart={state === 'stopped' && !busy ? () => onAction('start') : undefined} />
         <h1 className="vm-hero-name" id="vm-name">{name}</h1>
-        <div className="vm-hero-sub">
+        <div className={`vm-hero-pill${running ? ' is-running' : state === 'broken' ? ' is-broken' : ''}`}>
           <StatusShape kind={statusKind(state)} />
-          {tr(`state_${state}` as I18nKey)}
-          {running && stats && stats.uptime_seconds > 0 && <span className="muted">· {formatUptime(stats.uptime_seconds, locale)}</span>}
+          <span>{tr(`state_${state}` as I18nKey)}</span>
+          {running && stats && stats.uptime_seconds > 0 && <span>· {formatUptime(stats.uptime_seconds, locale)}</span>}
         </div>
-        {specs.length > 0 && (
-          <dl className="vm-specs">
-            {specs.map((s) => (
-              <React.Fragment key={s.label}>
-                <dt>{s.label}</dt>
-                <dd>{s.value}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
-        )}
         <div className="vm-hero-actions">
           {primary}
           {running && (
-            <Button icon={<Square size={13} />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
+            <Button icon={<Square size={13} aria-hidden="true" />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
           )}
           <Tip label={tr('settings')} shortcut="Ctrl+,">
-            <Button icon={<Settings size={14} />} disabled={!detail} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
+            <Button icon={<Settings size={14} aria-hidden="true" />} disabled={!detail} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
           </Tip>
           {menu}
         </div>
       </section>
 
+      {specs.length > 0 && (
+        <dl className="vm-spec-grid">
+          {specs.map((s) => (
+            <div className="vm-spec-item" key={s.label}>
+              <span className="vm-spec-icon">{s.icon}</span>
+              <span className="vm-spec-meta">
+                <dt className="vm-spec-label">{s.label}</dt>
+                <dd className="vm-spec-val" title={s.value}>{s.value}</dd>
+              </span>
+            </div>
+          ))}
+        </dl>
+      )}
+
       {running && stats && (
-        <div className="vm-meters">
+        <div className="vm-telemetry-card">
           <div className="vm-meter">
-            <span className="vm-meter-label"><Cpu size={12} aria-hidden="true" />{tr('statsCPU')}</span>
-            <span className="vm-meter-value">{Math.round(Math.min(100, Math.max(0, stats.cpu_percent || 0)))}%</span>
-            <div className="resource-meter"><span style={{ width: `${Math.min(100, Math.max(0, stats.cpu_percent || 0))}%` }} /></div>
+            <span className="vm-meter-label"><Cpu size={13} aria-hidden="true" />{tr('statsCPU')}</span>
+            <span className="vm-meter-value">{Math.round(cpuPct)}%</span>
+            <div className="resource-meter" aria-hidden="true">
+              <span className={`meter-fill${meterTone(cpuPct)}`} style={{ transform: `scaleX(${cpuPct / 100})` }} />
+            </div>
           </div>
           <div className="vm-meter">
-            <span className="vm-meter-label"><MemoryStick size={12} aria-hidden="true" />{tr('statsMemory')}</span>
+            <span className="vm-meter-label"><MemoryStick size={13} aria-hidden="true" />{tr('statsMemory')}</span>
             <span className="vm-meter-value">{stats.memory_rss_bytes > 0 ? formatBytes(stats.memory_rss_bytes) : '—'}</span>
-            <div className="resource-meter"><span style={{ width: `${memPct}%` }} /></div>
+            <div className="resource-meter" aria-hidden="true">
+              <span className={`meter-fill${meterTone(memPct)}`} style={{ transform: `scaleX(${memPct / 100})` }} />
+            </div>
           </div>
         </div>
       )}
 
-      {state === 'broken' && <div className="notice notice-error">{tr('brokenHint')}</div>}
+      {state === 'broken' && (
+        <div className="notice notice-error" role="alert">
+          <span className="notice-main">
+            <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+            <span>{tr('brokenHint')}</span>
+          </span>
+        </div>
+      )}
 
       {pending.length > 0 && (
         <div className="notice">
-          <span>
-            {tr('pendingTitle')}：
-            <span className="mono">{pending.map((p) => `${p.field} ${p.from}→${p.to}`).join(' · ')}</span>
+          <span className="notice-main">
+            <Info size={15} className="notice-icon" aria-hidden="true" />
+            <span>
+              {tr('pendingTitle')}：
+              <span className="mono">{pending.map((p) => `${p.field} ${p.from}→${p.to}`).join(' · ')}</span>
+            </span>
           </span>
           {running && (
             <Button busy={busyAction === 'restart'} disabled={busy} onClick={() => onAction('restart')}>
@@ -267,19 +311,28 @@ export const VMPage: React.FC<Props> = ({
 
       {(host.data_root_drive_type === 'usb' || host.data_root_drive_type === 'removable' || host.data_root_drive_type === 'network') && (
         <div className="notice">
-          <span>{tr('diagExternalDriveWarn', { dir: host.data_root })}</span>
+          <span className="notice-main">
+            <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+            <span>{tr('diagExternalDriveWarn', { dir: host.data_root })}</span>
+          </span>
         </div>
       )}
 
       {(host.memory_load_pct ?? 0) >= 85 && (
         <div className="notice">
-          <span>{tr('diagHighMemWarn', { pct: host.memory_load_pct ?? 0 })}</span>
+          <span className="notice-main">
+            <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+            <span>{tr('diagHighMemWarn', { pct: host.memory_load_pct ?? 0 })}</span>
+          </span>
         </div>
       )}
 
       {detail && !detail.has_installer && detail.disk_controller === 'ahci' && (
-        <div className="notice">
-          <span>{tr('diagAhciUpgradeHint')}</span>
+        <div className="notice notice-info">
+          <span className="notice-main">
+            <Info size={15} className="notice-icon" aria-hidden="true" />
+            <span>{tr('diagAhciUpgradeHint')}</span>
+          </span>
           <Button busy={busyAction === 'upgradeNVMe'} disabled={busy} onClick={() => onAction('upgradeNVMe')}>
             {tr('upgradeToNVMe')}
           </Button>
@@ -304,15 +357,15 @@ export const VMPage: React.FC<Props> = ({
           </h2>
           {!hasInstaller ? (
             <>
-              <ol className="steps">
-                <li>{tr('guideBuiltIn1')}</li>
-                <li>{tr('guideBuiltIn2')}</li>
-                <li>{tr('guideBuiltIn3')}</li>
+              <ol className="guide-steps">
+                <li className="guide-step"><span className="guide-step-num">1</span><span className="guide-step-body">{tr('guideBuiltIn1')}</span></li>
+                <li className="guide-step"><span className="guide-step-num">2</span><span className="guide-step-body">{tr('guideBuiltIn2')}</span></li>
+                <li className="guide-step"><span className="guide-step-num">3</span><span className="guide-step-body">{tr('guideBuiltIn3')}</span></li>
               </ol>
               <div className="card-foot">
                 <Button
                   variant="secondary"
-                  icon={<Disc size={14} />}
+                  icon={<Disc size={14} aria-hidden="true" />}
                   busy={busyAction === 'attachInstaller'}
                   disabled={busy}
                   onClick={() => onAction('attachInstaller')}
@@ -331,26 +384,29 @@ export const VMPage: React.FC<Props> = ({
             </>
           ) : isOffline ? (
             <>
-              <ol className="steps">
-                <li>{tr('guideOffline1')}</li>
-                <li>
-                  {tr('guideOffline2')}
-                  <div className="cmd-line guide-cmd">
-                    <code>{OFFLINE_INSTALL_CMD}</code>
-                    <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
-                    {running && (
-                      <IconButton
-                        small
-                        label={tr('typeIntoVM')}
-                        icon={<Keyboard size={14} />}
-                        busy={busyAction === 'type'}
-                        disabled={busy}
-                        onClick={() => onTypeText(OFFLINE_INSTALL_CMD)}
-                      />
-                    )}
-                  </div>
+              <ol className="guide-steps">
+                <li className="guide-step"><span className="guide-step-num">1</span><span className="guide-step-body">{tr('guideOffline1')}</span></li>
+                <li className="guide-step">
+                  <span className="guide-step-num">2</span>
+                  <span className="guide-step-body">
+                    {tr('guideOffline2')}
+                    <div className="cmd-line guide-cmd">
+                      <code>{OFFLINE_INSTALL_CMD}</code>
+                      <IconButton small label={tr('copy')} icon={<Copy size={14} />} onClick={() => onCopy(OFFLINE_INSTALL_CMD)} />
+                      {running && (
+                        <IconButton
+                          small
+                          label={tr('typeIntoVM')}
+                          icon={<Keyboard size={14} />}
+                          busy={busyAction === 'type'}
+                          disabled={busy}
+                          onClick={() => onTypeText(OFFLINE_INSTALL_CMD)}
+                        />
+                      )}
+                    </div>
+                  </span>
                 </li>
-                <li>{tr('guideOffline3')}</li>
+                <li className="guide-step"><span className="guide-step-num">3</span><span className="guide-step-body">{tr('guideOffline3')}</span></li>
               </ol>
               <div className="card-foot">
                 <Button
@@ -365,10 +421,10 @@ export const VMPage: React.FC<Props> = ({
             </>
           ) : (
             <>
-              <ol className="steps">
-                <li>{tr('guideStep1')}</li>
-                <li>{tr('guideStep2')}</li>
-                <li>{tr('guideStep3')}</li>
+              <ol className="guide-steps">
+                <li className="guide-step"><span className="guide-step-num">1</span><span className="guide-step-body">{tr('guideStep1')}</span></li>
+                <li className="guide-step"><span className="guide-step-num">2</span><span className="guide-step-body">{tr('guideStep2')}</span></li>
+                <li className="guide-step"><span className="guide-step-num">3</span><span className="guide-step-body">{tr('guideStep3')}</span></li>
               </ol>
               <div className="card-foot">
                 <Button
@@ -467,29 +523,37 @@ export const VMPage: React.FC<Props> = ({
 
       {detail && (
         <details className="tech">
-          <summary><ChevronRight size={14} /> {tr('techInfo')}</summary>
-          <dl className="kv-list">
-            <dt>{tr('fieldKind')}</dt><dd>{detail.kind || '—'}</dd>
-            <dt>{tr('fieldCPUModel')}</dt><dd className="mono">{detail.cpu_model || 'auto'}</dd>
-            <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
-            {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
-            <dt>{tr('resolution')}</dt><dd>{detail.displays} × {detail.resolution}</dd>
-            <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
-            <dt>{tr('fieldDisk')}</dt><dd className="mono">{detail.disk}</dd>
-            <dt>{tr('fieldNetwork')}</dt><dd className="mono">{detail.network_summary || tr('off')}</dd>
-            <dt>{tr('fieldAudio')}</dt><dd>{detail.audio_raw || tr('off')}</dd>
-            {detail.guest_lang && (<><dt>{tr('guestLang')}</dt><dd className="mono">{detail.guest_lang}</dd></>)}
-            <dt>{tr('fieldDir')}</dt><dd className="mono">{detail.directory}</dd>
-          </dl>
+          <summary><ChevronRight size={14} aria-hidden="true" /> {tr('techInfo')}</summary>
+          <div className="tech-body">
+            <IconButton small className="tech-copy" label={tr('copyTechInfo')} icon={<Copy size={14} />} onClick={copyTechSummary} />
+            <dl className="kv-list">
+              <dt>{tr('fieldKind')}</dt><dd>{detail.kind || '—'}</dd>
+              <dt>{tr('fieldCPUModel')}</dt><dd className="mono">{detail.cpu_model || 'auto'}</dd>
+              <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
+              {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
+              <dt>{tr('resolution')}</dt><dd>{detail.displays} × {detail.resolution}</dd>
+              <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
+              <dt>{tr('fieldDisk')}</dt><dd className="mono">{detail.disk}</dd>
+              <dt>{tr('fieldNetwork')}</dt><dd className="mono">{detail.network_summary || tr('off')}</dd>
+              <dt>{tr('fieldAudio')}</dt><dd>{detail.audio_raw || tr('off')}</dd>
+              {detail.guest_lang && (<><dt>{tr('guestLang')}</dt><dd className="mono">{detail.guest_lang}</dd></>)}
+              <dt>{tr('fieldDir')}</dt><dd className="mono">{detail.directory}</dd>
+            </dl>
+          </div>
         </details>
       )}
 
-      {detail && (
+      {detail && (detail.graphics === 'vmware-svga' ? (
         <p className="vm-footnote">
-          <kbd>Ctrl+Alt+Enter</kbd> {tr('shortcutBarFullscreen')}
-          {detail.capture && <><span className="sep">·</span><kbd>Ctrl+Alt+G</kbd> {tr('shortcutBarRelease')}</>}
+          <kbd>Ctrl+Alt+F</kbd> {tr('shortcutBarFullscreen')}
+          <span className="sep">·</span>
+          <kbd>Ctrl+Alt+G</kbd> {tr('shortcutBarRelease')}
         </p>
-      )}
+      ) : detail.capture ? (
+        <p className="vm-footnote">
+          <kbd>Ctrl+Alt+Win</kbd> {tr('shortcutBarRelease')}
+        </p>
+      ) : null)}
     </div>
   )
 }
@@ -505,14 +569,20 @@ const VMScreen: React.FC<{ thumb: VMThumbnail | null; running: boolean; startLab
   const shown = thumb?.data_url ?? ''
   const under = prev.current !== shown ? prev.current : ''
   useEffect(() => { prev.current = shown }, [shown])
-  if (!shown) return <IMacIcon running={running} />
+  if (!shown) {
+    return (
+      <div className="vm-imac-wrap">
+        <IMacIcon running={running} />
+      </div>
+    )
+  }
   return (
     <div className={`vm-screen${running ? ' is-live' : ' is-idle'}`} style={under ? { backgroundImage: `url(${under})` } : undefined}>
       <img key={thumb?.captured_at} className="vm-screen-img" src={shown} alt="" draggable={false} />
       {running && <span className="vm-screen-live" aria-hidden="true" />}
       {onStart && (
         <button type="button" className="vm-screen-play" aria-label={startLabel} onClick={onStart}>
-          <Play size={22} fill="currentColor" />
+          <Play size={22} fill="currentColor" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -522,32 +592,43 @@ const VMScreen: React.FC<{ thumb: VMThumbnail | null; running: boolean; startLab
 const IMacIcon: React.FC<{ running: boolean }> = ({ running }) => (
   <svg className="vm-imac-svg" viewBox="0 0 120 96" fill="none" aria-hidden="true">
     <defs>
-      <linearGradient id="tahoeScreenOn" x1="16" y1="8" x2="104" y2="62" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#4ec2ff" />
-        <stop offset="55%" stopColor="#1e88e5" />
-        <stop offset="100%" stopColor="#0f55b8" />
+      <linearGradient id="tahoeScreenOn" x1="14" y1="8" x2="106" y2="62" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#63d2ff" />
+        <stop offset="52%" stopColor="#1d86f2" />
+        <stop offset="100%" stopColor="#0d4db3" />
       </linearGradient>
-      <linearGradient id="tahoeScreenOff" x1="16" y1="8" x2="104" y2="62" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#2c2e35" />
-        <stop offset="100%" stopColor="#18191e" />
+      <linearGradient id="tahoeScreenOff" x1="14" y1="8" x2="106" y2="62" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#2e3139" />
+        <stop offset="100%" stopColor="#16181d" />
       </linearGradient>
-      <linearGradient id="imacChin" x1="12" y1="62" x2="108" y2="74" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#e8eaee" />
-        <stop offset="100%" stopColor="#d4d7dd" />
+      <linearGradient id="screenSheen" x1="14" y1="9" x2="66" y2="54" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
+        <stop offset="100%" stopColor="rgba(255,255,255,0)" />
+      </linearGradient>
+      <linearGradient id="imacChin" x1="10" y1="61" x2="110" y2="74" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#eff1f5" />
+        <stop offset="50%" stopColor="#e2e5eb" />
+        <stop offset="100%" stopColor="#d3d7df" />
       </linearGradient>
       <linearGradient id="imacStand" x1="50" y1="73" x2="70" y2="90" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#c4c8cf" />
-        <stop offset="100%" stopColor="#e2e5ea" />
+        <stop offset="0%" stopColor="#bfc4cd" />
+        <stop offset="55%" stopColor="#dde0e7" />
+        <stop offset="100%" stopColor="#c7ccd5" />
       </linearGradient>
     </defs>
     <path d="M51 73H69L72 88H48L51 73Z" fill="url(#imacStand)" />
-    <rect x="42" y="87" width="36" height="3.5" rx="1.75" fill="#cfd3da" />
-    <rect x="10" y="6" width="100" height="68" rx="6" fill="#1d1e22" />
+    <rect x="42" y="87" width="36" height="3.5" rx="1.75" fill="#cfd4dc" />
+    <rect x="10" y="6" width="100" height="68" rx="6.5" fill="#1b1c21" />
+    <rect x="10.5" y="6.5" width="99" height="67" rx="6" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
     <path d="M10 61H110V68C110 71.3137 107.314 74 104 74H16C12.6863 74 10 71.3137 10 68V61Z" fill="url(#imacChin)" />
     <rect x="13.5" y="9.5" width="93" height="49" rx="2.5" fill={running ? 'url(#tahoeScreenOn)' : 'url(#tahoeScreenOff)'} />
     {running && (
-      <path d="M13.5 47C34 39 58 49 78 41C92 35.5 100 37 106.5 39V58.5H13.5V47Z" fill="rgba(255,255,255,0.18)" />
+      <>
+        <path d="M13.5 46C34 37 56 49 79 39.5C92 34 100 36 106.5 38.5V58.5H13.5V46Z" fill="rgba(255,255,255,0.20)" />
+        <path d="M13.5 51.5C38 45 64 53 106.5 46.5V58.5H13.5V51.5Z" fill="rgba(255,255,255,0.12)" />
+      </>
     )}
-    <circle cx="60" cy="67.5" r="1.8" fill="#8e9299" />
+    <path d="M13.5 9.5H68L42 58.5H13.5V9.5Z" fill="url(#screenSheen)" />
+    <circle cx="60" cy="67.5" r="1.7" fill="#8b9099" />
   </svg>
 )
