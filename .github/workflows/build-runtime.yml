@@ -252,8 +252,7 @@ jobs:
           }
           $tag = "runtime-$($env:RELEASE_ID)"
           git fetch --tags origin
-          $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("Nwflower:$($env:GITCODE_TOKEN)"))
-          git -c "http.extraheader=Authorization: Basic $auth" push "https://gitcode.com/Nwflower/Reims-Go.git" "refs/tags/${tag}:refs/tags/${tag}"
+          git -c credential.helper= push "https://Nwflower:$($env:GITCODE_TOKEN)@gitcode.com/Nwflower/Reims-Go.git" "refs/tags/${tag}:refs/tags/${tag}"
           python scripts/sync-gitcode-release.py $tag
 
       - name: Prune old alpha prereleases

@@ -108,14 +108,20 @@ func alphaFlag(fs *flag.FlagSet, cfg *config.Config, usage string) *bool {
 	return v
 }
 
-// flagsFirst moves "-x" arguments before positional ones, so
-// "fetch latest --alpha" works like "fetch --alpha latest" (the flag
-// package stops at the first positional argument).
+// flagsFirst moves "-x" arguments (and their values for value flags like
+// --source) before positional ones, so "fetch latest --source gitcode --alpha"
+// works like "fetch --source gitcode --alpha latest" (the flag package stops
+// at the first positional argument).
 func flagsFirst(args []string) []string {
 	var flags, rest []string
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if len(a) > 1 && a[0] == '-' {
 			flags = append(flags, a)
+			if (a == "-source" || a == "--source") && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
 		} else {
 			rest = append(rest, a)
 		}
