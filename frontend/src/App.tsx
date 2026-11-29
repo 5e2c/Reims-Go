@@ -10,6 +10,7 @@ import { HostView } from './components/HostView'
 import { AppSettingsPage, ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SettingsModal } from './components/SettingsModal'
+import { TitleMenus } from './components/TitleMenus'
 import { Setup } from './components/Setup'
 import { HOST_ID, INSTALLERS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { InstallersPage } from './components/InstallersPage'
@@ -99,6 +100,15 @@ export const App: React.FC = () => {
   }
 
   const toggleTheme = () => setThemeMode(theme === 'light' ? 'dark' : 'light')
+
+  // Sidebar can be hidden (Ctrl+B or the title-bar toggle); remembered per user.
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try { return localStorage.getItem('reims-go-sidebar') !== 'hidden' } catch { return true }
+  })
+  const toggleSidebar = () => setSidebarOpen((open) => {
+    try { localStorage.setItem('reims-go-sidebar', open ? 'hidden' : 'shown') } catch {}
+    return !open
+  })
 
   const [logsOpen, setLogsOpen] = useState(false)
   const [logTab, setLogTab] = useState<LogTab>('app')
@@ -515,6 +525,7 @@ export const App: React.FC = () => {
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
     else if (k === 'l') { e.preventDefault(); toggleLogs() }
+    else if (k === 'b' && !showSetup) { e.preventDefault(); toggleSidebar() }
     else if (k === 'enter' && selectedVM && !e.shiftKey) { e.preventDefault(); primaryAction(selectedVM.name) }
   }
   useEffect(() => {
@@ -568,10 +579,30 @@ export const App: React.FC = () => {
     <TooltipProvider>
       <div className="app-shell">
         <header className="titlebar" onDoubleClick={() => WindowToggleMaximise()}>
-          <div className="brand">
-            <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
-            Reims-Go
-          </div>
+          {showSetup || !state ? (
+            <div className="brand">
+              <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
+              Reims-Go
+            </div>
+          ) : (
+            <TitleMenus
+              locale={locale}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={toggleSidebar}
+              logsOpen={logsOpen}
+              onToggleLogs={toggleLogs}
+              themeMode={themeMode}
+              onThemeMode={setThemeMode}
+              vm={selectedVM ? { name: selectedVM.name, state: effectiveState, busy: !!busy[selectedVM.name] } : null}
+              onNewVM={openWizard}
+              onVMAction={onVMAction}
+              onVMSettings={() => { if (detail) setShowSettings(true) }}
+              onVMDelete={() => { if (selectedVM) setDeleteTarget(selectedVM.name) }}
+              onNavigate={setSelected}
+              onOpenURL={(url) => { api.OpenURL(url).catch((e) => fail(tr('failGeneric'), e)) }}
+              appVersion={state.app_version}
+            />
+          )}
           <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
             <Tip label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}>
               <button
@@ -608,7 +639,7 @@ export const App: React.FC = () => {
             onImportRuntime={importRuntime}
           />
         ) : (
-        <div className="workspace">
+        <div className={`workspace${sidebarOpen ? '' : ' sidebar-hidden'}`}>
           <Sidebar
             locale={locale}
             vms={vms}
@@ -731,6 +762,8 @@ export const App: React.FC = () => {
             host={state?.host}
             runningVMs={runningVMCount}
             onCopy={copy}
+            hostReady={hostReady}
+            onOpenHost={() => setSelected(HOST_ID)}
           />
         )}
 

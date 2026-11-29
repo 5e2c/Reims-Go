@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronDown, ChevronUp, Copy, Eraser, HardDrive, LoaderCircle, MemoryStick, Pause, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ChevronDown, ChevronUp, Copy, Eraser, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { LogLine } from '../lib/logs'
@@ -28,6 +28,9 @@ interface Props {
   host?: HostReport
   runningVMs?: number
   onCopy?: (text: string) => void
+  /** False when WHPX or the runtime needs attention; the bar then leads with a link to the host page. */
+  hostReady?: boolean
+  onOpenHost?: () => void
 }
 
 /** Sticks to the bottom until the user scrolls up; offers "jump to latest" then. */
@@ -60,7 +63,7 @@ const MAX_LOG_HEIGHT = 520
 
 export const LogPanel: React.FC<Props> = ({
   locale, open, onToggle, tab, onTab, lines, unseenErrors, onClear, serialText, qemuText, showSerial, onRefreshSerial, onRefreshQemu,
-  task, runningTasks, onCancelTask, host, runningVMs = 0, onCopy,
+  task, runningTasks, onCancelTask, host, runningVMs = 0, onCopy, hostReady = true, onOpenHost,
 }) => {
   const tr = (k: Parameters<typeof t>[1], v?: Record<string, string | number>) => t(locale, k, v)
   const [query, setQuery] = useState('')
@@ -104,6 +107,8 @@ export const LogPanel: React.FC<Props> = ({
   const usedMemGB = host && host.total_ram_gb > 0 ? Math.max(0, host.total_ram_gb - host.avail_ram_gb) : 0
   const memTone = memPct >= 90 ? ' high' : memPct >= 80 ? ' warn' : ''
   const lowDisk = !!host && host.free_disk_gb > 0 && host.free_disk_gb < 30
+  // "D:\Data\reims-go" → "D:": the drive VM disks and snapshots grow on.
+  const dataDrive = /^([A-Za-z]:)/.exec(host?.data_root ?? '')?.[1]?.toUpperCase() ?? ''
 
   const [height, setHeight] = useState<number>(() => {
     try {
@@ -179,7 +184,18 @@ export const LogPanel: React.FC<Props> = ({
             )}
           </>
         ) : host ? (
+          // Host at a glance: a problem first (only when there is one), then
+          // memory, the data drive and running VMs. "Label value" pairs with
+          // thin rules between them; exact figures live in the tooltips.
           <div className="status-telemetry">
+            {!hostReady && onOpenHost && (
+              <Tip side="top" label={tr('footerHostIssueTip')}>
+                <button type="button" className="status-metric status-issue" onClick={onOpenHost}>
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  <span>{tr('footerHostIssue')}</span>
+                </button>
+              </Tip>
+            )}
             {host.total_ram_gb > 0 && (
               <Tip
                 side="top"
@@ -190,8 +206,8 @@ export const LogPanel: React.FC<Props> = ({
                 })}
               >
                 <span className={`status-metric${memTone}`} tabIndex={0}>
-                  <MemoryStick size={12} aria-hidden="true" />
-                  <span>{tr('footerMem', { pct: memPct })}</span>
+                  <span className="status-label">{tr('footerMemLabel')}</span>
+                  <span className="status-value">{tr('footerMemValue', { used: usedMemGB.toFixed(1), total: host.total_ram_gb.toFixed(0) })}</span>
                   <span className="status-mini-bar" aria-hidden="true">
                     <span className={`status-mini-fill${memTone}`} style={{ transform: `scaleX(${memPct / 100})` }} />
                   </span>
@@ -199,22 +215,18 @@ export const LogPanel: React.FC<Props> = ({
               </Tip>
             )}
             {host.free_disk_gb > 0 && (
-              <>
-                <span className="status-sep" aria-hidden="true">·</span>
-                <span className={`status-metric${lowDisk ? ' warn' : ''}`}>
-                  <HardDrive size={12} aria-hidden="true" />
-                  <span>{tr('footerDisk', { gb: host.free_disk_gb.toFixed(0) })}</span>
+              <Tip side="top" label={tr('footerDiskTip', { dir: host.data_root })}>
+                <span className={`status-metric${lowDisk ? ' warn' : ''}`} tabIndex={0}>
+                  <span className="status-label">{dataDrive || tr('footerDiskLabel')}</span>
+                  <span className="status-value">{tr('footerDiskValue', { gb: host.free_disk_gb.toFixed(0) })}</span>
                 </span>
-              </>
+              </Tip>
             )}
             {runningVMs > 0 && (
-              <>
-                <span className="status-sep" aria-hidden="true">·</span>
-                <span className="status-metric ok">
-                  <span className="status status-running" aria-hidden="true" />
-                  <span>{tr('footerRunningVMs', { n: runningVMs })}</span>
-                </span>
-              </>
+              <span className="status-metric ok">
+                <span className="status status-running" aria-hidden="true" />
+                <span className="status-value">{tr('footerRunningVMs', { n: runningVMs })}</span>
+              </span>
             )}
           </div>
         ) : null}
