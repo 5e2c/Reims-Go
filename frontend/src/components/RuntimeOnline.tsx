@@ -2,16 +2,18 @@ import { Download, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
-import { InstalledRuntime, Locale, RemoteRuntime, Task } from '../types'
+import { InstalledRuntime, Locale, RemoteRuntime, RuntimeSource, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
 
 interface Props {
   locale: Locale
   channel: 'stable' | 'alpha'
+  source: RuntimeSource
   installed: InstalledRuntime[]
   task: Task | null
   onChannel: (alpha: boolean) => void
+  onSource: (source: RuntimeSource) => void
   onInstall: (commit: string) => void
   onCancel: (taskId: string) => void
 }
@@ -23,9 +25,9 @@ const shortQemu = (v: string) => v.replace(/^QEMU emulator version\s*/i, 'QEMU '
 
 /**
  * The runtime rows: the active runtime and whether it is current (or, with
- * none installed, the newest release to install), then the alpha switch.
+ * none installed, the newest release to install), then download source and alpha switches.
  */
-export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, task, onChannel, onInstall, onCancel }) => {
+export const RuntimeOnline: React.FC<Props> = ({ locale, channel, source, installed, task, onChannel, onSource, onInstall, onCancel }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [remote, setRemote] = useState<RemoteRuntime[] | null>(null)
   const [error, setError] = useState('')
@@ -39,7 +41,7 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
       .then((list) => { if (live) setRemote(list ?? []) })
       .catch((e) => { if (live) setError(String(e).replace(/^Error:\s*/, '')) })
     return () => { live = false }
-  }, [channel, task?.status === 'done', reload])
+  }, [channel, source, task?.status === 'done', reload])
 
   const active = installed.find((i) => i.active) ?? installed[0]
   const latest = remote?.[0]
@@ -72,10 +74,12 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
   } else if (!latest) {
     sub = <div className="row-sub">{tr('runtimeNoneOnChannel')}</div>
   } else {
+    const srcLabel = latest.source === 'gitcode' ? 'GitCode' : latest.source === 'github' ? 'GitHub' : ''
     sub = (
       <div className="row-sub">
         {active ? tr('runtimeNewer', { v: latest.commit }) : tr('runtimeLatest', { v: latest.commit })}
         {' · '}{tr(`runtimeChannel_${latest.channel}` as I18nKey)}
+        {srcLabel ? ` · ${srcLabel}` : ''}
         {latest.archive_size > 0 ? ` · ${gb(latest.archive_size)}` : ''}
       </div>
     )
@@ -104,6 +108,26 @@ export const RuntimeOnline: React.FC<Props> = ({ locale, channel, installed, tas
           ) : !running && active && remote ? (
             <span className="badge badge-ok">{tr('runtimeUpToDate')}</span>
           ) : null}
+        </div>
+      </div>
+      <div className="row">
+        <div className="row-main">
+          <div className="row-title">{tr('runtimeSource')}</div>
+          <div className="row-sub">{tr('runtimeSourceHint')}</div>
+        </div>
+        <div className="row-right">
+          <div className="segmented" role="group" aria-label={tr('runtimeSource')}>
+            {(['auto', 'github', 'gitcode'] as RuntimeSource[]).map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={source === s}
+                onClick={() => onSource(s)}
+              >
+                {tr(`runtimeSource_${s}` as I18nKey)}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       <div className="row">

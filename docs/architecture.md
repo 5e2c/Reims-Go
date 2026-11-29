@@ -59,7 +59,7 @@ flowchart TB
 
 ### 3.2 `internal/runtime` — 便携运行时管理
 - 维护 `<DataRoot>\runtimes\` 下的多版本便携运行时包：
-  - **来源**：本仓库的 GitHub Release（tag `runtime-<commit>`，预发布为 `alpha`（CI 每天自动构建），正式发布为 `stable`），支持断点续传，并对照 `SHA256SUMS.txt` 校验；也可以导入本地 `.tar.zst` 包。下载端点只有这一个，没有镜像，也不测速选路；
+  - **来源**：本仓库的 GitHub Release（主源，tag `runtime-<commit>`，预发布为 `alpha`，正式发布为 `stable`）与官方镜像仓 [GitCode `Nwflower/Reims-Go`](https://gitcode.com/Nwflower/Reims-Go)（支持 `auto` 自动回退、`github`、`gitcode` 三种模式；自动读取环境变量与 Windows 系统代理；GitHub 限流时自动降级网页解析），均支持 HTTP `Range` 断点续传并强制对照 `SHA256SUMS.txt` 校验；也可以导入本地 `.tar.zst` 包；
   - 校验 `manifest.json` 与 SHA256 后解压至 `<commit>.tmp` 再原子重命名，失败不破坏现有版本；
   - 统一构造子进程环境（`XDG_*`、`REIMS_CTL_QEMU`、`PATH`），彻底消除对用户全局环境变量与 C 盘的依赖；
 

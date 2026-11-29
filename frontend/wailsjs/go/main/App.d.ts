@@ -108,6 +108,8 @@ export function SetMinimizeToTray(arg1:boolean):Promise<void>;
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 
+export function SetRuntimeSource(arg1:string):Promise<void>;
+
 export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<main.DriveShareSettings>;
 
 export function ShowMainWindow():Promise<void>;

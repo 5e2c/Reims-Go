@@ -32,35 +32,43 @@ func (a *App) includeAlpha() bool {
 	return rt.NormalizeChannel(a.cfg.RuntimeChannel) == rt.ChannelAlpha
 }
 
+func (a *App) runtimeSource() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return rt.NormalizeSource(a.cfg.RuntimeSource)
+}
+
 // remoteCache keeps the release list for a while: GitHub allows 60
 // unauthenticated API requests an hour, and the host page, first launch and
 // the CLI all ask for it.
 var remoteCache struct {
 	sync.Mutex
-	at    time.Time
-	alpha bool
-	list  []rt.Remote
+	at     time.Time
+	alpha  bool
+	source string
+	list   []rt.Remote
 }
 
 const remoteCacheTTL = 10 * time.Minute
 
-// ListRemoteRuntimes lists published runtimes for the configured channel.
+// ListRemoteRuntimes lists published runtimes for the configured channel and source.
 func (a *App) ListRemoteRuntimes() ([]rt.Remote, error) {
 	alpha := a.includeAlpha()
+	source := a.runtimeSource()
 	remoteCache.Lock()
 	defer remoteCache.Unlock()
-	if remoteCache.list != nil && remoteCache.alpha == alpha && time.Since(remoteCache.at) < remoteCacheTTL {
+	if remoteCache.list != nil && remoteCache.alpha == alpha && remoteCache.source == source && time.Since(remoteCache.at) < remoteCacheTTL {
 		return remoteCache.list, nil
 	}
-	list, err := rt.DefaultSource().ListRemote(a.baseCtx(), alpha)
+	list, err := rt.DefaultSourceFor(source).ListRemote(a.baseCtx(), alpha)
 	if err != nil {
 		return nil, err
 	}
-	remoteCache.at, remoteCache.alpha, remoteCache.list = time.Now(), alpha, list
+	remoteCache.at, remoteCache.alpha, remoteCache.source, remoteCache.list = time.Now(), alpha, source, list
 	return list, nil
 }
 
-// forgetRemoteRuntimes drops the cached list (after an install or a channel change).
+// forgetRemoteRuntimes drops the cached list (after an install or a channel/source change).
 func forgetRemoteRuntimes() {
 	remoteCache.Lock()
 	remoteCache.list = nil
@@ -80,6 +88,25 @@ func (a *App) SetRuntimeChannel(channel string) error {
 	defer a.mu.Unlock()
 	a.cfg.RuntimeChannel = channel
 	forgetRemoteRuntimes()
+	return config.Save("", a.cfg)
+}
+
+// SetRuntimeSource picks "auto", "github", or "gitcode" for online runtime and
+// app update lookups.
+func (a *App) SetRuntimeSource(source string) error {
+	switch strings.ToLower(strings.TrimSpace(source)) {
+	case "", rt.SourceAuto, rt.SourceGitHub, rt.SourceGitCode:
+		source = rt.NormalizeSource(source)
+	default:
+		return fmt.Errorf("unknown runtime source %q", source)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.RuntimeSource = source
+	forgetRemoteRuntimes()
+	appUpdateCache.Lock()
+	appUpdateCache.info = nil
+	appUpdateCache.Unlock()
 	return config.Save("", a.cfg)
 }
 
@@ -129,12 +156,12 @@ func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 }
 
 func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, taskID string) (string, error) {
-	src := rt.DefaultSource()
+	src := rt.DefaultSourceFor(cfg.RuntimeSource)
 	step := func(msg string) {
 		a.emitLog("runtime", msg)
 		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: msg, Percent: -1})
 	}
-	step("Looking up runtime releases on GitHub")
+	step("Looking up runtime releases")
 	// An explicit commit may be an alpha even on the stable channel: the
 	// user asked for it by name.
 	list, err := src.ListRemote(ctx, rt.NormalizeChannel(cfg.RuntimeChannel) == rt.ChannelAlpha || (commit != "" && commit != "latest"))
@@ -193,12 +220,13 @@ var appUpdateCache struct {
 // CheckAppUpdate checks GitHub Releases for a newer stable Reims-Go version.
 // Results are cached for 10 minutes unless force is true.
 func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
+	source := a.runtimeSource()
 	appUpdateCache.Lock()
 	defer appUpdateCache.Unlock()
 	if !force && appUpdateCache.info != nil && time.Since(appUpdateCache.at) < remoteCacheTTL {
 		return *appUpdateCache.info, nil
 	}
-	info, err := version.DefaultSource().CheckUpdate(a.baseCtx(), version.Version)
+	info, err := version.DefaultSourceFor(source).CheckUpdate(a.baseCtx(), version.Version)
 	if err != nil {
 		return info, err
 	}

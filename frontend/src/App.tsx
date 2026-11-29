@@ -16,7 +16,7 @@ import { I18nKey, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { currentTask, upsertTask } from './lib/tasks'
-import { AppState, CachedInstaller, CreateOpts, Locale, Task, VMDetail, VMStats } from './types'
+import { AppState, CachedInstaller, CreateOpts, Locale, RuntimeSource, Task, VMDetail, VMStats } from './types'
 import { TooltipProvider } from './ui/controls'
 import { Toaster, useToasts } from './ui/toast'
 import { api, events } from './wails'
@@ -175,6 +175,9 @@ export const App: React.FC = () => {
   }
   const setChannel = (alpha: boolean) => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(refresh).catch((e) => fail(tr('failGeneric'), e))
+  }
+  const setSource = (source: RuntimeSource) => {
+    api.SetRuntimeSource(source).then(refresh).catch((e) => fail(tr('failGeneric'), e))
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
   const importRuntime = async () => {
@@ -492,6 +495,7 @@ export const App: React.FC = () => {
             onFinish={() => setSetupStage(null)}
             onError={fail}
             onChannel={setChannel}
+            onSource={setSource}
             onInstallRuntime={installRuntime}
             onCancelTask={cancelTask}
             onImportRuntime={importRuntime}
@@ -573,6 +577,7 @@ export const App: React.FC = () => {
                   onSetLocale={setLang}
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
+                  onSource={setSource}
                   onInstallRuntime={installRuntime}
                   onCancelTask={cancelTask}
                 />

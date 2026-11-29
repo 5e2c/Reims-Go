@@ -14,14 +14,15 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
-// runtime available [--alpha]: published runtimes on GitHub Releases.
+// runtime available [--alpha] [--source auto|github|gitcode]: published runtimes.
 func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime available", flag.ContinueOnError)
 	alpha := alphaFlag(fs, cfg, "Include alpha runtimes")
+	source := fs.String("source", rt.NormalizeSource(cfg.RuntimeSource), "Download source: auto, github, or gitcode")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
-	list, err := rt.DefaultSource().ListRemote(context.Background(), *alpha)
+	list, err := rt.DefaultSourceFor(*source).ListRemote(context.Background(), *alpha)
 	if err != nil {
 		return err
 	}
@@ -29,7 +30,7 @@ func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) err
 		fmt.Println(i18n.T(loc, "runtime.remote.empty"))
 		return nil
 	}
-	fmt.Printf("%-9s %-10s %-11s %9s  %s\n", "COMMIT", "CHANNEL", "PUBLISHED", "SIZE", "INSTALLED")
+	fmt.Printf("%-12s %-10s %-8s %-11s %9s  %s\n", "COMMIT", "CHANNEL", "SOURCE", "PUBLISHED", "SIZE", "INSTALLED")
 	for _, r := range list {
 		mark := ""
 		if rt.IsInstalled(cfg, r.Commit) {
@@ -39,15 +40,16 @@ func cmdRuntimeAvailable(cfg *config.Config, loc i18n.Locale, args []string) err
 		if len(date) >= 10 {
 			date = date[:10]
 		}
-		fmt.Printf("%-9s %-10s %-11s %9s  %s\n", r.Commit, r.Channel, date, humanBytes(r.ArchiveSize), mark)
+		fmt.Printf("%-12s %-10s %-8s %-11s %9s  %s\n", r.Commit, r.Channel, r.Source, date, humanBytes(r.ArchiveSize), mark)
 	}
 	return nil
 }
 
-// runtime fetch [commit|latest] [--alpha]: download, verify, install, activate.
+// runtime fetch [commit|latest] [--alpha] [--source auto|github|gitcode]: download, verify, install, activate.
 func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 	fs := flag.NewFlagSet("runtime fetch", flag.ContinueOnError)
 	alpha := alphaFlag(fs, cfg, "Allow alpha runtimes for \"latest\"")
+	source := fs.String("source", rt.NormalizeSource(cfg.RuntimeSource), "Download source: auto, github, or gitcode")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
 	}
@@ -56,7 +58,7 @@ func cmdRuntimeFetch(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	src := rt.DefaultSource()
+	src := rt.DefaultSourceFor(*source)
 	list, err := src.ListRemote(ctx, *alpha || explicit)
 	if err != nil {
 		return err

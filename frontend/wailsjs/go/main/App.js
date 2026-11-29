@@ -206,6 +206,10 @@ export function SetRuntimeChannel(arg1) {
   return window['go']['main']['App']['SetRuntimeChannel'](arg1);
 }
 
+export function SetRuntimeSource(arg1) {
+  return window['go']['main']['App']['SetRuntimeSource'](arg1);
+}
+
 export function SetVMDriveShareSettings(arg1, arg2, arg3) {
   return window['go']['main']['App']['SetVMDriveShareSettings'](arg1, arg2, arg3);
 }

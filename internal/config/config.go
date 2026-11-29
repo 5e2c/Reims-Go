@@ -20,6 +20,10 @@ type Config struct {
 	// whether online install offers alpha runtimes (portable-runtime-spec.md §6).
 	// "candidate", the name used before 2026-11-28, is read as "alpha".
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
+	// RuntimeSource chooses where online runtimes and app updates are fetched:
+	// "auto" (default, also when empty: try GitHub first, fall back to GitCode),
+	// "github", or "gitcode".
+	RuntimeSource string `json:"runtime_source,omitempty"`
 	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
 	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
 	MinimizeToTray *bool `json:"minimize_to_tray,omitempty"`

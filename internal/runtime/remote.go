@@ -35,12 +35,34 @@ import (
 )
 
 const (
-	DefaultReleasesRepo = "Nwflower/reims-go"
-	DefaultAPIBase      = "https://api.github.com"
-	DefaultWebBase      = "https://github.com"
-	runtimeTagPrefix    = "runtime-"
-	sumsAsset           = "SHA256SUMS.txt"
+	DefaultReleasesRepo   = "Nwflower/reims-go"
+	DefaultAPIBase        = "https://api.github.com"
+	DefaultWebBase        = "https://github.com"
+	DefaultGitCodeRepo    = "Nwflower/Reims-Go"
+	DefaultGitCodeAPIBase = "https://api.gitcode.com/api/v5"
+	DefaultGitCodeWebBase = "https://gitcode.com"
+	runtimeTagPrefix      = "runtime-"
+	sumsAsset             = "SHA256SUMS.txt"
 )
+
+const (
+	SourceAuto    = "auto"
+	SourceGitHub  = "github"
+	SourceGitCode = "gitcode"
+)
+
+// NormalizeSource maps a stored or user-given source name to SourceAuto,
+// SourceGitHub, or SourceGitCode. Empty or unknown values default to SourceAuto.
+func NormalizeSource(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case SourceGitHub:
+		return SourceGitHub
+	case SourceGitCode:
+		return SourceGitCode
+	default:
+		return SourceAuto
+	}
+}
 
 var errRateLimited = errors.New("GitHub API rate limit reached")
 
@@ -68,25 +90,72 @@ func NormalizeChannel(s string) string {
 // app releases and (until pruned) daily alpha runtimes.
 const maxReleasePages = 10
 
-// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO
-// overrides the repository (for forks and testing).
+// fallbackProbeTimeout bounds how long a primary source query may block when a
+// mirror fallback is configured, so unreachable hosts fail over quickly.
+const fallbackProbeTimeout = 8 * time.Second
+
+// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO and
+// REIMS_GO_GITCODE_REPO override the repositories (for forks and testing).
 type Source struct {
-	APIBase string
-	WebBase string
-	Repo    string
-	Client  *http.Client
+	Provider  string
+	APIBase   string
+	WebBase   string
+	Repo      string
+	Client    *http.Client
+	Fallbacks []Source
 }
 
-func DefaultSource() Source {
+func githubSource(client *http.Client) Source {
 	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}
 	return Source{
-		APIBase: DefaultAPIBase,
-		WebBase: DefaultWebBase,
-		Repo:    repo,
-		Client:  netproxy.NewClient(),
+		Provider: SourceGitHub,
+		APIBase:  DefaultAPIBase,
+		WebBase:  DefaultWebBase,
+		Repo:     repo,
+		Client:   client,
+	}
+}
+
+func gitcodeSource(client *http.Client) Source {
+	repo := os.Getenv("REIMS_GO_GITCODE_REPO")
+	if repo == "" {
+		repo = DefaultGitCodeRepo
+	}
+	return Source{
+		Provider: SourceGitCode,
+		APIBase:  DefaultGitCodeAPIBase,
+		WebBase:  DefaultGitCodeWebBase,
+		Repo:     repo,
+		Client:   client,
+	}
+}
+
+// DefaultSource returns the default runtime source (SourceAuto unless
+// REIMS_GO_SOURCE overrides it).
+func DefaultSource() Source {
+	return DefaultSourceFor("")
+}
+
+// DefaultSourceFor returns a Source configured for mode ("auto", "github", or
+// "gitcode"). When mode is empty, REIMS_GO_SOURCE is consulted before falling
+// back to "auto" (GitHub primary, GitCode fallback).
+func DefaultSourceFor(mode string) Source {
+	if strings.TrimSpace(mode) == "" {
+		mode = os.Getenv("REIMS_GO_SOURCE")
+	}
+	client := netproxy.NewClient()
+	switch NormalizeSource(mode) {
+	case SourceGitHub:
+		return githubSource(client)
+	case SourceGitCode:
+		return gitcodeSource(client)
+	default:
+		gh := githubSource(client)
+		gh.Fallbacks = []Source{gitcodeSource(client)}
+		return gh
 	}
 }
 
@@ -95,6 +164,7 @@ type Remote struct {
 	Commit      string `json:"commit"`
 	Tag         string `json:"tag"`
 	Channel     string `json:"channel"`
+	Source      string `json:"source,omitempty"`
 	PublishedAt string `json:"published_at"`
 	PageURL     string `json:"page_url"`
 	ArchiveName string `json:"archive_name"`
@@ -110,6 +180,7 @@ type ghRelease struct {
 	Draft       bool      `json:"draft"`
 	Prerelease  bool      `json:"prerelease"`
 	PublishedAt string    `json:"published_at"`
+	CreatedAt   string    `json:"created_at"`
 	HTMLURL     string    `json:"html_url"`
 	Assets      []ghAsset `json:"assets"`
 }
@@ -144,6 +215,16 @@ func newRequest(ctx context.Context, url string) (*http.Request, error) {
 	return req, nil
 }
 
+func (s Source) providerName() string {
+	if s.Provider != "" {
+		return s.Provider
+	}
+	if strings.Contains(strings.ToLower(s.APIBase), "gitcode.com") {
+		return SourceGitCode
+	}
+	return SourceGitHub
+}
+
 func (s Source) webBase() string {
 	if s.WebBase != "" {
 		return strings.TrimRight(s.WebBase, "/")
@@ -151,19 +232,49 @@ func (s Source) webBase() string {
 	if strings.TrimRight(s.APIBase, "/") == DefaultAPIBase {
 		return DefaultWebBase
 	}
+	if strings.TrimRight(s.APIBase, "/") == DefaultGitCodeAPIBase {
+		return DefaultGitCodeWebBase
+	}
 	return ""
 }
 
 // ListRemote lists published runtime packages, newest first. Alpha runtimes
-// are included only when includeAlpha is set.
+// are included only when includeAlpha is set. When Fallbacks are configured,
+// a failing primary source automatically fails over to the next mirror.
 func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+	primaryCtx := ctx
+	var cancel context.CancelFunc
+	if len(s.Fallbacks) > 0 {
+		primaryCtx, cancel = context.WithTimeout(ctx, fallbackProbeTimeout)
+		defer cancel()
+	}
+	out, err := s.listRemoteSingle(primaryCtx, includeAlpha)
+	if err == nil {
+		return out, nil
+	}
+	if ctx.Err() != nil || len(s.Fallbacks) == 0 {
+		return nil, err
+	}
+	var lastErr error
+	for _, fb := range s.Fallbacks {
+		fbOut, fbErr := fb.listRemoteSingle(ctx, includeAlpha)
+		if fbErr == nil {
+			return fbOut, nil
+		}
+		lastErr = fbErr
+	}
+	return nil, fmt.Errorf("%w (mirror fallback failed: %v)", err, lastErr)
+}
+
+func (s Source) listRemoteSingle(ctx context.Context, includeAlpha bool) ([]Remote, error) {
 	base := strings.TrimRight(s.APIBase, "/")
 	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", base, s.Repo)
+	provider := s.providerName()
 	var rels []ghRelease
 	for page := 0; url != "" && page < maxReleasePages; page++ {
 		batch, next, err := s.releasesPage(ctx, url)
 		if err != nil {
-			if errors.Is(err, errRateLimited) && s.webBase() != "" {
+			if errors.Is(err, errRateLimited) && provider == SourceGitHub && s.webBase() != "" {
 				if fb, ferr := s.listRemoteWeb(ctx, includeAlpha); ferr == nil {
 					return fb, nil
 				}
@@ -183,7 +294,22 @@ func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 			continue
 		}
 		commit := strings.TrimPrefix(r.TagName, runtimeTagPrefix)
-		rem := Remote{Commit: commit, Tag: r.TagName, PublishedAt: r.PublishedAt, PageURL: r.HTMLURL, Channel: ChannelStable}
+		pub := r.PublishedAt
+		if pub == "" {
+			pub = r.CreatedAt
+		}
+		pageURL := r.HTMLURL
+		if pageURL == "" && s.webBase() != "" {
+			pageURL = fmt.Sprintf("%s/%s/releases/tag/%s", s.webBase(), s.Repo, r.TagName)
+		}
+		rem := Remote{
+			Commit:      commit,
+			Tag:         r.TagName,
+			Source:      provider,
+			PublishedAt: pub,
+			PageURL:     pageURL,
+			Channel:     ChannelStable,
+		}
 		if r.Prerelease {
 			rem.Channel = ChannelAlpha
 		}
@@ -206,8 +332,19 @@ func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 		}
 		out = append(out, rem)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].PublishedAt > out[j].PublishedAt })
+	sortRemotesNewestFirst(out)
 	return out, nil
+}
+
+func sortRemotesNewestFirst(out []Remote) {
+	sort.SliceStable(out, func(i, j int) bool {
+		ti, ei := time.Parse(time.RFC3339, out[i].PublishedAt)
+		tj, ej := time.Parse(time.RFC3339, out[j].PublishedAt)
+		if ei == nil && ej == nil && !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		return out[i].PublishedAt > out[j].PublishedAt
+	})
 }
 
 // releasesPage fetches one page of the releases API and returns the URL of
@@ -309,6 +446,7 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 			Commit:      commit,
 			Tag:         tag,
 			Channel:     channel,
+			Source:      SourceGitHub,
 			PublishedAt: e.Updated,
 			PageURL:     pageURL,
 		}

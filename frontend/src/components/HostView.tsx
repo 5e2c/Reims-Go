@@ -2,7 +2,7 @@ import { Cpu, Download, HardDrive, MemoryStick, RefreshCw, ShieldCheck } from 'l
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { findOptimization, kernelIrqchipHint, optBadgeClass, optStatusLabel } from '../lib/optimizations'
-import { AppState, AppUpdateInfo, Locale, Task } from '../types'
+import { AppState, AppUpdateInfo, Locale, RuntimeSource, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
@@ -15,11 +15,12 @@ interface Props {
   onSetLocale: (l: Locale) => void
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
+  onSource: (source: RuntimeSource) => void
   onInstallRuntime: (commit: string) => void
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, onSetLocale, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const [openingSched, setOpeningSched] = useState(false)
@@ -144,9 +145,11 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onError, o
           <RuntimeOnline
             locale={locale}
             channel={config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
+            source={config.runtime_source === 'github' || config.runtime_source === 'gitcode' ? config.runtime_source : 'auto'}
             installed={runtimes ?? []}
             task={runtimeTask}
             onChannel={onChannel}
+            onSource={onSource}
             onInstall={onInstallRuntime}
             onCancel={onCancelTask}
           />
