@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -18,7 +19,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/plugin/bundled"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 	"github.com/Nwflower/reims-go/internal/vmstart"
@@ -117,6 +117,18 @@ func (a *App) initPlugins() {
 		EnsureGuestTools: func() (*guesttools.Server, int, error) {
 			return a.ensureGuestToolsBridge()
 		},
+		StopGuestTools: func() {
+			a.mu.Lock()
+			gt := a.guestTools
+			a.guestTools = nil
+			a.mu.Unlock()
+			if gt != nil {
+				shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = gt.Close(shutCtx)
+				cancel()
+			}
+		},
+		ValidateDriveConfig: validatedDriveConfig,
 		OnIMEText: func(target host.IMETarget, text string) {
 			go a.injectRemoteText(target.VMName, target.VMDir, text)
 		},
@@ -136,11 +148,6 @@ func (a *App) initPlugins() {
 
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		a.emitLog("plugin", "Builtin extension register error: "+err.Error())
-	}
-	if bundledList, err := bundled.BundledManifests(); err == nil {
-		if err := mgr.LoadBundled(bundledList); err != nil {
-			a.emitLog("plugin", "Bundled plugin load error: "+err.Error())
-		}
 	}
 	if err := mgr.LoadExternal(); err != nil {
 		a.emitLog("plugin", "External plugin load warning: "+err.Error())
@@ -163,6 +170,7 @@ func (a *App) initPlugins() {
 	a.mu.Unlock()
 
 	mgr.Registry().Reconcile(context.Background())
+	mgr.MarkBootComplete()
 	a.syncInputFilters()
 	a.syncClipboardPolicies()
 }

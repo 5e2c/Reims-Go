@@ -248,7 +248,7 @@ func TestHookBusOrderingTimeoutDegradeAndBlocking(t *testing.T) {
 
 	// Blocking guard honored only when Blocking && BlockingAllowed.
 	_ = reg.Register(PluginDef{
-		Manifest: Manifest{ID: "guard.block", Version: "1.0.0"},
+		Manifest: Manifest{ID: "guard.block", Version: "1.0.0", Permissions: []string{"vm:intent"}},
 		Source:   SourceLocal,
 		Desired:  true,
 		Activate: func(_ context.Context, sc *Scope) error {
@@ -370,8 +370,9 @@ func TestL1RuleHooks(t *testing.T) {
 	reg := NewRegistry(nil)
 	_ = reg.Register(PluginDef{
 		Manifest: Manifest{
-			ID:      "l1.rule.sample",
-			Version: "1.0.0",
+			ID:          "l1.rule.sample",
+			Version:     "1.0.0",
+			Permissions: []string{"vm:intent"},
 			Contributes: Contributes{
 				RuleHooks: []RuleHook{{
 					ID:    "rtc-rule",

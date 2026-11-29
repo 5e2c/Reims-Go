@@ -50,8 +50,10 @@ const (
 type HostCallbacks struct {
 	GetConfig        func() config.Config
 	Log              func(source, line string)
-	EnsureGuestTools func() (*guesttools.Server, int, error)
-	OnIMEText        func(target host.IMETarget, text string)
+	EnsureGuestTools    func() (*guesttools.Server, int, error)
+	StopGuestTools      func()
+	ValidateDriveConfig func(guesttools.VMConfig) guesttools.VMConfig
+	OnIMEText           func(target host.IMETarget, text string)
 	StartColdReboot  func(vmName, qmpAddr string)
 	CancelColdReboot func(vmName string)
 	VMSharedDir      func(vmName string) string
@@ -182,6 +184,11 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 				srv = guesttools.NewTransportServer(nil)
 			}
 			sc.Provide(ServiceGuestToolsTransport, "1.0.0", srv)
+			sc.OnDispose(func() {
+				if cb.StopGuestTools != nil {
+					cb.StopGuestTools()
+				}
+			})
 
 			sc.Registry().RegisterVMCard(sc, plugin.VMCardContribution{
 				ID:    "guest-tools-transport",
@@ -216,6 +223,9 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 					}
 					gtCfg, err := guesttools.LoadOrCreateVMConfig(p.VMDir, p.VMName, sharedDir, port)
 					if err == nil && gtCfg.Token != "" {
+						if cb.ValidateDriveConfig != nil {
+							gtCfg = cb.ValidateDriveConfig(gtCfg)
+						}
 						s.RegisterVM(gtCfg)
 						intent.Env["REIMS_GO_INPUT_URL"] = fmt.Sprintf("http://127.0.0.1:%d/v1/host-text", port)
 						intent.Env["REIMS_GO_INPUT_TOKEN"] = gtCfg.Token

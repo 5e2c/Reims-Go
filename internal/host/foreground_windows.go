@@ -3,6 +3,7 @@
 package host
 
 import (
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -31,27 +32,43 @@ func ForegroundPID() uint32 {
 	return pid
 }
 
+var (
+	focusEnumMu        sync.Mutex
+	focusEnumOnce      sync.Once
+	focusEnumCB        uintptr
+	focusEnumTargetPID uint32
+	focusEnumFound     uintptr
+)
+
+func enumFocusWindowProc(hwnd uintptr, _ uintptr) uintptr {
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	if vis == 0 {
+		return 1
+	}
+	var winPID uint32
+	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&winPID)))
+	if winPID == focusEnumTargetPID {
+		focusEnumFound = hwnd
+		return 0
+	}
+	return 1
+}
+
 // FocusProcessWindow finds the primary visible top-level window belonging to
 // pid, restores it if minimized, and brings it to the foreground.
 func FocusProcessWindow(pid uint32) bool {
 	if pid == 0 {
 		return false
 	}
-	var found uintptr
-	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
-		vis, _, _ := procIsWindowVisible.Call(hwnd)
-		if vis == 0 {
-			return 1
-		}
-		var winPID uint32
-		_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&winPID)))
-		if winPID == pid {
-			found = hwnd
-			return 0
-		}
-		return 1
+	focusEnumOnce.Do(func() {
+		focusEnumCB = syscall.NewCallback(enumFocusWindowProc)
 	})
-	_, _, _ = procEnumWindows.Call(cb, 0)
+	focusEnumMu.Lock()
+	focusEnumTargetPID = pid
+	focusEnumFound = 0
+	_, _, _ = procEnumWindows.Call(focusEnumCB, 0)
+	found := focusEnumFound
+	focusEnumMu.Unlock()
 	if found == 0 {
 		return false
 	}

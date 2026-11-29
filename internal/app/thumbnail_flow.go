@@ -130,7 +130,7 @@ func (a *App) CopyVMScreenshot(name string) error {
 	if err := png.Encode(&buf, img); err != nil {
 		return fmt.Errorf("encode PNG: %w", err)
 	}
-	if err := (guesttools.OSClipboard{}).WritePNG(buf.Bytes()); err != nil {
+	if err := (&guesttools.OSClipboard{}).WritePNG(buf.Bytes()); err != nil {
 		return fmt.Errorf("copy image to clipboard: %w", err)
 	}
 	a.emitLog(name, "Copied VM screenshot to clipboard")

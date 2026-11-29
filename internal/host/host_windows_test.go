@@ -33,3 +33,11 @@ func TestWindowsProcessAffinityAndTopology(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeDisplaysNoCallbackLeak(t *testing.T) {
+	// Go's Windows syscall callback table holds at most 2000 permanent entries.
+	// Exceeding 2000 iterations verifies probeDisplays reuses a single callback slot.
+	for i := 0; i < 2100; i++ {
+		_ = probeDisplays()
+	}
+}

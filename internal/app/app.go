@@ -83,6 +83,7 @@ type App struct {
 	pluginMgr      *plugin.Manager
 	driverRouter   *driver.Router
 	runtimeKinds   *rt.KindRegistry
+	uiHealth       uiHealthState
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -92,6 +93,8 @@ type Lifecycle struct {
 	OnBeforeClose          func(context.Context) bool
 	OnShutdown             func(context.Context)
 	OnSecondInstanceLaunch func(options.SecondInstanceData)
+	OnSuspend              func()
+	OnResume               func()
 }
 
 func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
@@ -110,12 +113,15 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		pollWake:       make(chan struct{}, 1),
 		diskPaths:      make(map[string]cachedDiskPath),
 		procSamples:    make(map[string]host.ProcessSample),
+		uiHealth:       uiHealthState{windowHidden: launch.Background},
 	}
 	return a, Lifecycle{
 		OnStartup:              a.startup,
 		OnBeforeClose:          a.beforeClose,
 		OnShutdown:             a.shutdown,
 		OnSecondInstanceLaunch: a.onSecondInstance,
+		OnSuspend:              a.onSystemSuspend,
+		OnResume:               a.onSystemResume,
 	}
 }
 
@@ -128,6 +134,7 @@ func (a *App) startup(ctx context.Context) {
 	if a.getInputService() == nil {
 		a.startIMEBridge()
 	}
+	a.startUIHealthWatchdog(pollCtx)
 	go a.registerExistingGuestTools(pollCtx)
 	go a.pollVMs(pollCtx)
 	a.afterStartup()
@@ -153,6 +160,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	hasTray := a.trayMgr != nil
 	a.mu.Unlock()
 	if !allow && toTray && hasTray {
+		a.setWindowHidden(true)
 		wailsRuntime.WindowHide(ctx)
 		return true
 	}
@@ -520,6 +528,7 @@ func (a *App) emitLog(source, line string) {
 }
 
 func (a *App) GetState() AppState {
+	a.noteUIAlive()
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	trCopy := make(map[string]string, len(a.transitions))
@@ -556,15 +565,6 @@ func (a *App) GetState() AppState {
 	if mgr != nil {
 		safeMode = mgr.SafeMode()
 		crashDetected = mgr.CrashDetected()
-		if mgr.Registry().Hooks().HasSubscribers(plugin.EventHostPreflight) {
-			var rtCaps []string
-			if active != nil {
-				rtCaps = active.Manifest.EffectiveCapabilities()
-			}
-			_ = mgr.Registry().Hooks().DispatchPreflight(context.Background(), plugin.PreflightPayload{
-				HostFacts: buildHostFacts(rep, rtCaps),
-			})
-		}
 	}
 
 	return AppState{
@@ -626,8 +626,10 @@ func (a *App) ShowMainWindow() {
 	if a.ctx == nil {
 		return
 	}
+	a.setWindowHidden(false)
 	wailsRuntime.WindowUnminimise(a.ctx)
 	wailsRuntime.WindowShow(a.ctx)
+	a.scheduleUIHealthProbe("window restore", 1500*time.Millisecond)
 }
 
 // RequestClose handles the custom titlebar close button: hides to system tray
@@ -641,6 +643,7 @@ func (a *App) RequestClose() {
 	hasTray := a.trayMgr != nil
 	a.mu.Unlock()
 	if toTray && hasTray {
+		a.setWindowHidden(true)
 		wailsRuntime.WindowHide(a.ctx)
 		return
 	}

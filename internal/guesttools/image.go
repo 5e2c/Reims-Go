@@ -278,6 +278,11 @@ apply_host_config() {
     cfg_json=$(curl -fsS -m 3 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null || true)
     [ -n "$cfg_json" ] || return 0
     sync_drive_mounts "$cfg_json"
+    if printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
+        clip_enabled="0"
+    else
+        clip_enabled="1"
+    fi
     if printf '%s' "$cfg_json" | grep -q '"prevent_sleep"[[:space:]]*:[[:space:]]*true'; then
         if [ -z "$CAFFEINATE_PID" ] || ! kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
             if command -v caffeinate >/dev/null 2>&1; then
@@ -304,7 +309,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":4}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":5}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -355,6 +360,7 @@ write_local_png() {
 }
 
 last_clip_hash=""
+clip_enabled="1"
 tick=0
 TAB=$(printf '\t')
 
@@ -405,8 +411,13 @@ sync_clipboard() {
         elif [ -n "$new_hash" ]; then
             last_clip_hash="$new_hash"
         fi
+    elif [ "$code" = "503" ]; then
+        # Feature disabled on host: back off instead of busy-looping osascript + curl (M11).
+        sleep 5
     elif [ "$code" = "304" ] && [ -z "$last_clip_hash" ]; then
         last_clip_hash="$cur_hash"
+    elif [ "$code" = "000" ]; then
+        sleep 2
     fi
 }
 
@@ -515,7 +526,11 @@ while :; do
         apply_host_config
         report_status
     fi
-    sync_clipboard
+    if [ "$clip_enabled" = "1" ]; then
+        sync_clipboard
+    else
+        sleep 3
+    fi
     if [ "$mount_mode" != "webdav" ] && [ $((tick % 2)) -eq 0 ]; then
         sync_files
     fi

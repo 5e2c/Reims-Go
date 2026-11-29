@@ -15,7 +15,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/plugin/bundled"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
@@ -64,9 +63,6 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		mgr.Close()
 		return nil, nil, err
-	}
-	if list, err := bundled.BundledManifests(); err == nil {
-		_ = mgr.LoadBundled(list)
 	}
 	_ = mgr.LoadExternal()
 	mgr.Registry().Reconcile(context.Background())
@@ -168,7 +164,8 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go plugin disable <id>")
 		}
-		mgr, _, err := openCLIPluginManager(cfg, false)
+		// Load in safeMode so a broken external plugin never prevents disabling it (M9).
+		mgr, _, err := openCLIPluginManager(cfg, true)
 		if err != nil {
 			return err
 		}
@@ -203,7 +200,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go plugin info <id>")
 		}
-		mgr, _, err := openCLIPluginManager(cfg, false)
+		mgr, _, err := openCLIPluginManager(cfg, true)
 		if err != nil {
 			return err
 		}

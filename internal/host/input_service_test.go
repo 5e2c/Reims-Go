@@ -4,8 +4,8 @@ import "testing"
 
 func TestEvalWheelFilterAndOnDemandLifecycle(t *testing.T) {
 	rules := []InputFilterRule{{
-		ID:         "wheel-invert",
-		PluginID:   "reims.input.wheel-invert",
+		ID:         "sample-wheel-filter",
+		PluginID:   "example.input.wheel-filter",
 		Event:      "mouse_wheel",
 		Axis:       "vertical",
 		Transform:  "invert",

@@ -176,7 +176,6 @@ func (m *Manager) LoadExternal() error {
 
 	if !safe {
 		_ = BeginStartupInit(m.layout.Root)
-		defer EndStartupInit(m.layout.Root)
 	}
 
 	for _, item := range entries {
@@ -628,17 +627,29 @@ func (m *Manager) Disable(ctx context.Context, id string) error {
 	return err
 }
 
+// MarkBootComplete clears the plugin startup crash sentinel AFTER Reconcile
+// has activated plugins cleanly (M8, §9).
+func (m *Manager) MarkBootComplete() {
+	EndStartupInit(m.layout.Root)
+}
+
 // Remove uninstalls a removable external plugin (refusing builtins/bundled or in-use plugins).
+// Also allows removing orphaned/failed records present only in state.json (M8).
 func (m *Manager) Remove(ctx context.Context, id string, purgeData bool) error {
-	info, ok := m.registry.Info(id)
-	if !ok {
-		return fmt.Errorf("plugin %q not found", id)
-	}
-	if !info.Removable {
-		return fmt.Errorf("plugin %q is built-in or bundled and cannot be uninstalled (disable it instead)", id)
-	}
-	if err := m.registry.Unregister(ctx, id); err != nil {
-		return err
+	if info, ok := m.registry.Info(id); ok {
+		if !info.Removable {
+			return fmt.Errorf("plugin %q is built-in or bundled and cannot be uninstalled (disable it instead)", id)
+		}
+		if err := m.registry.Unregister(ctx, id); err != nil {
+			return err
+		}
+	} else {
+		m.mu.RLock()
+		existsInState := m.state != nil && m.state.Plugins[id] != nil
+		m.mu.RUnlock()
+		if !existsInState {
+			return fmt.Errorf("plugin %q not found", id)
+		}
 	}
 	m.mu.Lock()
 	if m.state == nil {

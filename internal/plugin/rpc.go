@@ -47,24 +47,26 @@ type RPCConn struct {
 	closeCh  chan struct{}
 	closeOnce sync.Once
 
-	nextID   atomic.Uint64
-	mu       sync.Mutex
-	pending  map[string]chan rpcEnvelope
-	handlers map[string]RPCRequestHandler
-	closed   bool
-	doneCh   chan struct{}
+	nextID     atomic.Uint64
+	mu         sync.Mutex
+	pending    map[string]chan rpcEnvelope
+	handlers   map[string]RPCRequestHandler
+	inboundSem chan struct{}
+	closed     bool
+	doneCh     chan struct{}
 }
 
 // NewRPCConn starts reader and single-writer goroutines over r and w.
 func NewRPCConn(r io.Reader, w io.Writer) *RPCConn {
 	c := &RPCConn{
-		r:        bufio.NewReaderSize(r, 64*1024),
-		w:        w,
-		writeCh:  make(chan []byte, 64),
-		closeCh:  make(chan struct{}),
-		pending:  make(map[string]chan rpcEnvelope),
-		handlers: make(map[string]RPCRequestHandler),
-		doneCh:   make(chan struct{}),
+		r:          bufio.NewReaderSize(r, 64*1024),
+		w:          w,
+		writeCh:    make(chan []byte, 64),
+		closeCh:    make(chan struct{}),
+		pending:    make(map[string]chan rpcEnvelope),
+		handlers:   make(map[string]RPCRequestHandler),
+		inboundSem: make(chan struct{}, 32),
+		doneCh:     make(chan struct{}),
 	}
 	go c.writeLoop()
 	go c.readLoop()
@@ -208,8 +210,17 @@ func (c *RPCConn) readLoop() {
 			continue
 		}
 		if env.Method != "" {
-			// Inbound request or notification from peer.
-			go c.dispatchInbound(env)
+			// Bounded inbound concurrency so a misbehaving sidecar cannot spawn
+			// unbounded goroutines in the host (M10).
+			select {
+			case c.inboundSem <- struct{}{}:
+				go func(e rpcEnvelope) {
+					defer func() { <-c.inboundSem }()
+					c.dispatchInbound(e)
+				}(env)
+			case <-c.closeCh:
+				return
+			}
 			continue
 		}
 		if len(env.ID) > 0 {
@@ -282,13 +293,30 @@ func (c *RPCConn) Close() {
 }
 
 func readContentLengthFrame(r *bufio.Reader) ([]byte, error) {
+	const (
+		maxHeaderLines = 64
+		maxHeaderBytes = 8 * 1024
+	)
 	contentLen := -1
-	for {
-		line, err := r.ReadString('\n')
-		if err != nil {
-			return nil, err
+	for lines := 0; ; lines++ {
+		if lines >= maxHeaderLines {
+			return nil, errors.New("RPC header line limit exceeded")
 		}
-		line = strings.TrimRight(line, "\r\n")
+		var rawLine []byte
+		for {
+			chunk, isPrefix, err := r.ReadLine()
+			if err != nil {
+				return nil, err
+			}
+			if len(rawLine)+len(chunk) > maxHeaderBytes {
+				return nil, errors.New("RPC header line exceeds 8 KiB limit")
+			}
+			rawLine = append(rawLine, chunk...)
+			if !isPrefix {
+				break
+			}
+		}
+		line := string(rawLine)
 		if line == "" {
 			break
 		}

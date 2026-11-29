@@ -85,15 +85,20 @@ func TestValidateArgFragmentBlocksInjection(t *testing.T) {
 			t.Errorf("ValidateArgFragment(%q) expected error, got nil", toks)
 		}
 	}
-	good := [][]string{
-		{"-machine", "kernel-irqchip=off"},
-		{"-no-reboot", "-qmp", "unix:D:/Data/reims-go-reboot.sock,server=on,wait=off"},
-		{"-drive", `"id=reimshelp,if=none,format=raw,readonly=on,file=D:/My VMs/reimshelp.img"`, "-device", "usb-storage,id=reimshelp-dev,drive=reimshelp,bus=xhci.0"},
+	good := []ArgFragment{
+		{Tokens: []string{"-machine", "kernel-irqchip=off"}},
+		{Tokens: []string{"-no-reboot"}},
+		{Builtin: true, Tokens: []string{"-no-reboot", "-qmp", "unix:D:/Data/reims-go-reboot.sock,server=on,wait=off"}},
+		{Builtin: true, Tokens: []string{"-drive", `"id=reimshelp,if=none,format=raw,readonly=on,file=D:/My VMs/reimshelp.img"`, "-device", "usb-storage,id=reimshelp-dev,drive=reimshelp,bus=xhci.0"}},
 	}
-	for _, toks := range good {
-		if err := ValidateArgFragment(ArgFragment{Tokens: toks}); err != nil {
-			t.Errorf("ValidateArgFragment(%q) unexpected error: %v", toks, err)
+	for _, f := range good {
+		if err := ValidateArgFragment(f); err != nil {
+			t.Errorf("ValidateArgFragment(%+v) unexpected error: %v", f, err)
 		}
+	}
+	// External (non-builtin) plugin must be rejected from file/socket options (M1).
+	if err := ValidateArgFragment(ArgFragment{Tokens: []string{"-drive", "file=secret.img"}}); err == nil {
+		t.Error("expected external -drive to be rejected")
 	}
 }
 

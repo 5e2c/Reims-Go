@@ -7,8 +7,7 @@ import (
 )
 
 // InputFilterRule is a host-evaluated declarative input filter contributed by
-// L1 plugins (e.g. reims.input.wheel-invert). No plugin code ever runs inside
-// the low-level Win32 hook callback (docs/plugin-architecture.md §5.4).
+// L1 plugins. No plugin code ever runs inside the low-level Win32 hook callback.
 type InputFilterRule struct {
 	ID         string          `json:"id"`
 	PluginID   string          `json:"plugin_id"`

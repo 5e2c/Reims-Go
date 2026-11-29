@@ -9,7 +9,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/plugin/bundled"
 )
 
 func TestBuiltinClipboardAndInputLifecycleZeroResidue(t *testing.T) {
@@ -79,18 +78,6 @@ func TestBuiltinClipboardAndInputLifecycleZeroResidue(t *testing.T) {
 	}
 	if _, ok := reg.LookupService(ServiceHostInput); ok {
 		t.Fatal("expected host.input service removed after disable")
-	}
-
-	// Bundled wheel-invert manifest parses cleanly and defaults to disabled.
-	manifests, err := bundled.BundledManifests()
-	if err != nil || len(manifests) != 1 {
-		t.Fatalf("BundledManifests = %d, err=%v", len(manifests), err)
-	}
-	if manifests[0].ID != bundled.WheelInvertPluginID || manifests[0].DefaultEnabled {
-		t.Fatalf("unexpected wheel-invert manifest: %+v", manifests[0])
-	}
-	if manifests[0].InferTier(false) != plugin.TierL1 {
-		t.Fatalf("wheel-invert tier = %s, want L1", manifests[0].InferTier(false))
 	}
 
 	// WHPX fallback hook uses runtime capability rather than patch name substring.

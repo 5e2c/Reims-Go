@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -61,23 +62,73 @@ type memoryStatusEx struct {
 	AvailExtendedVirtual uint64
 }
 
+type staticHostSnapshot struct {
+	needsColdReboot bool
+	gpus            []GPUInfo
+	recGPU          *GPUInfo
+	topo            hybridTopology
+	topoOK          bool
+}
+
+var (
+	staticHostOnce sync.Once
+	staticHostData staticHostSnapshot
+
+	whpxCapsMu     sync.Mutex
+	whpxCapsCached bool
+	whpxCapsVal    WHPXCapabilities
+)
+
+func getStaticHostSnapshot() staticHostSnapshot {
+	staticHostOnce.Do(func() {
+		gpus := probeVulkanGPUs()
+		topo, ok := probeHybridTopology()
+		staticHostData = staticHostSnapshot{
+			needsColdReboot: probeNeedsColdRebootWorkaround(),
+			gpus:            gpus,
+			recGPU:          PickRecommendedGPU(gpus),
+			topo:            topo,
+			topoOK:          ok,
+		}
+	})
+	return staticHostData
+}
+
+func getCachedWHPXCapabilities() WHPXCapabilities {
+	whpxCapsMu.Lock()
+	defer whpxCapsMu.Unlock()
+	if !whpxCapsCached {
+		whpxCapsVal = probeWHPXCapabilities()
+		whpxCapsCached = true
+	}
+	return whpxCapsVal
+}
+
 // Inspect collects Windows host capabilities without requiring administrator privileges.
 func Inspect(dataRoot string) Report {
+	st := getStaticHostSnapshot()
+	gpusCopy := append([]GPUInfo(nil), st.gpus...)
+	var recGPUCopy *GPUInfo
+	if st.recGPU != nil {
+		cp := *st.recGPU
+		recGPUCopy = &cp
+	}
 	rep := Report{
 		OS:                        "windows",
 		Arch:                      runtime.GOARCH,
 		LogicalCPUs:               runtime.NumCPU(),
 		DataRoot:                  dataRoot,
 		WHPX:                      probeWHPX(),
-		NeedsColdRebootWorkaround: probeNeedsColdRebootWorkaround(),
-		GPUs:                      probeVulkanGPUs(),
+		NeedsColdRebootWorkaround: st.needsColdReboot,
+		GPUs:                      gpusCopy,
+		RecommendedGPU:            recGPUCopy,
 	}
 	if rep.WHPX == WHPXReady {
-		rep.WHPXCaps = probeWHPXCapabilities()
+		rep.WHPXCaps = getCachedWHPXCapabilities()
 	}
-	rep.RecommendedGPU = PickRecommendedGPU(rep.GPUs)
 
-	if topo, ok := probeHybridTopology(); ok {
+	if st.topoOK {
+		topo := st.topo
 		rep.PhysicalCores = topo.phys
 		rep.PCoreCount = topo.pCount
 		rep.ECoreCount = topo.eCount
@@ -85,14 +136,14 @@ func Inspect(dataRoot string) Report {
 		rep.HasHybridCores = topo.eCount > 0 || topo.lpeCount > 0
 		rep.PCoreMask = topo.pMask
 		rep.PCoreMaskHex = fmt.Sprintf("0x%X", topo.pMask)
-		rep.PCoreLogicalCPUs = topo.pLPs
-		rep.ECoreLogicalCPUs = topo.eLPs
+		rep.PCoreLogicalCPUs = append([]int(nil), topo.pLPs...)
+		rep.ECoreLogicalCPUs = append([]int(nil), topo.eLPs...)
 		if topo.lpeCount > 0 && topo.nonLPEMask > 0 {
 			rep.NonLPEMask = topo.nonLPEMask
 			rep.NonLPEMaskHex = fmt.Sprintf("0x%X", topo.nonLPEMask)
-			rep.NonLPELogicalCPUs = topo.nonLPELPs
+			rep.NonLPELogicalCPUs = append([]int(nil), topo.nonLPELPs...)
 		}
-		rep.CPUTopology = topo.cpus
+		rep.CPUTopology = append([]LogicalCPUInfo(nil), topo.cpus...)
 	}
 	if len(rep.CPUTopology) == 0 {
 		rep.CPUTopology = DefaultCPUTopology(rep.LogicalCPUs)

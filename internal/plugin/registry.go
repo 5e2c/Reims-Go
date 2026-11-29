@@ -76,7 +76,8 @@ type RegisteredDiagnostics struct {
 // Registry is the single unified extension-point and lifecycle kernel for both
 // compiled-in builtins and external/bundled plugins (§3.1, §4.1, §4.2).
 type Registry struct {
-	mu sync.RWMutex
+	reconcileMu sync.Mutex // serializes Reconcile passes (M7)
+	mu          sync.RWMutex
 
 	entries      map[string]*pluginEntry
 	services     map[string]serviceRecord // serviceName -> record
@@ -176,8 +177,16 @@ func (r *Registry) Register(def PluginDef) error {
 	if def.Manifest.Version == "" {
 		def.Manifest.Version = "0.0.0"
 	}
+	var oldScope *Scope
 	r.mu.Lock()
 	if existing, ok := r.entries[def.Manifest.ID]; ok {
+		// If upgrading an already-active plugin, mark for reload by tearing down
+		// the old scope so Reconcile activates the new definition cleanly (M7).
+		if existing.scope != nil && (existing.def.Manifest.Version != def.Manifest.Version || existing.def.InstallDir != def.InstallDir || existing.def.EntryHash != def.EntryHash) {
+			oldScope = existing.scope
+			existing.scope = nil
+			existing.state = StateOff
+		}
 		existing.def = def
 		existing.updatedAt = time.Now()
 	} else {
@@ -188,6 +197,9 @@ func (r *Registry) Register(def PluginDef) error {
 		}
 	}
 	r.mu.Unlock()
+	if oldScope != nil {
+		oldScope.Dispose()
+	}
 	return nil
 }
 
@@ -233,6 +245,10 @@ func (r *Registry) SetDesired(ctx context.Context, id string, enabled bool) erro
 	}
 	e.def.Desired = enabled
 	if enabled {
+		// Allow retrying a previously failed plugin on explicit re-enable (M7).
+		if e.state == StateFailed {
+			e.state = StateOff
+		}
 		e.errMsg = ""
 		e.degradedReason = ""
 		e.consecutiveErrs = 0
@@ -270,26 +286,47 @@ func (r *Registry) Reconcile(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	r.reconcileMu.Lock()
+	defer r.reconcileMu.Unlock()
 
 	// Phase 1: Close-first fixed point.
-	// Dispose any active/degraded plugin that is no longer desired OR whose
-	// required services are no longer satisfied (cascade unload).
+	// Dispose leaves first (plugins that no other active plugin depends on) so
+	// dependent consumers always unload BEFORE their service providers (M7, §4.1).
 	for {
 		var toDispose []*pluginEntry
 		r.mu.RLock()
+		dependedOn := make(map[string]bool)
+		for _, e := range r.entries {
+			if e.scope == nil {
+				continue
+			}
+			for _, req := range e.def.Manifest.Requires {
+				if svc, ok := r.services[req.Service]; ok && svc.pluginID != e.def.Manifest.ID {
+					dependedOn[svc.pluginID] = true
+				}
+			}
+		}
+		var allDue []*pluginEntry
 		for _, e := range r.entries {
 			if e.scope == nil {
 				continue
 			}
 			if !e.def.Desired || !r.requirementsSatisfiedLocked(e.def.Manifest.Requires) {
-				toDispose = append(toDispose, e)
+				allDue = append(allDue, e)
+				if !dependedOn[e.def.Manifest.ID] {
+					toDispose = append(toDispose, e)
+				}
 			}
+		}
+		// Break cycles if every due plugin is mutually depended upon.
+		if len(toDispose) == 0 && len(allDue) > 0 {
+			toDispose = allDue
 		}
 		r.mu.RUnlock()
 		if len(toDispose) == 0 {
 			break
 		}
-		// Deterministic reverse-ID order for disposal.
+		// Deterministic reverse-ID order within the same topological wave.
 		sort.Slice(toDispose, func(i, j int) bool {
 			return toDispose[i].def.Manifest.ID > toDispose[j].def.Manifest.ID
 		})
@@ -500,6 +537,35 @@ func (r *Registry) registerManifestContributions(sc *Scope, m Manifest) {
 		rules := append([]RuleHook(nil), m.Contributes.RuleHooks...)
 		r.registerRuleHooks(sc, pid, rules)
 	}
+	// Register declarative services declared in external Manifest.Provides (M7).
+	for _, pr := range m.Provides {
+		if pr.Service == "" {
+			continue
+		}
+		if _, exists := r.LookupService(pr.Service); !exists {
+			ver := pr.Version
+			if ver == "" {
+				ver = m.Version
+			}
+			sc.Provide(pr.Service, ver, pid)
+		}
+	}
+}
+
+// PluginHasPermission reports whether pluginID declares perm (M2).
+func (r *Registry) PluginHasPermission(pluginID, perm string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.entries[pluginID]
+	if !ok {
+		return false
+	}
+	for _, p := range e.def.Manifest.Permissions {
+		if p == perm {
+			return true
+		}
+	}
+	return false
 }
 
 // MarkDegraded marks an active plugin as degraded with a reason (§4.3).

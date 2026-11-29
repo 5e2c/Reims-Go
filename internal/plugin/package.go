@@ -307,11 +307,15 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 	trust := TrustCommunity
 	sigPath := filepath.Join(stageDir, "SHA256SUMS.sig")
 	if sigRaw, sigErr := os.ReadFile(sigPath); sigErr == nil {
-		t, vErr := verifyEd25519Signature(sumsRaw, sigRaw, opts.Keyring)
-		if vErr != nil {
-			return nil, fmt.Errorf("invalid package signature: %w", vErr)
+		if len(opts.Keyring) > 0 {
+			t, vErr := verifyEd25519Signature(sumsRaw, sigRaw, opts.Keyring)
+			if vErr != nil {
+				return nil, fmt.Errorf("invalid package signature: %w", vErr)
+			}
+			trust = t
+		} else if !opts.AllowUnsigned {
+			return nil, errors.New("package signature present but no trusted keyring configured")
 		}
-		trust = t
 	} else if !errors.Is(sigErr, os.ErrNotExist) {
 		return nil, sigErr
 	} else if !opts.AllowUnsigned && len(opts.Keyring) > 0 {

@@ -290,7 +290,13 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 	}
 
 	kind := m.EffectiveKind()
-	if m.Origin == "third-party" {
+	if !isSafeRuntimeSegment(kind) {
+		return nil, fmt.Errorf("invalid runtime kind %q in manifest.json", kind)
+	}
+	if !isSafeRuntimeSegment(m.Commit) {
+		return nil, fmt.Errorf("invalid runtime commit %q in manifest.json", m.Commit)
+	}
+	if kind != DefaultKind || m.Origin == "third-party" {
 		if err := ValidateThirdPartyProvenance(m); err != nil {
 			return nil, err
 		}
@@ -314,6 +320,22 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 		Active:   kind == DefaultKind,
 		Manifest: m,
 	}, nil
+}
+
+// isSafeRuntimeSegment guards filepath.Join + os.RemoveAll against manifest
+// path traversal in kind or commit (M6).
+func isSafeRuntimeSegment(s string) bool {
+	if len(s) == 0 || len(s) > 64 || strings.Contains(s, "..") {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func readManifest(path string) (Manifest, error) {

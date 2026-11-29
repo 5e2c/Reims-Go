@@ -12,24 +12,31 @@ import (
 
 const ArgLedgerFileName = ".reims-go-arg-ledger.json"
 
-// AllowedQEMUOptionFamilies lists the QEMU argument families plugins are
-// allowed to contribute via StartIntent (§4.4).
+// AllowedQEMUOptionFamilies lists the QEMU argument families external plugins
+// are allowed to contribute via StartIntent (§4.4, M1). File/socket/host-memory
+// options (-drive, -chardev, -qmp, -fw_cfg, -object, -global) are restricted to
+// compiled-in builtins via BuiltinOnlyQEMUOptionFamilies.
 var AllowedQEMUOptionFamilies = map[string]bool{
-	"-drive":      true,
-	"-device":     true,
-	"-machine":    true,
-	"-qmp":        true,
-	"-no-reboot":  true,
-	"-chardev":    true,
-	"-netdev":     true,
-	"-audiodev":   true,
-	"-display":    true,
-	"-usb":        true,
-	"-fw_cfg":     true,
-	"-smbios":     false, // never allow overriding SMBIOS
-	"-rtc":        true,
-	"-global":     true,
-	"-object":     true,
+	"-device":    true,
+	"-machine":   true,
+	"-no-reboot": true,
+	"-netdev":    true,
+	"-audiodev":  true,
+	"-display":   true,
+	"-usb":       true,
+	"-smbios":    false, // never allow overriding SMBIOS
+	"-rtc":       true,
+}
+
+// BuiltinOnlyQEMUOptionFamilies lists QEMU option families permitted ONLY for
+// compiled-in builtins (M1).
+var BuiltinOnlyQEMUOptionFamilies = map[string]bool{
+	"-drive":   true,
+	"-chardev": true,
+	"-qmp":     true,
+	"-fw_cfg":  true,
+	"-global":  true,
+	"-object":  true,
 }
 
 // AllowedHostEnvVars lists non-namespaced environment variables permitted in
@@ -224,7 +231,7 @@ func ValidateArgFragment(frag ArgFragment) error {
 			flagName = flagName[:eq]
 		}
 		allowed, exists := AllowedQEMUOptionFamilies[flagName]
-		if !exists || !allowed {
+		if (!exists || !allowed) && !(frag.Builtin && BuiltinOnlyQEMUOptionFamilies[flagName]) {
 			return fmt.Errorf("QEMU option %q is not in plugin allowlist", flagName)
 		}
 		// Value-taking flags without '=' must carry their argument value in this fragment.
@@ -478,14 +485,21 @@ func stripOwnedTokens(tokens []string, ledger *ArgLedger) []string {
 		return tokens
 	}
 	// Match longest sequences first so composite fragments don't partially match.
+	// Remove AT MOST ONE occurrence per recorded fragment so a user's hand-written
+	// duplicate flag (e.g. `-no-reboot`) is preserved (M13).
 	sort.Slice(seqs, func(i, j int) bool {
 		return len(seqs[i]) > len(seqs[j])
 	})
+	used := make([]bool, len(seqs))
 	out := make([]string, 0, len(tokens))
 	for i := 0; i < len(tokens); {
 		matched := false
-		for _, seq := range seqs {
+		for idx, seq := range seqs {
+			if used[idx] {
+				continue
+			}
 			if i+len(seq) <= len(tokens) && tokensEqual(tokens[i:i+len(seq)], seq) {
+				used[idx] = true
 				i += len(seq)
 				matched = true
 				break

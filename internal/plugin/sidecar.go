@@ -112,6 +112,20 @@ func (s *SidecarSupervisor) EnsureStarted(ctx context.Context) error {
 
 	inst, caps, err := s.spawnInstance(ctx)
 	if err != nil {
+		// Count start/handshake failures toward circuit breaker so broken sidecars
+		// don't spin infinitely on every hook call (M10).
+		s.mu.Lock()
+		if !s.stopped {
+			s.crashCount++
+			s.lastCrash = time.Now()
+			crashes := s.crashCount
+			s.mu.Unlock()
+			if crashes >= s.opts.MaxRestarts && s.opts.Registry != nil {
+				s.opts.Registry.MarkFailed(s.opts.PluginID, fmt.Sprintf("sidecar failed to start %d times: %v", crashes, err))
+			}
+		} else {
+			s.mu.Unlock()
+		}
 		return err
 	}
 
@@ -192,13 +206,41 @@ func (s *SidecarSupervisor) spawnInstance(ctx context.Context) (*sidecarInstance
 		exited: make(chan struct{}),
 	}
 
-	// Collect stderr into rotated plugin audit log (§8).
+	// Collect stderr into rotated plugin audit log using bufio.Reader so lines
+	// >64 KiB are truncated and drained instead of wedging the pipe (M10, §8).
 	go func() {
-		sc := bufio.NewScanner(stderr)
-		sc.Buffer(make([]byte, 0, 16*1024), 64*1024)
-		for sc.Scan() {
-			if s.opts.Broker != nil {
-				s.opts.Broker.Audit(s.opts.PluginID, "STDERR", sc.Text())
+		const maxLineBytes = 8 * 1024
+		br := bufio.NewReaderSize(stderr, 16*1024)
+		var buf []byte
+		truncated := false
+		for {
+			chunk, isPrefix, err := br.ReadLine()
+			if len(chunk) > 0 {
+				if len(buf) < maxLineBytes {
+					remain := maxLineBytes - len(buf)
+					if len(chunk) > remain {
+						buf = append(buf, chunk[:remain]...)
+						truncated = true
+					} else {
+						buf = append(buf, chunk...)
+					}
+				} else {
+					truncated = true
+				}
+			}
+			if !isPrefix && (len(buf) > 0 || err != nil) {
+				if len(buf) > 0 && s.opts.Broker != nil {
+					line := string(buf)
+					if truncated {
+						line += "…(truncated)"
+					}
+					s.opts.Broker.Audit(s.opts.PluginID, "STDERR", line)
+				}
+				buf = buf[:0]
+				truncated = false
+			}
+			if err != nil {
+				return
 			}
 		}
 	}()

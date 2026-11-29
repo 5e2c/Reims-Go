@@ -286,6 +286,10 @@ func (b *HookBus) DispatchBeforeStart(ctx context.Context, payload BeforeStartPa
 		defer extChainCancel()
 	}
 
+	var (
+		extPayload     BeforeStartPayload
+		extPayloadInit bool
+	)
 	var intents []StartIntent
 	for _, hr := range subs {
 		var (
@@ -298,7 +302,13 @@ func (b *HookBus) DispatchBeforeStart(ctx context.Context, payload BeforeStartPa
 			if extChainCtx.Err() != nil {
 				break
 			}
-			res, err = b.invokeWithTimeout(extChainCtx, hr, payload, 2*time.Second)
+			// Never leak raw host paths, raw ExtraArgs (may contain MACs), or
+			// sensitive HostFacts to external plugins (§1.2, M3).
+			if !extPayloadInit {
+				extPayload = redactBeforeStartPayload(payload)
+				extPayloadInit = true
+			}
+			res, err = b.invokeWithTimeout(extChainCtx, hr, extPayload, 2*time.Second)
 		}
 		if err != nil {
 			continue
@@ -317,6 +327,12 @@ func (b *HookBus) DispatchBeforeStart(ctx context.Context, payload BeforeStartPa
 			continue
 		}
 		intent.PluginID = hr.PluginID
+		// Enforce vm:intent permission for external plugins producing start intents (§7.1, M2).
+		if !hr.Builtin && b.reg != nil && (len(intent.Args) > 0 || len(intent.Env) > 0 || len(intent.PostStart) > 0 || intent.BlockReason != "") {
+			if !b.reg.PluginHasPermission(hr.PluginID, "vm:intent") {
+				continue
+			}
+		}
 		if intent.BlockReason != "" && hr.Blocking && hr.BlockingAllowed {
 			return intents, fmt.Errorf("blocked by %s: %s", hr.PluginID, intent.BlockReason)
 		}
@@ -404,6 +420,21 @@ func (b *HookBus) runLogBatcher(ch <-chan LogLineEvent) {
 		case <-ticker.C:
 			flush()
 		}
+	}
+}
+
+// redactBeforeStartPayload removes host paths, raw ExtraArgs, and sensitive
+// keys before handing a BeforeStartPayload to any external plugin (§1.2, M3).
+func redactBeforeStartPayload(p BeforeStartPayload) BeforeStartPayload {
+	return BeforeStartPayload{
+		VMName:       p.VMName,
+		DriverID:     p.DriverID,
+		HasInstaller: p.HasInstaller,
+		RuntimeKind:  p.RuntimeKind,
+		RuntimeCaps:  append([]string(nil), p.RuntimeCaps...),
+		HostFacts:    StripSensitiveFields(p.HostFacts),
+		VMCaps:       append([]string(nil), p.VMCaps...),
+		State:        p.State,
 	}
 }
 

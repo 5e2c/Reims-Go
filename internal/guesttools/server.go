@@ -780,13 +780,6 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if policy.Direction == ClipboardGuestToHost {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		acceptImage := policy.SyncImages && (strings.EqualFold(r.URL.Query().Get("accept"), "image") ||
-			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "image/png"))
-		since := r.URL.Query().Get("since")
 		waitSec := 0
 		if rawWait := r.URL.Query().Get("wait"); rawWait != "" {
 			if n, err := strconv.Atoi(rawWait); err == nil && n > 0 {
@@ -796,6 +789,27 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 				waitSec = n
 			}
 		}
+		if policy.Direction == ClipboardGuestToHost {
+			// Hold the long-poll instead of returning 204 immediately so the
+			// guest agent loop does not busy-spin CPU in guest-to-host mode (M11).
+			if waitSec > 0 {
+				ch := s.clipNotifyChan()
+				timer := time.NewTimer(time.Duration(waitSec) * time.Second)
+				select {
+				case <-ch:
+					timer.Stop()
+				case <-timer.C:
+				case <-r.Context().Done():
+					timer.Stop()
+					return
+				}
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		acceptImage := policy.SyncImages && (strings.EqualFold(r.URL.Query().Get("accept"), "image") ||
+			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "image/png"))
+		since := r.URL.Query().Get("since")
 
 		deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 		for {

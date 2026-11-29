@@ -8,20 +8,20 @@ import (
 
 func TestCLIPluginListEnableDisableAndDoctor(t *testing.T) {
 	dataRoot := t.TempDir()
-	// `plugin list` should succeed and include builtins + bundled wheel-invert.
+	// `plugin list` should succeed and include builtins.
 	if code := Main([]string{"--data-root", dataRoot, "plugin", "list", "--json"}); code != 0 {
 		t.Fatalf("plugin list exited %d", code)
 	}
-	// Enable and disable bundled wheel-invert plugin via CLI.
-	if code := Main([]string{"--data-root", dataRoot, "plugin", "enable", "reims.input.wheel-invert"}); code != 0 {
-		t.Fatalf("plugin enable wheel-invert exited %d", code)
+	// Disable and re-enable builtin clipboard plugin via CLI.
+	if code := Main([]string{"--data-root", dataRoot, "plugin", "disable", "builtin.bridge.clipboard"}); code != 0 {
+		t.Fatalf("plugin disable clipboard exited %d", code)
 	}
-	if code := Main([]string{"--data-root", dataRoot, "plugin", "disable", "reims.input.wheel-invert"}); code != 0 {
-		t.Fatalf("plugin disable wheel-invert exited %d", code)
+	if code := Main([]string{"--data-root", dataRoot, "plugin", "enable", "builtin.bridge.clipboard"}); code != 0 {
+		t.Fatalf("plugin enable clipboard exited %d", code)
 	}
-	// Builtin/bundled cannot be removed.
-	if code := Main([]string{"--data-root", dataRoot, "plugin", "remove", "reims.input.wheel-invert"}); code == 0 {
-		t.Fatal("expected removing bundled plugin to fail")
+	// Builtin cannot be removed.
+	if code := Main([]string{"--data-root", dataRoot, "plugin", "remove", "builtin.bridge.clipboard"}); code == 0 {
+		t.Fatal("expected removing builtin plugin to fail")
 	}
 	// Safe mode window flag round-trips cleanly.
 	w, ok := ParseWindowArgs([]string{"--safe-mode"})
