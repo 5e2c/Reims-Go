@@ -95,7 +95,7 @@ func (b *Broker) Authorize(pluginID, perm string) error {
 		b.Audit(pluginID, "DENY", fmt.Sprintf("undeclared permission %q", perm))
 		return fmt.Errorf("plugin %q lacks permission %q", pluginID, perm)
 	}
-	if ClassifyPermission(perm) == PermHigh && info.Trust != TrustOfficial && info.Source != SourceBuiltin {
+	if ClassifyPermission(perm) == PermHigh && info.Source != SourceBuiltin && info.Source != SourceBundled {
 		approved := false
 		for _, ap := range info.ApprovedPermissions {
 			if ap == perm {

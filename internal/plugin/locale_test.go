@@ -109,6 +109,10 @@ func TestManagerResolvedLocalePacks(t *testing.T) {
 	if err := mgr.Enable(context.Background(), "community.locale.ja", false); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
+	// The GUI switches to this tag after enabling, so it must match the pack's canonical tag.
+	if info, ok := mgr.Registry().Info("community.locale.ja"); !ok || len(info.Locales) != 1 || info.Locales[0] != "ja-JP" {
+		t.Fatalf("PluginInfo.Locales = %v, want [ja-JP]", info.Locales)
+	}
 
 	uiPacks, backendPacks := mgr.ResolvedLocalePacks()
 	if len(uiPacks) != 1 {

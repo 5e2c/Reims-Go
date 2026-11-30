@@ -298,6 +298,10 @@ export function PanelBridgeCall(arg1, arg2, arg3) {
   return window['go']['app']['App']['PanelBridgeCall'](arg1, arg2, arg3);
 }
 
+export function PeekPluginMarket(arg1, arg2) {
+  return window['go']['app']['App']['PeekPluginMarket'](arg1, arg2);
+}
+
 export function PickDirectory(arg1) {
   return window['go']['app']['App']['PickDirectory'](arg1);
 }
@@ -424,6 +428,10 @@ export function StopVM(arg1, arg2) {
 
 export function SuggestDataRoots() {
   return window['go']['app']['App']['SuggestDataRoots']();
+}
+
+export function SuggestLanguagePack() {
+  return window['go']['app']['App']['SuggestLanguagePack']();
 }
 
 export function ToggleBorderless(arg1, arg2) {

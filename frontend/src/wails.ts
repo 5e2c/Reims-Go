@@ -112,14 +112,23 @@ export function WindowToggleMaximise(): void {
 }
 
 function eventsOn<T>(eventName: string, cb: (data: T) => void): () => void {
-  if (typeof capturedRuntime.EventsOnMultiple === 'function') {
-    return (capturedRuntime.EventsOnMultiple as (name: string, fn: (data: T) => void, max: number) => () => void)(
-      eventName,
-      cb,
-      -1,
-    )
+  const off = typeof capturedRuntime.EventsOnMultiple === 'function'
+    ? (capturedRuntime.EventsOnMultiple as (name: string, fn: (data: T) => void, max: number) => () => void)(
+        eventName,
+        cb,
+        -1,
+      )
+    : RawEventsOn(eventName, cb)
+  // Unsubscribing notifies the backend over IPC, which throws when the bridge
+  // is down (e.g. a browser preview); a failed unsubscribe must not take the
+  // unmounting component down with it.
+  return () => {
+    try {
+      off()
+    } catch {
+      // ignore
+    }
   }
-  return RawEventsOn(eventName, cb)
 }
 
 function eventsEmit(eventName: string, ...args: unknown[]): void {
@@ -147,6 +156,7 @@ export const api = {
   InspectPluginArchive: boundGo.InspectPluginArchive as (path: string) => Promise<ScanReport>,
   ScanInstalledPlugin: boundGo.ScanInstalledPlugin as (id: string) => Promise<ScanReport>,
   BrowsePluginMarket: boundGo.BrowsePluginMarket as (query: string, kind: string, includeAlpha: boolean, forceRefresh: boolean) => Promise<MarketBrowseResult>,
+  PeekPluginMarket: boundGo.PeekPluginMarket as (query: string, kind: string) => Promise<MarketBrowseResult>,
   InstallMarketPlugin: boundGo.InstallMarketPlugin as (id: string, includeAlpha: boolean) => Promise<PluginInfo>,
   GetPluginUIContributions: boundGo.GetPluginUIContributions as () => Promise<PluginUIContributions>,
   GetActiveTheme: boundGo.GetActiveTheme as () => Promise<ActiveThemePayload>,
@@ -154,10 +164,19 @@ export const api = {
   ListRuntimeKinds: boundGo.ListRuntimeKinds as () => Promise<RuntimeKindSpec[] | null>,
 }
 
+export interface MarketInstallProgress {
+  id: string
+  phase: 'download' | 'install'
+  done: number
+  total: number
+}
+
 export const events = {
   onTask: (cb: (task: Task) => void) => eventsOn('reims:task', cb),
   onStateChanged: (cb: () => void) => eventsOn('reims:state-changed', cb),
   onLog: (cb: (entry: LogEntry) => void) => eventsOn('reims:log', cb),
+  // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
+  onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),
   // Tray menu (internal/app/app.go trayVMAction): "Show in Reims-Go" and "New VM…".
   onTraySelectVM: (cb: (name: string) => void) => eventsOn('reims:tray-select-vm', cb),
   onTrayNewVM: (cb: () => void) => eventsOn('reims:tray-new-vm', cb),

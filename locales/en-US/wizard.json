@@ -83,5 +83,7 @@
   "wizardDriverGroup": "Guest driver",
   "wizardDriverType": "Driver",
   "wizardBasics": "Basics",
-  "offlineListFailedDetail": "Couldn’t read Apple’s release list: {err}"
+  "offlineListFailedDetail": "Couldn’t read Apple’s release list: {err}",
+  "setupLangPackOffer": "Also install “{name}”",
+  "setupLangPackFailed": "Could not install the language pack; you can retry from the Plugins page"
 }

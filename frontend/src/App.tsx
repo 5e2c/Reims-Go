@@ -941,6 +941,7 @@ export const App: React.FC = () => {
             stage={state.needs_setup ? 'folder' : 'runtime'}
             runtimeTask={runtimeTask}
             onLocale={setLang}
+            onPluginsChanged={() => setThemeRevision((r) => r + 1)}
             onFolderDone={folderDone}
             onFinish={() => setSetupStage(null)}
             onError={fail}
@@ -1007,6 +1008,7 @@ export const App: React.FC = () => {
                   onRefresh={refresh}
                   onError={fail}
                   onThemeChanged={() => setThemeRevision((r) => r + 1)}
+                  onLocaleSwitch={(l) => void setLang(l)}
                 />
               ) : selectedVM ? (
                 <VMPage

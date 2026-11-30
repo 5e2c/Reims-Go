@@ -59,6 +59,11 @@ type PackageInstallOptions struct {
 	HostVersion     string
 	Keyring         []SigningKey
 	AllowUnsigned   bool
+	// IndexTrust is the trust a first-party market index vouches for. The
+	// caller sets it only after the archive matched that index's SHA-256, so
+	// it stands in for a signature. A valid signature still takes precedence
+	// when it ranks higher, and a bad one still fails the install.
+	IndexTrust TrustLevel
 }
 
 // InstalledPackage describes the verified result of a transactional package install.
@@ -581,6 +586,10 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 		return nil, sigErr
 	} else if !opts.AllowUnsigned && len(opts.Keyring) > 0 {
 		return nil, errors.New("unsigned plugin package rejected by policy")
+	}
+	if (opts.IndexTrust == TrustOfficial || opts.IndexTrust == TrustVerified) &&
+		trustSortRank(opts.IndexTrust) > trustSortRank(trust) {
+		trust = opts.IndexTrust
 	}
 
 	// Validate entry file existence and compute entry hash for high-risk display.

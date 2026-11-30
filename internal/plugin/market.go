@@ -65,7 +65,10 @@ type MarketEntry struct {
 	Signer      string        `json:"signer,omitempty"`
 	Changelog   LocalizedText `json:"changelog,omitempty"`
 	Tags        []string      `json:"tags,omitempty"`
-	UpdatedAt   string        `json:"updated_at,omitempty"`
+	// Locales lists the UI languages a locale pack provides. When absent,
+	// they are inferred from tags and translated names (MarketEntryLocales).
+	Locales   []string `json:"locales,omitempty"`
+	UpdatedAt string   `json:"updated_at,omitempty"`
 }
 
 // MarketWithdrawal represents a soft-withdrawn plugin: new installs are refused,
@@ -109,6 +112,14 @@ type MarketCatalogItem struct {
 	IncompatibleReason  string            `json:"incompatible_reason,omitempty"`
 	Withdrawn           *MarketWithdrawal `json:"withdrawn,omitempty"`
 	HighRiskPermissions []string          `json:"high_risk_permissions,omitempty"`
+	Risks               []string          `json:"risks,omitempty"`
+}
+
+// MarketKindFacet counts listings of one kind, so the GUI builds its category
+// filter from the index instead of a fixed list.
+type MarketKindFacet struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
 }
 
 // MarketBrowseOptions filters and controls market index browsing.
@@ -126,8 +137,15 @@ type MarketBrowseResult struct {
 	FetchError         string              `json:"fetch_error,omitempty"`
 	UpdatedAt          string              `json:"updated_at,omitempty"`
 	Items              []MarketCatalogItem `json:"items"`
+	Kinds              []MarketKindFacet   `json:"kinds"`
 	WithdrawnInstalled []MarketWithdrawal  `json:"withdrawn_installed,omitempty"`
 }
+
+// Install phases reported through MarketInstallOptions.OnPhase.
+const (
+	MarketPhaseDownload = "download"
+	MarketPhaseInstall  = "install"
+)
 
 // MarketInstallOptions controls InstallFromMarket.
 type MarketInstallOptions struct {
@@ -135,6 +153,8 @@ type MarketInstallOptions struct {
 	ForceRefresh bool
 	Keyring      []SigningKey
 	OnProgress   fetch.Progress
+	// OnPhase is called when the install moves to a new phase.
+	OnPhase func(phase string)
 }
 
 // MarketClientOptions configures MarketClient.
@@ -146,6 +166,9 @@ type MarketClientOptions struct {
 	DownloadClient         *http.Client
 	CacheTTL               time.Duration
 	AllowInsecureLocalhost bool
+	// FirstParty marks URLs as the project's own index, whose trust levels
+	// carry over to installs. The built-in default URLs always are.
+	FirstParty bool
 }
 
 // MarketClient lazily fetches, caches, searches, and installs plugins from the
@@ -158,10 +181,14 @@ type MarketClient struct {
 	downloadClient         *http.Client
 	cacheTTL               time.Duration
 	allowInsecureLocalhost bool
+	firstParty             bool
 
 	mu        sync.RWMutex
 	memIndex  *MarketIndex
 	memLoaded time.Time
+	// memFetched is true when memIndex came over the network in this
+	// session, not from the disk cache.
+	memFetched bool
 }
 
 // DefaultMarketURLs resolves market index URL(s) from REIMS_GO_PLUGIN_MARKET_URL
@@ -212,6 +239,7 @@ func NewMarketClient(opts MarketClientOptions) *MarketClient {
 		downloadClient:         dc,
 		cacheTTL:               ttl,
 		allowInsecureLocalhost: opts.AllowInsecureLocalhost,
+		firstParty:             opts.FirstParty || isDefaultMarketURLs(urls),
 	}
 }
 
@@ -230,7 +258,7 @@ func (c *MarketClient) LoadIndex(ctx context.Context, forceRefresh bool) (idx Ma
 
 	if len(c.urls) == 0 {
 		if disk, err := c.readDiskCache(); err == nil {
-			c.storeMem(disk)
+			c.storeMem(disk, false)
 			return disk, "cache", false, nil
 		}
 		return cloneMarketIndex(EmbeddedFallbackMarketIndex), "fallback", false, nil
@@ -240,7 +268,7 @@ func (c *MarketClient) LoadIndex(ctx context.Context, forceRefresh bool) (idx Ma
 	for _, u := range c.urls {
 		fetched, err := c.fetchRemoteIndex(ctx, u)
 		if err == nil {
-			c.storeMem(fetched)
+			c.storeMem(fetched, true)
 			_ = c.writeDiskCache(fetched)
 			return fetched, "remote", false, nil
 		}
@@ -258,21 +286,58 @@ func (c *MarketClient) LoadIndex(ctx context.Context, forceRefresh bool) (idx Ma
 	c.mu.RUnlock()
 
 	if disk, err := c.readDiskCache(); err == nil {
-		c.storeMem(disk)
+		c.storeMem(disk, false)
 		return disk, "cache", true, fetchErr
 	}
 	return cloneMarketIndex(EmbeddedFallbackMarketIndex), "fallback", true, fetchErr
+}
+
+// CachedIndex returns the index from memory, the disk cache or the embedded
+// fallback without touching the network, so the GUI can paint at once and
+// revalidate in the background.
+func (c *MarketClient) CachedIndex() (idx MarketIndex, source string) {
+	c.mu.RLock()
+	if c.memIndex != nil {
+		cp := cloneMarketIndex(*c.memIndex)
+		c.mu.RUnlock()
+		return cp, "cache"
+	}
+	c.mu.RUnlock()
+	if disk, err := c.readDiskCache(); err == nil {
+		c.mu.Lock()
+		if c.memIndex == nil {
+			cp := cloneMarketIndex(disk)
+			c.memIndex = &cp
+			c.memFetched = false
+			// Not fetched in this session: leave memLoaded zero so the next
+			// Browse still goes to the network.
+		}
+		c.mu.Unlock()
+		return disk, "cache"
+	}
+	return cloneMarketIndex(EmbeddedFallbackMarketIndex), "fallback"
+}
+
+// Peek is Browse over CachedIndex: no network I/O.
+func (c *MarketClient) Peek(installed []PluginInfo, opts MarketBrowseOptions) MarketBrowseResult {
+	idx, source := c.CachedIndex()
+	return c.browseIndex(idx, source, false, nil, installed, opts)
 }
 
 // Browse filters the market index and annotates compatibility, local install
 // state, available updates, and soft-withdrawal advisories.
 func (c *MarketClient) Browse(ctx context.Context, installed []PluginInfo, opts MarketBrowseOptions) MarketBrowseResult {
 	idx, source, stale, fetchErr := c.LoadIndex(ctx, opts.ForceRefresh)
+	return c.browseIndex(idx, source, stale, fetchErr, installed, opts)
+}
+
+func (c *MarketClient) browseIndex(idx MarketIndex, source string, stale bool, fetchErr error, installed []PluginInfo, opts MarketBrowseOptions) MarketBrowseResult {
 	res := MarketBrowseResult{
 		Source:    source,
 		Stale:     stale,
 		UpdatedAt: idx.UpdatedAt,
 		Items:     []MarketCatalogItem{},
+		Kinds:     []MarketKindFacet{},
 	}
 	if fetchErr != nil {
 		res.FetchError = fetchErr.Error()
@@ -299,12 +364,21 @@ func (c *MarketClient) Browse(ctx context.Context, installed []PluginInfo, opts 
 	q := strings.ToLower(strings.TrimSpace(opts.Query))
 	kindFilter := strings.ToLower(strings.TrimSpace(opts.Kind))
 
+	kindCounts := map[string]int{}
 	for _, entry := range selected {
+		if q != "" && !marketEntryMatchesQuery(entry, q) {
+			continue
+		}
+		if k := strings.ToLower(strings.TrimSpace(entry.Kind)); k != "" {
+			kindCounts[k]++
+		}
 		if kindFilter != "" && !strings.EqualFold(entry.Kind, kindFilter) {
 			continue
 		}
-		if q != "" && !marketEntryMatchesQuery(entry, q) {
-			continue
+		if !c.firstParty && entry.Trust != TrustCommunity {
+			// A third-party index can't vouch for anything, so show the
+			// trust its packages will actually install with.
+			entry.Trust = TrustCommunity
 		}
 		compat, incompatReason := CheckMarketCompatibility(entry, c.hostVersion)
 		item := MarketCatalogItem{
@@ -312,6 +386,7 @@ func (c *MarketClient) Browse(ctx context.Context, installed []PluginInfo, opts 
 			Compatible:          compat,
 			IncompatibleReason:  incompatReason,
 			HighRiskPermissions: HighRiskPermissions(entry.Permissions),
+			Risks:               MarketEntryRisks(entry),
 		}
 		if w, ok := withdrawnMap[entry.ID]; ok {
 			wCopy := w
@@ -337,6 +412,16 @@ func (c *MarketClient) Browse(ctx context.Context, installed []PluginInfo, opts 
 			return ra > rb
 		}
 		return a.Entry.ID < b.Entry.ID
+	})
+
+	for k, n := range kindCounts {
+		res.Kinds = append(res.Kinds, MarketKindFacet{Kind: k, Count: n})
+	}
+	sort.Slice(res.Kinds, func(i, j int) bool {
+		if res.Kinds[i].Count != res.Kinds[j].Count {
+			return res.Kinds[i].Count > res.Kinds[j].Count
+		}
+		return res.Kinds[i].Kind < res.Kinds[j].Kind
 	})
 	return res
 }
@@ -368,7 +453,8 @@ func (c *MarketClient) InstallFromMarket(ctx context.Context, mgr *Manager, plug
 		return nil, fmt.Errorf("invalid plugin id %q", pluginID)
 	}
 
-	idx, source, _, fetchErr := c.LoadIndex(ctx, opts.ForceRefresh)
+	idx, source, stale, fetchErr := c.LoadIndex(ctx, opts.ForceRefresh)
+	vouched := c.vouches(source, stale)
 	if fetchErr != nil && source == "fallback" && len(idx.Plugins) == 0 {
 		return nil, fmt.Errorf("failed to fetch plugin market index: %w", fetchErr)
 	}
@@ -420,8 +506,14 @@ func (c *MarketClient) InstallFromMarket(ctx context.Context, mgr *Manager, plug
 		_ = os.Remove(archivePath + ".part")
 	}()
 
+	if opts.OnPhase != nil {
+		opts.OnPhase(MarketPhaseDownload)
+	}
 	if _, err := fetch.Resume(ctx, c.downloadClient, entry.DownloadURL, archivePath, entry.SizeBytes, wantSum, opts.OnProgress); err != nil {
 		return nil, err
+	}
+	if opts.OnPhase != nil {
+		opts.OnPhase(MarketPhaseInstall)
 	}
 
 	return mgr.InstallArchiveWithSource(ctx, archivePath, SourceMarket, PackageInstallOptions{
@@ -430,6 +522,7 @@ func (c *MarketClient) InstallFromMarket(ctx context.Context, mgr *Manager, plug
 		HostVersion:     c.hostVersion,
 		Keyring:         opts.Keyring,
 		AllowUnsigned:   true,
+		IndexTrust:      indexTrust(entry, vouched),
 	})
 }
 
@@ -517,11 +610,12 @@ func (c *MarketClient) validateDownloadURL(rawURL string) error {
 	}
 }
 
-func (c *MarketClient) storeMem(idx MarketIndex) {
+func (c *MarketClient) storeMem(idx MarketIndex, fetched bool) {
 	cp := cloneMarketIndex(idx)
 	c.mu.Lock()
 	c.memIndex = &cp
 	c.memLoaded = time.Now()
+	c.memFetched = fetched
 	c.mu.Unlock()
 }
 
@@ -640,4 +734,46 @@ func cloneMarketIndex(idx MarketIndex) MarketIndex {
 		cp.Plugins = []MarketEntry{}
 	}
 	return cp
+}
+
+// vouches reports whether the index LoadIndex just returned can vouch for
+// the packages it lists: it must be the project's own index, fetched over
+// HTTPS in this session (or embedded in the binary), not a stale or
+// disk-cached copy. Otherwise installs keep the trust their signature gives.
+func (c *MarketClient) vouches(source string, stale bool) bool {
+	if !c.firstParty || stale {
+		return false
+	}
+	switch source {
+	case "remote", "fallback":
+		return true
+	case "cache":
+		c.mu.RLock()
+		defer c.mu.RUnlock()
+		return c.memFetched
+	}
+	return false
+}
+
+// indexTrust is the trust an install inherits from a vouching index.
+func indexTrust(entry MarketEntry, vouched bool) TrustLevel {
+	if !vouched {
+		return ""
+	}
+	if entry.Trust == TrustOfficial || entry.Trust == TrustVerified {
+		return entry.Trust
+	}
+	return ""
+}
+
+func isDefaultMarketURLs(urls []string) bool {
+	if len(urls) == 0 {
+		return false
+	}
+	for _, u := range urls {
+		if u != DefaultMarketIndexURL && u != DefaultMarketMirrorURL {
+			return false
+		}
+	}
+	return true
 }

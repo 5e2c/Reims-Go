@@ -1,9 +1,9 @@
-import { FolderOpen, HardDrive } from 'lucide-react'
+import { FolderOpen, Globe, HardDrive } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import '../i18n/domains/wizard.gen'
 import '../i18n/domains/settings.gen'
-import { getLocaleOptions, I18nKey, joinNotices, t } from '../i18n'
-import { AppState, DataRootCheck, DataRootChoice, Locale, ResolvedLocalePack, Task } from '../types'
+import { getLocaleOptions, I18nKey, joinNotices, locText, t } from '../i18n'
+import { AppState, DataRootCheck, DataRootChoice, Locale, MarketCatalogItem, ResolvedLocalePack, Task } from '../types'
 import { Button } from '../ui/controls'
 import { PopupSelect } from '../ui/settings'
 import { gpuCompatHint, recommendedMemoryGB, shortGPUName } from '../lib/format'
@@ -17,6 +17,8 @@ interface Props {
   stage: 'folder' | 'runtime'
   runtimeTask: Task | null
   onLocale: (l: Locale) => void
+  /** A plugin was installed or enabled; the app reloads plugin contributions. */
+  onPluginsChanged: () => void
   onFolderDone: () => void
   onFinish: () => void
   onError: (title: string, e: unknown) => void
@@ -42,13 +44,16 @@ export const Setup: React.FC<Props> = (p) => {
 
 type StepProps = Props & { tr: (k: I18nKey, v?: Record<string, string | number>) => string }
 
-const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale, onFolderDone, onError }) => {
+const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale, onPluginsChanged, onFolderDone, onError }) => {
   const [choices, setChoices] = useState<DataRootChoice[]>([])
   const [custom, setCustom] = useState('')
   const [customMode, setCustomMode] = useState(false)
   const [selected, setSelected] = useState('')
   const [check, setCheck] = useState<DataRootCheck | null>(null)
   const [busy, setBusy] = useState(false)
+  // A market language pack for the OS language, looked up once on first launch.
+  const [langPack, setLangPack] = useState<MarketCatalogItem | null>(null)
+  const [langPackOn, setLangPackOn] = useState(true)
 
   useEffect(() => {
     api.SuggestDataRoots().then((list) => {
@@ -57,6 +62,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
       const rec = l.find((c) => c.recommended) ?? l[0]
       if (rec) setSelected(rec.path)
     }).catch((e) => onError(tr('failGeneric'), e))
+    api.SuggestLanguagePack().then((p) => { if (p?.entry) setLangPack(p) }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -75,13 +81,28 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
     setBusy(true)
     try {
       await api.CompleteSetup(selected)
-      onFolderDone()
     } catch (e) {
       onError(tr('failGeneric'), e)
-    } finally {
       setBusy(false)
+      return
     }
+    // Plugins live in the data folder, so the pack installs once it exists.
+    // With the language left on "auto", enabling the pack is enough for the
+    // UI to switch to the OS language.
+    if (langPack && langPackOn) {
+      try {
+        const info = await api.InstallMarketPlugin(langPack.entry.id, false)
+        if (info && !info.enabled && !info.needs_approval) await api.EnablePlugin(info.id, false)
+        onPluginsChanged()
+      } catch (e) {
+        onError(tr('setupLangPackFailed'), e)
+      }
+    }
+    setBusy(false)
+    onFolderDone()
   }
+
+  const osTag = state.detected_locale || locale
 
   const option = (path: string, meta: React.ReactNode) => (
     <label key={path} className="choice-card" data-selected={selected === path}>
@@ -142,6 +163,21 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
       {!check?.error && check?.has_config && <div className="hint">{tr('setupReuse')}</div>}
       {customMode && check && check.path === custom && !check.error && (
         <div className="hint">{tr('setupFree', { n: check.free_gb.toFixed(0) })}</div>
+      )}
+      {langPack && (
+        <label className="setup-langpack">
+          <input type="checkbox" checked={langPackOn} disabled={busy} onChange={(e) => setLangPackOn(e.target.checked)} />
+          <span className="setup-langpack-icon"><Globe size={16} aria-hidden="true" /></span>
+          <span className="setup-langpack-main">
+            {/* The pack's name and blurb in the OS language: that is who it is for. */}
+            <span className="setup-langpack-title">
+              {tr('setupLangPackOffer', { name: locText(langPack.entry.name, osTag, langPack.entry.id) })}
+            </span>
+            {locText(langPack.entry.description, osTag) && (
+              <span className="setup-langpack-sub">{locText(langPack.entry.description, osTag)}</span>
+            )}
+          </span>
+        </label>
       )}
       <div className="setup-foot">
         <PopupSelect
