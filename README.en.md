@@ -8,18 +8,25 @@
 </p>
 
 <p align="center">
-  <strong>Run a GPU-accelerated macOS virtual machine on Windows — prebuilt, ready out of the box.</strong><br />
-  Built on <a href="https://github.com/steelbrain/reims-vgpu">reims-vgpu</a>: QEMU + WHPX virtualization, with macOS Metal calls run on your Windows GPU through Vulkan.
+  <strong>A macOS virtual machine for Windows. GPU-accelerated, ready out of the box.</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
   <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
-  <img src="https://img.shields.io/badge/GPU-Metal%20over%20Vulkan-6d5dfc" alt="Metal over Vulkan" />
   <a href="https://github.com/Nwflower/Reims-Go/releases"><img src="https://img.shields.io/github/v/release/Nwflower/Reims-Go?label=release&color=3b8cff" alt="release" /></a>
-  <a href="https://github.com/Nwflower/Reims-Go/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Nwflower/Reims-Go/ci.yml?branch=main&label=CI&logo=github" alt="CI" /></a>
+  <a href="https://github.com/Nwflower/Reims-Go/stargazers"><img src="https://img.shields.io/github/stars/Nwflower/Reims-Go?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-ff7a9a" alt="license Apache-2.0" /></a>
+  <!-- Go daily list: uncomment after making it; replace %23N with the rank
+  <a href="https://github.com/trending/go?since=daily"><img src="https://img.shields.io/badge/Trending-%23N%20Go%20Repo%20of%20the%20Day-00ADD8?logo=go&logoColor=white" alt="GitHub Trending: Go Repo of the Day" /></a>
+  -->
 </p>
+
+<!-- Official Trendshift badge: uncomment once https://trendshift.io/api/badge/repositories/385884 loads
+<p align="center">
+  <a href="https://trendshift.io/repositories/385884?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-385884" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/385884" alt="Nwflower%2FReims-Go | Trendshift" width="250" height="55"/></a>
+</p>
+-->
 
 <p align="center">
   <a href="https://github.com/Nwflower/Reims-Go/releases"><strong>Download</strong></a> ·
@@ -40,106 +47,25 @@
 
 <br />
 
-Reims-Go is a Windows desktop app and CLI wrapper for [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Host checks, runtime installation, macOS downloads, VM creation, and day-to-day management all happen in one window.
+Reims-Go is a Windows desktop app for [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Installing the runtime, downloading macOS, creating VMs and using them day to day all happen in one window.
 
-> Early active development — features and UI are still being refined.
+> Early development. Features and UI will keep changing.
 
-<br />
+## Highlights
 
-## Features
+- **GPU acceleration**: macOS Metal graphics run on your Windows GPU through Vulkan.
+- **Nothing to compile**: download one exe and run it. The app installs the runtime for you, and switches to the GitCode mirror when GitHub is unreachable.
+- **No typing during install**: installers come straight from Apple. One click in Recovery types the install command, which erases the disk and starts installing.
 
-### Out of the Box
+Once macOS is running:
 
-- **No compilation required** — Download and verify the portable runtime in one click, without installing MSYS2 or Rust. Automatically falls back to the GitCode mirror if GitHub is unreachable, and honors Windows system proxy settings.
-- **Check before you start** — First launch inspects virtualization (WHPX), Vulkan GPUs, and host memory; if Hypervisor Platform is off, enable it with one click.
-- **Keep C: clean** — Runtimes, installers, virtual disks, and temporary files all live in the data folder you choose.
+- Clipboard (including images) and shared folders work both ways; drop files on the window to send them to macOS
+- Type with Windows IMEs and emoji directly
+- Save a restore point before updates and roll back in one click; clone a stopped VM in seconds
+- Close the window and it stays in the tray, with clipboard and sharing still working
+- SSH port forwarding and VS Code Remote-SSH; common tasks also work from the command line
 
-### Installing macOS
-
-- **Direct downloads from Apple** — Download full offline macOS installers on Windows with pause and resume; no network is required during installation.
-- **No manual typing** — One click types the install command straight into macOS Recovery Terminal to erase the disk and start installation automatically.
-- **Tuned for your PC** — Suggests memory based on available Windows commit memory and recommends crisp HiDPI resolutions for your display and DPI scaling.
-- **Pre-configured system language** — Choose your macOS language up front so Recovery and Setup Assistant launch in your preferred language.
-- **Import existing disks** — Reuse an existing `.qcow2`, VMDK, or RAW disk when creating a VM.
-
-### Everyday Use
-
-- **Windows interoperability** — Bidirectional clipboard (including images), shared folders with drag-and-drop file delivery, and optional read-only sharing of Windows drives to macOS Finder.
-- **Native IME & Unicode input** — Type CJK characters, emoji, and Windows IME text directly into the VM.
-- **Live status at a glance** — Screen preview plus live CPU, memory, and disk usage; copy a VM screenshot in one click.
-- **System tray integration** — Closing the window keeps clipboard and shared folders running in the background; start, stop, or keep macOS awake from the tray.
-- **Edit settings anytime** — Change VM settings even while running; the UI clearly shows whether changes apply immediately or on next start. Enter or exit Recovery mode in one click.
-- **Light & dark appearance, English & Chinese UI** — Automatically detects your Windows display language on first launch.
-
-### Performance
-
-- **GPU acceleration** — Accelerate macOS Metal graphics with your Windows discrete Vulkan GPU.
-- **Performance-core scheduling** — Automatically pins VMs to P-cores on hybrid CPUs to reduce stutter, or configure per-VM processor affinity live without restarting.
-- **Pre-start memory check** — Warns before starting if Windows commit memory is too low to allocate the VM.
-
-### Power Features
-
-- **Instant CoW clones** — Derive an independent copy-on-write clone from any stopped VM in seconds with near-zero initial disk overhead.
-- **Restore points** — Save an offline qcow2 snapshot before OS updates or major changes, and roll back with one click.
-- **Disk management** — Grow virtual disks or reclaim unused sparse space from stopped VMs.
-- **SSH helpers** — Port forwarding, one-click terminal launch, `~/.ssh/config` writer, and VS Code Remote-SSH integration.
-- **Built-in CLI** — Run host diagnostics, manage runtimes, download installers, and create, configure, start, or stop VMs from scripts.
-- **Diagnostics & Win10 compatibility** — Export a redacted diagnostics archive (`.zip`) in one click; seamless cold-reboot handling on Windows 10 when macOS restarts itself.
-
-<br />
-
-## Quick Start
-
-### Requirements
-
-- Windows 10 / 11 (64-bit) with CPU virtualization enabled in BIOS (Intel VT-x / AMD-V)
-- Discrete Vulkan-capable GPU (NVIDIA RTX series recommended)
-- 16 GB+ RAM recommended
-- 150 GB+ free disk space recommended, 60 GB minimum (an offline installer is ~20 GB and virtual disks grow with use); an internal non-system drive is recommended
-
-### Installation
-
-Download the single-file `reims-go.exe` from [Releases](https://github.com/Nwflower/Reims-Go/releases) and double-click to run.
-
-<details>
-<summary>Build from source</summary>
-
-Requires [Go](https://go.dev/dl/), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io), and [Wails](https://wails.io/docs/gettingstarted/installation):
-
-```powershell
-git clone https://github.com/Nwflower/Reims-Go
-cd Reims-Go
-wails build
-```
-
-The binary is written to `build\bin\reims-go.exe`.
-
-</details>
-
-### Getting Started
-
-1. **Initial setup** — Pick a data folder on first launch, check host readiness (enable WHPX with one click and reboot Windows if needed), and install the runtime online.
-2. **Create a VM** — Click **+** in the sidebar, choose **Offline installer** (or pre-download one on the **Installers** page), and configure CPU, memory, and disk size.
-3. **Install macOS** — Start the VM and follow the on-screen Recovery guide: open Terminal in Recovery and click the keyboard icon to type the install command automatically; once Setup Assistant appears, click **Exit recovery mode**.
-4. **Install Guest Tools** — On the macOS desktop, click **Install…** on the Guest Tools row in Reims-Go and run the command shown in macOS Terminal to enable clipboard sync, shared folders, and IME input.
-5. **Daily management** — Settings, restore points, and SSH tools are on the VM page; the **More** menu provides Send text, Recovery mode, CoW cloning, and diagnostics export.
-
-### Command Line
-
-The CLI lives inside the same `reims-go.exe`: running it with no arguments opens the window, while passing a subcommand executes in the terminal.
-
-```powershell
-reims-go doctor | Out-Host                    # Inspect host environment
-reims-go runtime fetch | Out-Host             # Install portable runtime online
-reims-go installer download tahoe | Out-Host  # Download offline installer (resumable)
-reims-go vm create macos-tahoe | Out-Host     # Create a VM
-reims-go vm start macos-tahoe | Out-Host      # Start the VM
-reims-go vm stop macos-tahoe | Out-Host       # Shut down the VM
-```
-
-In interactive PowerShell or cmd, pipe to `| Out-Host` so the terminal waits for the command to finish and returns its exit code. Run `reims-go help` to view all commands; pass `--lang en-US` or `--lang zh-CN` to override the output language.
-
-<br />
+For everything else, see the [changelog](./CHANGELOG.md).
 
 ## Screenshots
 
@@ -178,12 +104,61 @@ In interactive PowerShell or cmd, pipe to `| Out-Host` so the terminal waits for
   </tr>
 </table>
 
-<br />
+## Quick Start
+
+### Requirements
+
+- Windows 10 / 11 (64-bit) with Intel VT-x or AMD-V enabled in BIOS
+- A discrete Vulkan GPU, NVIDIA RTX series recommended
+- 16 GB of RAM or more
+- 150 GB of free disk space, 60 GB at minimum, ideally not on the system drive
+
+### Install and set up
+
+Download `reims-go.exe` from [Releases](https://github.com/Nwflower/Reims-Go/releases) and double-click it.
+
+1. **First launch**: pick a data folder, check your PC and install the runtime. If virtualization is off, turn it on in one click and restart Windows.
+2. **Create a VM**: click **+** in the sidebar, choose **Offline installer**, and set CPU, memory and disk size.
+3. **Install macOS**: start the VM, then click the keyboard icon in Recovery Terminal to type the install command. When Setup Assistant appears, click **Exit recovery mode**.
+4. **Install Guest Tools**: on the macOS desktop, click **Install…** on the Guest Tools row of the VM page, then run the command it shows in macOS Terminal. Clipboard, shared folders and IME input work after that.
+
+<details>
+<summary>Command line</summary>
+
+Run `reims-go.exe` with no arguments to open the window, or with a subcommand to run it in the terminal:
+
+```powershell
+reims-go doctor | Out-Host                    # Check your PC
+reims-go runtime fetch | Out-Host             # Install the runtime
+reims-go installer download tahoe | Out-Host  # Download an installer (resumable)
+reims-go vm create macos-tahoe | Out-Host     # Create a VM
+reims-go vm start macos-tahoe | Out-Host      # Start the VM
+reims-go vm stop macos-tahoe | Out-Host       # Shut down the VM
+```
+
+In PowerShell or cmd, add `| Out-Host` so the terminal waits for the command to finish. `reims-go help` lists every subcommand.
+
+</details>
+
+<details>
+<summary>Build from source</summary>
+
+Requires [Go](https://go.dev/dl/), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and [Wails](https://wails.io/docs/gettingstarted/installation):
+
+```powershell
+git clone https://github.com/Nwflower/Reims-Go
+cd Reims-Go
+wails build
+```
+
+The binary is written to `build\bin\reims-go.exe`.
+
+</details>
 
 ## License & Notice
 
-- **Open-source license**: Reims-Go itself is licensed under [Apache-2.0](./LICENSE). Bundled runtime components such as QEMU are distributed as separate executables; see [`NOTICE.md`](./NOTICE.md) for third-party licenses. Every runtime release ships with its corresponding source archive.
-- **About macOS**: Reims-Go does not include or distribute any Apple system files; installers are downloaded directly from Apple on the user's machine. **The macOS Software License Agreement permits virtualization only on Apple-branded hardware** — evaluate your own compliance responsibilities on non-Apple hardware. This project is not affiliated with Apple Inc.; macOS is a registered trademark of Apple Inc.
+- Reims-Go is licensed under [Apache-2.0](./LICENSE). Runtime components such as QEMU ship as separate programs; their licenses are in [`NOTICE.md`](./NOTICE.md), and every runtime release includes the matching source.
+- Reims-Go contains no Apple system files; installers are downloaded from Apple on your machine. **The macOS license only permits virtualization on Apple hardware**, so assess your own compliance on other hardware. This project is not affiliated with Apple Inc.; macOS is a registered trademark of Apple Inc.
 
 ## Links
 
