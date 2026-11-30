@@ -71,4 +71,5 @@
 - [`docs/design-guidelines.md`](docs/design-guidelines.md) — 产品与界面设计规范（配置原语、状态模型、视觉与文案）
 - [`docs/portable-runtime-spec.md`](docs/portable-runtime-spec.md) — 便携运行时打包、发布通道与合规规范
 - [`docs/plugin-architecture.md`](docs/plugin-architecture.md) — 插件系统架构与扩展接口规范
+- [`docs/guest-plugin-migration.md`](docs/guest-plugin-migration.md) — 客体插件化与 macOS 剥离的迁移路径
 - [`patches/README.md`](patches/README.md) — 上游临时补丁队列与 PR 跟踪

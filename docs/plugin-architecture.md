@@ -107,6 +107,8 @@ flowchart TB
 扩展点先由内置功能使用一遍再对外开放。内置功能分两类，判断标准是用户关掉它之后，是「少了一项功能」还是「已有功能坏掉」：
 
 - **核心** `builtin.core`：Reims-Go 离开它就无法运行 macOS 虚拟机的部分，包括 reims 驱动（驱动 id 仍为 `builtin.driver.reims-macos`）、默认主题（主题 id 仍为 `builtin.theme.default`）、启动准备（离线辅助盘、恢复模式引导切换、引导语言重放）与宿主兼容补偿（WHPX 降级、Win10 冷重启）。它是**系统插件**：始终启用，不能停用或卸载，插件页显示为一行「始终启用」，不参与「使用中」检查。两项兼容补偿作为核心的应用级设置保留开关，仅供排障。启动准备在同一个 `vm.beforeStart` 处理器里按固定顺序执行，引导语言重放必须在恢复模式切换（可能重建 OpenCore）之后。
+
+> 迁移中：macOS 相关部分（reims 驱动、两项兼容补偿与启动准备）将迁出核心，成为内置插件 `builtin.guest.macos` 并最终外置；启动准备改由驱动自己执行，不再经 `vm.beforeStart`。见 [guest-plugin-migration.md](guest-plugin-migration.md) 步骤 1–2。
 - **可选内置扩展**：Guest Tools 传输服务、剪贴板互通、宿主输入服务、虚拟机窗口安装引导。经同一注册表注册、可独立启停、停用后零残留，停用即真正停止（不被其他调用方重新拉起）。首批示例为默认开启的剪贴板互通（见 §5.4）。
 
 核心由曾经拆开的七个内置插件合并而来（`builtin.RetiredIDs`）。启动时删除 `state.json` 中这些旧 ID 的记录，关闭过的兼容补偿转为对应的核心设置；启动 VM 时，参数归属账本中旧 ID 名下的片段移交给核心，继续沿用而不是被当作已卸载插件的残留剥离。
@@ -272,6 +274,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | `builtin.install-guide` | `internal/macos/installguide`、`internal/app/install_guide.go` | 提供 `ui.install-guide` 服务 + `vm.afterStop` / `vm.deleted` 观察钩子；在虚拟机窗口悬浮展示安装与恢复引导，停用时立即关闭全部浮层并回退主界面恢复卡片 |
 | `builtin.core`（系统插件） | `macos/macosdriver`、`vmstart.Prepare` 各步骤、`app.go` 冷重启监视 | `guestDrivers` + `themes` + `host.preflight` + 一个按序执行全部启动准备的 `vm.beforeStart`（离线辅助盘 → 恢复模式引导 → 引导语言 → WHPX 降级 → Win10 冷重启）+ `vm.afterStart` / `vm.afterStop`（冷重启监视）；设置 `whpx_fallback`、`win10_cold_reboot` |
 
+> 迁移中：`builtin.install-guide` 将并入 `builtin.guest.macos`，`builtin.core` 中的 macOS 驱动与启动准备随之迁出；Guest Tools 的 macOS 客体代理与辅助盘镜像迁入 macOS 插件，传输服务留在宿主。见 [guest-plugin-migration.md](guest-plugin-migration.md) 步骤 1–2。
+
 ### 5.5 与上游补丁队列的边界
 
 | 类别 | 归属 | 原则 |
@@ -419,6 +423,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 ---
 
 ## 12. 分阶段演进与验收标准
+
+从现有代码走到这里所述的客体驱动形态、并将 macOS 外置为插件的具体路径，见 [guest-plugin-migration.md](guest-plugin-migration.md)。
 
 ```mermaid
 flowchart LR
