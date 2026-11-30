@@ -543,6 +543,11 @@ func isUSBBusVolume(vol string) bool {
 	return busType == 7
 }
 
+// ProbeVulkanGPUs returns the current Vulkan adapters without using Inspect's cache.
+func ProbeVulkanGPUs() []GPUInfo {
+	return probeVulkanGPUs()
+}
+
 func probeVulkanGPUs() []GPUInfo {
 	const baseKey = `SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}`
 	var regGPUs []GPUInfo

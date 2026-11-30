@@ -3,13 +3,18 @@ package reims
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
@@ -152,10 +157,95 @@ func (w *captureWriter) String() string {
 	return w.buf.String()
 }
 
-// StartWithCompat starts a VM and automatically recovers once if QEMU aborts
+var driverStoreICDPattern = regexp.MustCompile(`^([a-z]:/(?:[^/]+/)*driverstore/filerepository)/([^/]+)_[0-9a-f]{8,}/([^/]+(?:/[^/]+)*)$`)
+
+func parseDriverStoreICD(raw string) []string {
+	cleaned := path.Clean(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), `\`, "/")))
+	return driverStoreICDPattern.FindStringSubmatch(cleaned)
+}
+
+// ResolveStaleDriverStoreICD matches a stale ICD to the same driver package and
+// relative path, provided exactly one physical adapter matches and is usable.
+func ResolveStaleDriverStoreICD(oldPath string, gpus []host.GPUInfo) (newPath string, ambiguous bool) {
+	old := parseDriverStoreICD(oldPath)
+	if old == nil {
+		return "", false
+	}
+	var matched []host.GPUInfo
+	for _, gpu := range gpus {
+		if gpu.Kind == host.GPUVirtual {
+			continue
+		}
+		candidate := parseDriverStoreICD(gpu.VulkanICD)
+		if candidate != nil && slices.Equal(candidate[1:], old[1:]) {
+			matched = append(matched, gpu)
+		}
+	}
+	if len(matched) != 1 {
+		return "", len(matched) > 1
+	}
+	gpu := matched[0]
+	// Warning grades can also come from PCI IDs alone. A Vulkan version
+	// confirms that the adapter was probed.
+	if gpu.VulkanVersion == "" || (gpu.Compat != host.GPUCompatSupported && gpu.Compat != host.GPUCompatWarn) {
+		return "", false
+	}
+	return gpu.VulkanICD, false
+}
+
+func (c *Client) reconcileStaleGPUICD(ctx context.Context, name string, stderr io.Writer, onNote func(string)) error {
+	detail, err := c.Show(ctx, name)
+	if err != nil || detail.Graphics != "reims-vgpu" || detail.State == "running" {
+		return nil
+	}
+	oldPath := strings.TrimSpace(detail.GPU)
+	if !strings.HasSuffix(strings.ToLower(oldPath), ".json") {
+		return nil
+	}
+	stat := c.statFile
+	if stat == nil {
+		stat = os.Stat
+	}
+	if _, err := stat(oldPath); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	probe := c.probeGPUs
+	if probe == nil {
+		probe = host.ProbeVulkanGPUs
+	}
+	if onNote == nil && stderr != nil {
+		onNote = func(msg string) { fmt.Fprintln(stderr, msg) }
+	}
+	newPath, _ := ResolveStaleDriverStoreICD(oldPath, probe())
+	if newPath == "" {
+		msg := i18n.M(c.Locale, "err.gpu_icd_stale", i18n.Vars{"path": oldPath})
+		if onNote != nil {
+			onNote(msg)
+		}
+		return errors.New(msg)
+	}
+	var setErrBuf bytes.Buffer
+	if err := c.Set(ctx, SetOpts{Name: name, GPU: newPath}, io.Discard, &setErrBuf); err != nil {
+		if detail := strings.TrimSpace(setErrBuf.String()); detail != "" {
+			return fmt.Errorf("reims-ctl set %s --gpu: %w (%s)", name, err, detail)
+		}
+		return fmt.Errorf("reims-ctl set %s --gpu: %w", name, err)
+	}
+	if onNote != nil {
+		onNote(i18n.M(c.Locale, "compat.gpu_icd_rebound", i18n.Vars{"old": oldPath, "new": newPath}))
+	}
+	return nil
+}
+
+// StartWithCompat checks the configured Vulkan ICD before starting a VM and
+// automatically recovers once if QEMU aborts
 // with the WHPX nested-virtualization property error (hr=80370302) by writing
 // `-machine kernel-irqchip=off` via `reims-ctl set` (D3) and retrying start.
 func (c *Client) StartWithCompat(ctx context.Context, name string, stdout, stderr io.Writer, onNote func(string)) error {
+	if err := c.reconcileStaleGPUICD(ctx, name, stderr, onNote); err != nil {
+		return err
+	}
 	outCap := &captureWriter{dst: stdout}
 	errCap := &captureWriter{dst: stderr}
 	err := c.Start(ctx, name, outCap, errCap)
