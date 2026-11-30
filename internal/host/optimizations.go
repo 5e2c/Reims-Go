@@ -197,7 +197,21 @@ func EvaluateOptimizations(rep Report, runtimePatches []string) []Optimization {
 	}
 
 	// 4. Discrete Vulkan GPU acceleration
-	if rep.RecommendedGPU != nil && rep.RecommendedGPU.Kind == GPUDiscrete {
+	if rep.RecommendedGPU != nil && rep.RecommendedGPU.Compat == GPUCompatUnsupported {
+		out = append(out, Optimization{
+			ID:        "discrete_gpu",
+			Status:    "unavailable",
+			Supported: false,
+			Detail:    rep.RecommendedGPU.Name,
+		})
+	} else if rep.RecommendedGPU != nil && rep.RecommendedGPU.Compat == GPUCompatWarn {
+		out = append(out, Optimization{
+			ID:        "discrete_gpu",
+			Status:    "experimental",
+			Supported: true,
+			Detail:    rep.RecommendedGPU.Name,
+		})
+	} else if rep.RecommendedGPU != nil && rep.RecommendedGPU.Kind == GPUDiscrete {
 		out = append(out, Optimization{
 			ID:          "discrete_gpu",
 			Status:      "recommended",

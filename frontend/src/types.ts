@@ -23,8 +23,11 @@ export type AudioInfo = host.AudioInfo
 export type WHPXCapabilities = host.WHPXCapabilities
 export type LogicalCPUInfo = host.LogicalCPUInfo
 
-export type GPUInfo = Model<host.GPUInfo> & {
+export type GPUCompat = 'supported' | 'warn' | 'unsupported' | 'unknown'
+
+export type GPUInfo = Omit<Model<host.GPUInfo>, 'compat'> & {
   kind: 'discrete' | 'integrated' | 'virtual' | 'unknown'
+  compat?: GPUCompat
 }
 
 export type OptimizationStatus = 'recommended' | 'available' | 'experimental' | 'auto' | 'unavailable'

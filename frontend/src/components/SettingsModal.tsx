@@ -5,7 +5,10 @@ import {
   GUEST_LANG_PRESETS,
   splitLangLabel,
   MEMORY_MARKS,
+  findGPU,
   formatBytes,
+  gpuCompatHint,
+  gpuOptionValue,
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
@@ -487,14 +490,21 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       sub: host.recommended_gpu ? tr('gpuAutoSub', { name: shortGPUName(host.recommended_gpu.name) }) : tr('gpuAutoOption'),
     },
     ...realGPUs.map((g) => ({
-      value: g.vulkan_icd,
+      value: gpuOptionValue(g, realGPUs),
       title: shortGPUName(g.name),
-      sub: g.kind === 'discrete' ? tr('gpuKindDiscrete') : g.kind === 'integrated' ? tr('gpuKindIntegrated') : undefined,
+      sub: [
+        g.kind === 'discrete' ? tr('gpuKindDiscrete') : g.kind === 'integrated' ? tr('gpuKindIntegrated') : '',
+        g.compat === 'unsupported' ? tr('gpuCompatUnsupported') : g.compat === 'warn' ? tr('gpuCompatWarn') : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || undefined,
     })),
   ]
   if (form.gpu && form.gpu !== 'auto' && !gpuOptions.some((o) => normPath(o.value) === normPath(form.gpu))) {
     gpuOptions.push({ value: form.gpu, title: form.gpu.split(/[\\/]/).pop() || form.gpu, sub: tr('gpuCustomIcd') })
   }
+  const selectedGPU = findGPU(host, form.gpu)
+  const selectedGPUHint = gpuCompatHint(locale, selectedGPU)
   const vgpu = form.graphics !== 'vmware-svga'
   const pd = host.primary_display
   const hidpiAdvice = hostDisplayAdvice(host, tr)
@@ -527,7 +537,27 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
         <SetRow
           {...rowProps('gpu')}
           title={tr('gpuSelect')}
-          desc={realGPUs.length === 0 ? <span className="warn-text">{tr('gpuUnavailableHint')}</span> : undefined}
+          desc={
+            realGPUs.length === 0 ? (
+              <span className="warn-text">{tr('gpuUnavailableHint')}</span>
+            ) : selectedGPUHint ? (
+              <span className="warn-text">
+                {selectedGPUHint}
+                {!running && vgpu && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => set({ graphics: 'vmware-svga' })}
+                    >
+                      {tr('gpuSwitchSvga')}
+                    </button>
+                  </>
+                )}
+              </span>
+            ) : undefined
+          }
           disabled={!vgpu}
           reason={tr('gpuSvgaReason')}
           block={<OptionCards label={tr('gpuSelect')} value={gpuOptions.find((o) => normPath(o.value) === normPath(form.gpu))?.value} onChange={(gpu) => set({ gpu })} options={gpuOptions} />}

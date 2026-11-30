@@ -6,8 +6,11 @@ import {
   MEMORY_MARKS,
   controllerLabel,
   defaultGuestLang,
+  findGPU,
   formatMemory,
+  gpuCompatHint,
   gpuLabel,
+  gpuOptionValue,
   guestLangLabel,
   memorySafeLimitGB,
   parseMemoryGB,
@@ -102,8 +105,10 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     disk: '',
     disk_mode: 'copy',
     disk_controller: 'nvme',
-    graphics: 'reims-vgpu',
-    gpu: host.recommended_gpu?.vulkan_icd ?? 'auto',
+    graphics: host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga',
+    // Default to "auto" rather than a DriverStore FileRepository ICD path so
+    // Windows GPU driver updates never break existing VM configs.
+    gpu: 'auto',
     resolution: recommendedResolution(host),
     displays: 1,
     borderless: false,
@@ -195,6 +200,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
   const issueSteps = new Set(reviewed ? issues.map(stepOfIssue) : [])
 
   const realGPUs = (host.gpus ?? []).filter((g) => g.kind !== 'virtual')
+  const selectedGPU = findGPU(host, opts.gpu)
+  const selectedGPUHint = gpuCompatHint(locale, selectedGPU)
   const threads = Math.max(host.logical_cpus || 0, 1)
   const cpuRec = recommendedCPUs(host)
   const memRec = recommendedMemoryGB(host)
@@ -485,7 +492,22 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 title={tr('gpuSelect')}
                 disabled={opts.graphics !== 'reims-vgpu'}
                 reason={tr('gpuSvgaReason')}
-                desc={realGPUs.length === 0 ? <span className="warn-text">{tr('gpuUnavailableHint')}</span> : undefined}
+                desc={
+                  realGPUs.length === 0 ? (
+                    <span className="warn-text">{tr('gpuUnavailableHint')}</span>
+                  ) : selectedGPUHint ? (
+                    <span className="warn-text">
+                      {selectedGPUHint}{' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => set({ graphics: 'vmware-svga' })}
+                      >
+                        {tr('gpuSwitchSvga')}
+                      </button>
+                    </span>
+                  ) : undefined
+                }
                 control={
                   <PopupSelect
                     id="vm-gpu"
@@ -494,7 +516,18 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                     onChange={(gpu) => set({ gpu })}
                     options={[
                       { value: 'auto', label: tr('gpuAutoTitle'), detail: host.recommended_gpu ? shortGPUName(host.recommended_gpu.name) : undefined },
-                      ...realGPUs.map((g) => ({ value: g.vulkan_icd, label: shortGPUName(g.name) })),
+                      ...realGPUs.map((g) => ({
+                        value: gpuOptionValue(g, realGPUs),
+                        label: shortGPUName(g.name),
+                        detail:
+                          g.compat === 'unsupported'
+                            ? tr('gpuCompatUnsupported')
+                            : g.compat === 'warn'
+                              ? tr('gpuCompatWarn')
+                              : g.vulkan_version
+                                ? `Vulkan ${g.vulkan_version}`
+                                : undefined,
+                      })),
                     ]}
                   />
                 }

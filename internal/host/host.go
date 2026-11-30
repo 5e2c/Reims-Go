@@ -11,10 +11,26 @@ const (
 	GPUUnknown    GPUKind = "unknown"
 )
 
+type GPUCompat string
+
+const (
+	GPUCompatSupported   GPUCompat = "supported"
+	GPUCompatWarn        GPUCompat = "warn"
+	GPUCompatUnsupported GPUCompat = "unsupported"
+	GPUCompatUnknown     GPUCompat = "unknown"
+)
+
 type GPUInfo struct {
-	Name      string  `json:"name"`
-	VulkanICD string  `json:"vulkan_icd"`
-	Kind      GPUKind `json:"kind"`
+	Name          string    `json:"name"`
+	VulkanICD     string    `json:"vulkan_icd"`
+	Kind          GPUKind   `json:"kind"`
+	VendorID      string    `json:"vendor_id,omitempty"`
+	DeviceID      string    `json:"device_id,omitempty"`
+	DriverVersion string    `json:"driver_version,omitempty"`
+	VulkanVersion string    `json:"vulkan_version,omitempty"`
+	Compat        GPUCompat `json:"compat,omitempty"`
+	CompatCode    string    `json:"compat_code,omitempty"`
+	CompatDetail  string    `json:"compat_detail,omitempty"`
 }
 
 type WHPXState string
@@ -85,20 +101,43 @@ type Report struct {
 	Audio                     AudioInfo        `json:"audio"`
 }
 
-// ClassifyGPU distinguishes discrete, integrated, and virtual display adapters.
+// ClassifyGPU distinguishes discrete, integrated, and virtual display adapters
+// from their Windows display adapter name when Vulkan device-type metadata is
+// unavailable.
 func ClassifyGPU(name string) GPUKind {
-	low := strings.ToLower(name)
-	for _, v := range []string{"todesk", "gameviewer", "parsec", "virtual", "idd", "microsoft basic", "spacedesk"} {
+	low := strings.ToLower(strings.TrimSpace(name))
+	for _, v := range []string{
+		"todesk", "gameviewer", "parsec", "virtual", "idd",
+		"microsoft basic", "microsoft remote", "spacedesk",
+		"llvmpipe", "lavapipe", "swiftshader",
+	} {
 		if strings.Contains(low, v) {
 			return GPUVirtual
 		}
 	}
-	for _, d := range []string{"nvidia", "geforce", "rtx", "gtx", "quadro", "radeon rx", "radeon pro", "intel(r) arc"} {
+	// Integrated Intel Arc (Core Ultra Meteor/Arrow/Lunar Lake: "Intel(R) Arc(TM) Graphics",
+	// "Intel(R) Arc(TM) 140V/130V/140T/130T") must be checked before discrete "intel(r) arc".
+	if isIntegratedIntelArcName(low) {
+		return GPUIntegrated
+	}
+	for _, d := range []string{
+		"nvidia", "geforce", "rtx", "gtx", "quadro",
+		"radeon rx", "radeon pro", "radeon vii", "radeon r9", "radeon r7",
+		"intel(r) arc", "intel arc",
+	} {
 		if strings.Contains(low, d) {
 			return GPUDiscrete
 		}
 	}
-	for _, i := range []string{"intel(r) uhd", "intel(r) hd", "intel(r) iris", "radeon(tm) graphics"} {
+	for _, i := range []string{
+		"intel(r) uhd", "intel(r) hd", "intel(r) iris", "intel(r) graphics",
+		"intel uhd", "intel hd", "intel iris",
+		"radeon(tm) graphics", "radeon graphics",
+		"radeon(tm) vega", "radeon vega",
+		"radeon 610m", "radeon 660m", "radeon 680m",
+		"radeon 740m", "radeon 760m", "radeon 780m",
+		"radeon 880m", "radeon 890m",
+	} {
 		if strings.Contains(low, i) {
 			return GPUIntegrated
 		}
@@ -106,27 +145,71 @@ func ClassifyGPU(name string) GPUKind {
 	return GPUUnknown
 }
 
-// PickRecommendedGPU selects the best Vulkan GPU (preferring discrete over integrated, skipping virtual).
+func isIntegratedIntelArcName(low string) bool {
+	if !strings.Contains(low, "intel") || !strings.Contains(low, "arc") {
+		return false
+	}
+	// Discrete Arc cards carry an A/B/Pro series model designator (e.g. A380, A770, B580, Pro A60).
+	for _, token := range []string{" a3", " a5", " a7", " b5", " b7", " pro "} {
+		if strings.Contains(low, token) {
+			return false
+		}
+	}
+	return strings.Contains(low, "arc(tm) graphics") ||
+		strings.Contains(low, "arc graphics") ||
+		strings.Contains(low, "130v") ||
+		strings.Contains(low, "140v") ||
+		strings.Contains(low, "130t") ||
+		strings.Contains(low, "140t")
+}
+
+// PickRecommendedGPU selects the best Vulkan GPU, preferring verified-supported
+// discrete GPUs over integrated ones, skipping virtual and unsupported GPUs,
+// and falling back to warned GPUs only when no cleaner option exists.
 func PickRecommendedGPU(gpus []GPUInfo) *GPUInfo {
-	for i := range gpus {
-		if gpus[i].Kind == GPUDiscrete && gpus[i].VulkanICD != "" {
-			cp := gpus[i]
-			return &cp
+	compatRank := func(c GPUCompat) int {
+		switch c {
+		case GPUCompatSupported, "":
+			return 0
+		case GPUCompatUnknown:
+			return 1
+		case GPUCompatWarn:
+			return 2
+		default: // GPUCompatUnsupported
+			return 99
 		}
 	}
-	for i := range gpus {
-		if gpus[i].Kind == GPUIntegrated && gpus[i].VulkanICD != "" {
-			cp := gpus[i]
-			return &cp
+	kindRank := func(k GPUKind) int {
+		switch k {
+		case GPUDiscrete:
+			return 0
+		case GPUIntegrated:
+			return 1
+		default:
+			return 2
 		}
 	}
+	bestIdx := -1
+	bestScore := 1000
 	for i := range gpus {
-		if gpus[i].Kind != GPUVirtual && gpus[i].VulkanICD != "" {
-			cp := gpus[i]
-			return &cp
+		g := gpus[i]
+		if g.Kind == GPUVirtual || g.Compat == GPUCompatUnsupported {
+			continue
+		}
+		if g.VulkanICD == "" && g.VulkanVersion == "" {
+			continue
+		}
+		score := compatRank(g.Compat)*10 + kindRank(g.Kind)
+		if score < bestScore {
+			bestScore = score
+			bestIdx = i
 		}
 	}
-	return nil
+	if bestIdx < 0 {
+		return nil
+	}
+	cp := gpus[bestIdx]
+	return &cp
 }
 
 // AllCPUsMask returns the 64-bit affinity mask covering logical CPUs 0..n-1

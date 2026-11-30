@@ -207,11 +207,38 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 	} else {
 		fmt.Printf("%s:\n", i18n.T(loc, "doctor.gpu"))
 		for _, g := range rep.GPUs {
-			rec := ""
-			if rep.RecommendedGPU != nil && rep.RecommendedGPU.VulkanICD == g.VulkanICD {
-				rec = " [" + i18n.T(loc, "doctor.gpu.recommended") + "]"
+			tags := []string{}
+			if rep.RecommendedGPU != nil && sameGPU(rep.RecommendedGPU, &g) {
+				tags = append(tags, i18n.T(loc, "doctor.gpu.recommended"))
 			}
-			fmt.Printf("  - [%s] %s%s\n      ICD: %s\n", g.Kind, g.Name, rec, g.VulkanICD)
+			if g.Compat != "" {
+				tags = append(tags, i18n.T(loc, "doctor.gpu.compat."+string(g.Compat)))
+			}
+			tagStr := ""
+			if len(tags) > 0 {
+				tagStr = " [" + strings.Join(tags, " | ") + "]"
+			}
+			meta := []string{}
+			if g.VendorID != "" && g.DeviceID != "" {
+				meta = append(meta, g.VendorID+":"+g.DeviceID)
+			}
+			if g.VulkanVersion != "" {
+				meta = append(meta, "Vulkan "+g.VulkanVersion)
+			}
+			if g.DriverVersion != "" {
+				meta = append(meta, "drv "+g.DriverVersion)
+			}
+			metaStr := ""
+			if len(meta) > 0 {
+				metaStr = " (" + strings.Join(meta, ", ") + ")"
+			}
+			fmt.Printf("  - [%s] %s%s%s\n", g.Kind, g.Name, metaStr, tagStr)
+			if g.VulkanICD != "" {
+				fmt.Printf("      ICD: %s\n", g.VulkanICD)
+			}
+			if note := formatGPUCompatNote(loc, g); note != "" {
+				fmt.Printf("      ! %s\n", note)
+			}
 		}
 	}
 
@@ -221,6 +248,33 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.runtime"), i18n.T(loc, "doctor.runtime.active", active.Commit, active.Dir))
 	}
 	return nil
+}
+
+func sameGPU(a, b *host.GPUInfo) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a.VendorID != "" && a.DeviceID != "" && b.VendorID != "" && b.DeviceID != "" {
+		return a.VendorID == b.VendorID && a.DeviceID == b.DeviceID
+	}
+	return a.VulkanICD != "" && a.VulkanICD == b.VulkanICD && a.Name == b.Name
+}
+
+func formatGPUCompatNote(loc i18n.Locale, g host.GPUInfo) string {
+	switch g.CompatCode {
+	case "amd_legacy_win_driver":
+		return i18n.T(loc, "doctor.gpu.warn.amd_legacy", g.CompatDetail)
+	case "amd_rdna2_device_lost":
+		return i18n.T(loc, "doctor.gpu.warn.amd_rdna2", g.CompatDetail)
+	case "vulkan_too_old":
+		return i18n.T(loc, "doctor.gpu.err.vulkan_too_old", g.CompatDetail)
+	case "vulkan_missing_extensions":
+		return i18n.T(loc, "doctor.gpu.err.missing_ext", g.CompatDetail)
+	case "vulkan_cpu":
+		return i18n.T(loc, "doctor.gpu.err.vulkan_cpu")
+	default:
+		return ""
+	}
 }
 
 func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {

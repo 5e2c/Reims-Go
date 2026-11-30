@@ -62,9 +62,63 @@ export function controllerLabel(raw: string): string {
   }
 }
 
-function findGPU(host: HostReport, icd: string): GPUInfo | undefined {
-  const norm = (s: string) => s.replace(/\//g, '\\').toLowerCase()
-  return (host.gpus ?? []).find((g) => norm(g.vulkan_icd) === norm(icd))
+const normPath = (s: string) => s.replace(/\//g, '\\').toLowerCase()
+
+export function gpuKey(g: GPUInfo, idx = 0): string {
+  const pci = g.vendor_id && g.device_id ? `${g.vendor_id}:${g.device_id}` : ''
+  return `${pci}|${normPath(g.vulkan_icd || '')}|${g.name}|${idx}`
+}
+
+export function sameGPU(a?: GPUInfo, b?: GPUInfo): boolean {
+  if (!a || !b) return false
+  if (a.vendor_id && a.device_id && b.vendor_id && b.device_id) {
+    return a.vendor_id === b.vendor_id && a.device_id === b.device_id
+  }
+  return !!a.vulkan_icd && normPath(a.vulkan_icd) === normPath(b.vulkan_icd) && a.name === b.name
+}
+
+/** Stable `--gpu` value for a GPU: its ICD path when unique, else its name (for shared AMD ICDs). */
+export function gpuOptionValue(g: GPUInfo, all: GPUInfo[]): string {
+  if (g.vulkan_icd) {
+    const target = normPath(g.vulkan_icd)
+    const shared = all.filter((o) => o.vulkan_icd && normPath(o.vulkan_icd) === target).length > 1
+    if (!shared) return g.vulkan_icd
+  }
+  return g.name
+}
+
+export function findGPU(host: HostReport, value: string | undefined): GPUInfo | undefined {
+  if (!value || value === 'auto') return host.recommended_gpu
+  const norm = normPath(value)
+  return (host.gpus ?? []).find(
+    (g) => (g.vulkan_icd && normPath(g.vulkan_icd) === norm) || g.name.toLowerCase() === value.toLowerCase(),
+  )
+}
+
+export function gpuMetaLine(g: GPUInfo): string {
+  const parts: string[] = []
+  if (g.vendor_id && g.device_id) parts.push(`${g.vendor_id}:${g.device_id}`)
+  if (g.vulkan_version) parts.push(`Vulkan ${g.vulkan_version}`)
+  if (g.driver_version) parts.push(g.driver_version)
+  return parts.join(' · ')
+}
+
+export function gpuCompatHint(locale: Locale, g?: GPUInfo): string {
+  if (!g) return ''
+  switch (g.compat_code) {
+    case 'amd_legacy_win_driver':
+      return t(locale, 'gpuWarnAmdLegacy', { ref: g.compat_detail || 'steelbrain/reims-vgpu#181' })
+    case 'amd_rdna2_device_lost':
+      return t(locale, 'gpuWarnAmdRdna2', { ref: g.compat_detail || 'steelbrain/reims-vgpu#173' })
+    case 'vulkan_too_old':
+      return t(locale, 'gpuErrVulkanTooOld', { ver: g.compat_detail || g.vulkan_version || '?' })
+    case 'vulkan_missing_extensions':
+      return t(locale, 'gpuErrMissingExt', { ext: g.compat_detail || '' })
+    case 'vulkan_cpu':
+      return t(locale, 'gpuErrVulkanCpu')
+    default:
+      return ''
+  }
 }
 
 /** Drop vendor boilerplate: "NVIDIA GeForce RTX 4070 Ti" → "RTX 4070 Ti". */

@@ -4,7 +4,7 @@ import { getLocaleOptions, I18nKey, joinNotices, t } from '../i18n'
 import { AppState, DataRootCheck, DataRootChoice, Locale, ResolvedLocalePack, RuntimeSource, Task } from '../types'
 import { Button } from '../ui/controls'
 import { PopupSelect } from '../ui/settings'
-import { recommendedMemoryGB, shortGPUName } from '../lib/format'
+import { gpuCompatHint, recommendedMemoryGB, shortGPUName } from '../lib/format'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
@@ -165,6 +165,8 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
   }
   const whpxOK = host.whpx === 'ready'
   const gpu = host.recommended_gpu ?? (host.gpus ?? []).find((g) => g.kind !== 'virtual')
+  const gpuHint = gpuCompatHint(locale, gpu)
+  const gpuOK = !!gpu && gpu.compat !== 'warn' && gpu.compat !== 'unsupported'
   const recMem = recommendedMemoryGB(host)
   return (
     <>
@@ -198,9 +200,20 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
             <div className="row-main">
               <div className="row-title">{tr('setupGPU')}</div>
               <div className="row-sub">{gpu ? shortGPUName(gpu.name) : tr('setupNoGPU')}</div>
+              {gpuHint && <div className="row-sub warn-text">{gpuHint}</div>}
             </div>
             <div className="row-right">
-              <span className={`badge ${gpu ? 'badge-ok' : 'badge-warn'}`}>{tr(gpu ? 'whpxReady' : 'hostNeedsAction')}</span>
+              <span className={`badge ${gpuOK ? 'badge-ok' : 'badge-warn'}`}>
+                {tr(
+                  gpuOK
+                    ? 'whpxReady'
+                    : gpu?.compat === 'unsupported'
+                      ? 'gpuCompatUnsupported'
+                      : gpu?.compat === 'warn'
+                        ? 'gpuCompatWarn'
+                        : 'hostNeedsAction',
+                )}
+              </span>
             </div>
           </div>
           <div className="row">

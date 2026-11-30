@@ -592,6 +592,13 @@ export namespace host {
 	    name: string;
 	    vulkan_icd: string;
 	    kind: string;
+	    vendor_id?: string;
+	    device_id?: string;
+	    driver_version?: string;
+	    vulkan_version?: string;
+	    compat?: string;
+	    compat_code?: string;
+	    compat_detail?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new GPUInfo(source);
@@ -602,6 +609,13 @@ export namespace host {
 	        this.name = source["name"];
 	        this.vulkan_icd = source["vulkan_icd"];
 	        this.kind = source["kind"];
+	        this.vendor_id = source["vendor_id"];
+	        this.device_id = source["device_id"];
+	        this.driver_version = source["driver_version"];
+	        this.vulkan_version = source["vulkan_version"];
+	        this.compat = source["compat"];
+	        this.compat_code = source["compat_code"];
+	        this.compat_detail = source["compat_detail"];
 	    }
 	}
 	export class LogicalCPUInfo {

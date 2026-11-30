@@ -24,6 +24,15 @@ func TestWindowsProcessAffinityAndTopology(t *testing.T) {
 	if len(rep.CPUTopology) == 0 {
 		t.Fatalf("expected non-empty CPUTopology on Windows")
 	}
+	if len(rep.GPUs) > 0 {
+		for _, g := range rep.GPUs {
+			if g.Compat == "" {
+				t.Errorf("GPU %q missing Compat grade: %+v", g.Name, g)
+			}
+			t.Logf("probed GPU: name=%q kind=%s pci=%s:%s drv=%s vk=%s compat=%s (%s %s)",
+				g.Name, g.Kind, g.VendorID, g.DeviceID, g.DriverVersion, g.VulkanVersion, g.Compat, g.CompatCode, g.CompatDetail)
+		}
+	}
 	for i, c := range rep.CPUTopology {
 		if i > 0 && c.Index <= rep.CPUTopology[i-1].Index {
 			t.Fatalf("CPUTopology not strictly sorted at %d: %+v", i, rep.CPUTopology)

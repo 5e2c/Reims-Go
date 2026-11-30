@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -543,7 +544,7 @@ func isUSBBusVolume(vol string) bool {
 
 func probeVulkanGPUs() []GPUInfo {
 	const baseKey = `SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}`
-	var out []GPUInfo
+	var regGPUs []GPUInfo
 	for i := 0; i < 32; i++ {
 		sub := fmt.Sprintf(`%s\%04d`, baseKey, i)
 		desc, okDesc := regReadString(hkeyLocalMachine, sub, "DriverDesc")
@@ -554,13 +555,25 @@ func probeVulkanGPUs() []GPUInfo {
 		if icd == "" {
 			continue
 		}
-		out = append(out, GPUInfo{
-			Name:      desc,
-			VulkanICD: icd,
-			Kind:      ClassifyGPU(desc),
+		// Skip stale registry entries left behind by removed adapters or old drivers
+		// (matching upstream reims-ctl os/windows.rs vulkan_driver_files).
+		if _, err := os.Stat(icd); err != nil {
+			continue
+		}
+		matchID, _ := regReadString(hkeyLocalMachine, sub, "MatchingDeviceId")
+		vendorID, deviceID := ParsePCIIDs(matchID)
+		drvVer, _ := regReadString(hkeyLocalMachine, sub, "DriverVersion")
+		regGPUs = append(regGPUs, GPUInfo{
+			Name:          desc,
+			VulkanICD:     icd,
+			Kind:          ClassifyGPU(desc),
+			VendorID:      vendorID,
+			DeviceID:      deviceID,
+			DriverVersion: drvVer,
 		})
 	}
-	return out
+	vkProbes := probeVulkanDevices()
+	return MergeRegistryAndVulkanGPUs(regGPUs, vkProbes)
 }
 
 func regReadString(root uintptr, subKey, valueName string) (string, bool) {

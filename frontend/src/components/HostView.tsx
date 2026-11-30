@@ -1,7 +1,7 @@
 import { Cpu, HardDrive, MemoryStick, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
-import { formatBytes } from '../lib/format'
+import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib/format'
 import { AppState, Locale, RuntimeSource, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
@@ -202,17 +202,26 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
           {realGPUs.length === 0 ? (
             <div className="row"><span className="row-sub">—</span></div>
           ) : (
-            realGPUs.map((g) => (
-              <div className="row" key={g.vulkan_icd}>
-                <div className="row-main">
-                  <div className="row-title" title={g.vulkan_icd}>
-                    {g.name}
-                    <span className={`badge ${g.kind === 'discrete' ? 'badge-accent' : ''}`}>{gpuKind(g.kind)}</span>
-                    {host.recommended_gpu?.vulkan_icd === g.vulkan_icd && <span className="badge badge-ok">{tr('gpuRecommended')}</span>}
+            realGPUs.map((g, idx) => {
+              const meta = gpuMetaLine(g)
+              const hint = gpuCompatHint(locale, g)
+              const isRec = sameGPU(host.recommended_gpu, g)
+              return (
+                <div className="row" key={gpuKey(g, idx)}>
+                  <div className="row-main">
+                    <div className="row-title" title={g.vulkan_icd}>
+                      {g.name}
+                      <span className={`badge ${g.kind === 'discrete' ? 'badge-accent' : ''}`}>{gpuKind(g.kind)}</span>
+                      {g.compat === 'unsupported' && <span className="badge badge-warn">{tr('gpuCompatUnsupported')}</span>}
+                      {g.compat === 'warn' && <span className="badge badge-warn">{tr('gpuCompatWarn')}</span>}
+                      {isRec && g.compat !== 'warn' && g.compat !== 'unsupported' && <span className="badge badge-ok">{tr('gpuRecommended')}</span>}
+                    </div>
+                    {meta && <div className="row-sub">{meta}</div>}
+                    {hint && <div className="row-sub warn-text">{hint}</div>}
                   </div>
                 </div>
-              </div>
-            ))
+              )
+            })
           )}
         </div>
       </section>

@@ -73,6 +73,41 @@ func IsWHPXNestedVirtError(output string) bool {
 	return strings.Contains(output, "WHPX: Failed to enable nested virtualization")
 }
 
+// DiagnoseGPULog inspects QEMU / reims-vgpu output for known Vulkan GPU
+// compatibility or device-loss failures and returns a machine-readable code
+// ("gpu_device_lost" | "gpu_vulkan_floor") and matching line excerpt.
+func DiagnoseGPULog(output string) (code, detail string) {
+	if output == "" {
+		return "", ""
+	}
+	for _, rawLine := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if strings.Contains(line, "ERROR_DEVICE_LOST") ||
+			strings.Contains(line, "was lost at vkQueueSubmit2") ||
+			strings.Contains(line, "rt-device-lost-in-flight") {
+			return "gpu_device_lost", line
+		}
+	}
+	for _, rawLine := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		low := strings.ToLower(line)
+		if strings.Contains(line, "VK_ERROR_INCOMPATIBLE_DRIVER") ||
+			strings.Contains(low, "no vulkan gpu found") ||
+			strings.Contains(low, "meets the floor") ||
+			strings.Contains(low, "below the floor") ||
+			strings.Contains(low, "no physical device") {
+			return "gpu_vulkan_floor", line
+		}
+	}
+	return "", ""
+}
+
 // HasKernelIrqchipArg reports whether extra-args already specifies a
 // kernel-irqchip setting.
 func HasKernelIrqchipArg(extraArgs string) bool {
@@ -130,6 +165,13 @@ func (c *Client) StartWithCompat(ctx context.Context, name string, stdout, stder
 	combined := outCap.String() + "\n" + errCap.String()
 	if IsWHPXNoAcceleratorError(combined) {
 		msg := i18n.T(c.Locale, "err.whpx_no_hypervisor")
+		if onNote != nil {
+			onNote(msg)
+		}
+		return fmt.Errorf("%s (%w)", msg, err)
+	}
+	if gpuCode, _ := DiagnoseGPULog(combined); gpuCode != "" {
+		msg := i18n.T(c.Locale, "err."+gpuCode)
 		if onNote != nil {
 			onNote(msg)
 		}

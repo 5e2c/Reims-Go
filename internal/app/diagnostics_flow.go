@@ -57,6 +57,12 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 		"host":          b.HostReport,
 		"optimizations": b.Optimizations,
 	}
+	if code, detail := reims.DiagnoseGPULog(b.QEMULog); code != "" {
+		hostSummary["gpu_diagnosis"] = map[string]string{
+			"code":   code,
+			"detail": detail,
+		}
+	}
 	if err := addJSON("host-report.json", hostSummary); err != nil {
 		_ = zw.Close()
 		_ = f.Close()
