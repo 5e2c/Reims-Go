@@ -362,6 +362,10 @@ export function SetActiveTheme(arg1, arg2) {
   return window['go']['app']['App']['SetActiveTheme'](arg1, arg2);
 }
 
+export function SetAppUpdateChannel(arg1) {
+  return window['go']['app']['App']['SetAppUpdateChannel'](arg1);
+}
+
 export function SetAutoPinPCores(arg1) {
   return window['go']['app']['App']['SetAutoPinPCores'](arg1);
 }
@@ -384,10 +388,6 @@ export function SetMinimizeToTray(arg1) {
 
 export function SetPluginSettings(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetPluginSettings'](arg1, arg2, arg3);
-}
-
-export function SetAppUpdateChannel(arg1) {
-  return window['go']['app']['App']['SetAppUpdateChannel'](arg1);
 }
 
 export function SetRuntimeChannel(arg1) {
