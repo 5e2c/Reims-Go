@@ -54,7 +54,8 @@ flowchart TB
 | :--- | :--- |
 | `main.go`、`console_*.go` | 统一入口：无参数启动 Wails GUI，带子命令进入 `internal/cli`；处理 GUI 子系统下的父控制台句柄接管 |
 | `internal/app` | Wails 绑定与桌面编排（启停、安装、快照、CoW 派生、磁盘扩容/回收、SSH、脱敏排障包、任务状态、运行监视） |
-| `internal/vmstart` | GUI 与 CLI 共用的启动前准备：提交内存预检、离线辅助盘、恢复模式引导、客体语言重放、WHPX 兼容处理、启动后 CPU 绑核 |
+| `internal/vmstart` | 通用启动辅助：提交内存等待、启动后 CPU 绑核、亲和性配置与命令行日志 |
+| `internal/macos/startprep` | macOS 启动前准备：WHPX/内存检查、离线辅助盘、恢复模式引导、客体语言重放与兼容处理 |
 | `internal/cli` | 命令行子命令实现、单实例参数解析与向界面进程交接 `vm start` |
 | `internal/host` | 宿主机体检与硬件调优：WHPX 检测与 UAC 启用、提交内存预检、Vulkan ICD 扫描、三层大小核拓扑与实时绑核、显示器 HiDPI 推荐、音频与磁盘总线探测、窗口置前、IME 文本钩子 |
 | `internal/runtime` | 便携运行时拉取（GitHub Releases）、原子解压、多版本切换与子进程环境变量构造 |
@@ -123,7 +124,7 @@ flowchart TB
 ### 4.8 macOS 代码边界
 - macOS 专属代码集中在 `internal/macos/` 与 `frontend/src/macos/`，最终作为独立插件移出本仓库；宿主只应经驱动层（`driver.Router`）与宿主服务使用它。
 - 三个棘轮测试守住边界：`internal/archtest` 分别检查宿主到 macOS、macOS 到宿主私有 Go 包的依赖，`frontend/scripts/test-macos-boundary.mjs` 检查前端文件。只有列入清单的包或文件可以跨界；新增引用、或清单中的条目已不再引用时，测试都会失败，所以清单只能缩短。
-- 宿主到 macOS 的例外包括 GUI 与 CLI 的组装入口、数据布局 v2 的迁移，以及仍混有宿主与 macOS 逻辑、待拆分的 `internal/vmstart` 与 `internal/guesttools`。反向清单记录 macOS 对宿主私有包的现有依赖，随公开接口建设逐步清零。
+- 宿主到 macOS 的例外包括 GUI 与 CLI 的组装入口、数据布局 v2 的迁移，以及仍混有宿主与 macOS 逻辑、待拆分的 `internal/guesttools`。反向清单记录 macOS 对宿主私有包的现有依赖，随公开接口建设逐步清零。
 
 ---
 

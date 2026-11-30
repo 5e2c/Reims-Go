@@ -3,7 +3,7 @@ package app
 import (
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 )
 
 // populateGuestLangDetail fills VMDetail.GuestLang from the VM's persisted
@@ -26,9 +26,9 @@ func (a *App) populateGuestLangDetail(d *reims.VMDetail) {
 
 // prep returns the shared start/OpenCore helpers (internal/vmstart) for one VM,
 // logging to that VM's log panel.
-func (a *App) prep(name string) (*vmstart.Prep, error) {
+func (a *App) prep(name string) (*startprep.Prep, error) {
 	a.mu.Lock()
 	cfg := *a.cfg
 	a.mu.Unlock()
-	return vmstart.New(cfg, func(line string) { a.emitVMLog(name, line) })
+	return startprep.New(cfg, func(line string) { a.emitVMLog(name, line) })
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -26,7 +27,7 @@ func isRecoveryModeActive(d reims.VMDetail) bool {
 	if d.HasInstaller {
 		return true
 	}
-	m := vmstart.ReadRecoveryMarker(d.Directory)
+	m := startprep.ReadRecoveryMarker(d.Directory)
 	return m == "on" || m == "want"
 }
 
@@ -88,9 +89,9 @@ func (a *App) EnterRecovery(name string) error {
 	ctx := context.Background()
 
 	if a.isVMRunning(ctx, c, name, d) {
-		marker := vmstart.ReadRecoveryMarker(d.Directory)
+		marker := startprep.ReadRecoveryMarker(d.Directory)
 		if marker != "on" {
-			vmstart.WriteRecoveryMarker(d.Directory, "want")
+			startprep.WriteRecoveryMarker(d.Directory, "want")
 			a.mu.Lock()
 			a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{
 				Field: "recovery",
@@ -105,7 +106,7 @@ func (a *App) EnterRecovery(name string) error {
 		if err := c.UpdateOpenCore(ctx, name, true, w, w); err != nil {
 			return err
 		}
-		vmstart.WriteRecoveryMarker(d.Directory, "on")
+		startprep.WriteRecoveryMarker(d.Directory, "on")
 		if prep, err := a.prep(name); err == nil {
 			prep.ReplayGuestLang(ctx, d.Directory)
 		}
@@ -272,7 +273,7 @@ func (a *App) FinishInstall(name string) error {
 	}
 
 	running := a.isVMRunning(ctx, c, name, d)
-	marker := vmstart.ReadRecoveryMarker(d.Directory)
+	marker := startprep.ReadRecoveryMarker(d.Directory)
 	if running {
 		var diffs []PendingChange
 		if d.HasInstaller {
@@ -286,9 +287,9 @@ func (a *App) FinishInstall(name string) error {
 		}
 		switch marker {
 		case "want":
-			vmstart.WriteRecoveryMarker(d.Directory, "")
+			startprep.WriteRecoveryMarker(d.Directory, "")
 		case "on":
-			vmstart.WriteRecoveryMarker(d.Directory, "restore")
+			startprep.WriteRecoveryMarker(d.Directory, "restore")
 			diffs = append(diffs, PendingChange{Field: "recovery", From: "on", To: "off"})
 		}
 		if len(diffs) > 0 {
@@ -302,13 +303,13 @@ func (a *App) FinishInstall(name string) error {
 			if err := c.UpdateOpenCore(ctx, name, false, w, w); err != nil {
 				a.emitVMLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
 			} else {
-				vmstart.WriteRecoveryMarker(d.Directory, "")
+				startprep.WriteRecoveryMarker(d.Directory, "")
 				if prep, err := a.prep(name); err == nil {
 					prep.ReplayGuestLang(ctx, d.Directory)
 				}
 			}
 		} else if marker != "" {
-			vmstart.WriteRecoveryMarker(d.Directory, "")
+			startprep.WriteRecoveryMarker(d.Directory, "")
 		}
 	}
 	a.emitVMLog(name, "Exited recovery mode")

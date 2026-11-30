@@ -135,7 +135,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - `vm.beforeStart` 只留给第三方插件，继续脱敏、限时、限参数族。驱动在完成全部第三方 Hook、无人否决之后才改动磁盘，因此不需要通用回滚：准备步骤保持可重复执行，任一步失败即中止启动并明确报错；用户选择恢复启动而准备失败时，不悄悄转为普通启动。
 - 特权按第 1 节的角色规则判定：驱动对自己的 VM 拥有完整参数控制；宿主内置插件保留现有白名单；其他插件按现有限制。
 
-**2c. 统一入口与职责拆分（入口、Guest Tools 镜像与调优归属已落地，vmstart 拆分待完成）**
+**2c. 统一入口与职责拆分（已落地）**
 
 - 新增生命周期模块（暂名 `internal/lifecycle`），GUI 的 `StartVM` 与 CLI 的 `startVM` 都调用它，`startInWindow` 交给界面进程后同样进入它。宿主负责按 `VMRef` 解析驱动、串行化同一台 VM 的操作、派发事件（驱动 ID、运行时与能力取自该 VM）、任务与日志、进程退出监视。
 - **拆分 `vmstart`**：提交内存检查、P 核绑核、亲和性配置留在宿主；离线辅助盘、恢复标记与 OpenCore 相关步骤迁入 `internal/macos/`。
@@ -222,7 +222,6 @@ flowchart LR
 | :--- | :--- |
 | `internal/plugin/builtin`（仅源码的 Guest Tools 参数辅助） | 步骤 2：客体代理与辅助盘镜像迁出后移除；注册与测试例外已在步骤 1 移除 |
 | `internal/datamigrate` | 步骤 5：历史 v2 迁移改为不依赖 macOS 实现的通用数据迁移后移除 |
-| `internal/vmstart` | 步骤 2：宿主部分与 macOS 部分拆开 |
 | `internal/guesttools`（源码与测试） | 步骤 2：客体代理与辅助盘镜像迁出 |
 | `internal/plugin`（仅测试） | 步骤 3：Sidecar 测试改用通用测试替身 |
 | `internal/app`、`internal/cli` | 步骤 3：只剩一个组装文件注册 macOS 插件，例外细化到该文件 |

@@ -20,11 +20,11 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
-	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 // Package cli is reims-go's command-line mode. The single reims-go.exe opens
@@ -376,14 +376,14 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	if len(args) == 0 {
 		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
 	}
-	var prep *vmstart.Prep
+	var prep *startprep.Prep
 	var client *reims.Client
 	var active *rt.Installed
 	initReims := func() error {
 		if prep != nil {
 			return nil
 		}
-		p, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		p, err := startprep.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
 		if err != nil {
 			return err
 		}

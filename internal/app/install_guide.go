@@ -7,7 +7,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -72,7 +72,7 @@ func installGuideKind(d reims.VMDetail) (installguide.Kind, bool) {
 		}
 		return installguide.Online, true
 	}
-	return installguide.BuiltIn, vmstart.ReadRecoveryMarker(d.Directory) == "on"
+	return installguide.BuiltIn, startprep.ReadRecoveryMarker(d.Directory) == "on"
 }
 
 func (a *App) maybeStartInstallGuide(ctx context.Context, gm *installguide.Manager, name string, pid int, d reims.VMDetail, loc i18n.Locale) bool {

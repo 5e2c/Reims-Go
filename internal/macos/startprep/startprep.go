@@ -6,17 +6,15 @@
 // Two start steps stay in the GUI because they need a process that outlives
 // the start command: the Guest Tools bridge (guesttools_flow.go) and the Win10
 // cold-reboot watcher (app.go).
-package vmstart
+package startprep
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
@@ -25,6 +23,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 // Prep runs start preparation against the active runtime. Log receives one
@@ -81,65 +80,6 @@ func (p *Prep) CheckMemory(memory string, rep host.Report) error {
 		return nil
 	}
 	return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.commit_memory", memGB, avail, host.RecommendedMemoryGB(rep)))
-}
-
-// WaitForCommitMemory waits up to timeout for Windows to have enough free
-// commit memory (guest RAM + host.StartMarginGB) to start a VM with memory.
-// Used right after a VM exits (Win10 WHPX cold-reboot or restart), when Windows
-// / WHPX partition / GPU driver commit-charge reclamation can lag behind process
-// exit by a few seconds.
-//
-// Returns immediately with true when commit memory is already sufficient, when
-// memory cannot be parsed, or when commit memory cannot be probed. onWait, if
-// non-nil, is called once when waiting begins with (availGB, neededGB).
-func WaitForCommitMemory(ctx context.Context, memory string, timeout time.Duration, onWait func(availGB, neededGB float64)) bool {
-	return waitForCommitMemory(ctx, memory, timeout, 250*time.Millisecond, host.CommitAvailGB, onWait)
-}
-
-func waitForCommitMemory(
-	ctx context.Context,
-	memory string,
-	timeout, pollInterval time.Duration,
-	probe func() (float64, bool),
-	onWait func(availGB, neededGB float64),
-) bool {
-	memGB, ok := reims.ParseSizeGB(memory)
-	if !ok {
-		return true
-	}
-	needed := memGB + host.StartMarginGB
-	avail, ok := probe()
-	if !ok || needed <= avail {
-		return true
-	}
-	if onWait != nil {
-		onWait(avail, needed)
-	}
-	if timeout <= 0 {
-		return false
-	}
-	if pollInterval <= 0 {
-		pollInterval = 250 * time.Millisecond
-	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-timer.C:
-			avail, ok := probe()
-			return !ok || needed <= avail
-		case <-ticker.C:
-			avail, ok := probe()
-			if !ok || needed <= avail {
-				return true
-			}
-		}
-	}
 }
 
 // Prepare brings a stopped VM's configuration up to date before it starts:
@@ -203,7 +143,7 @@ func (p *Prep) syncRecoveryBootPicker(ctx context.Context, name string, cur *rei
 	default:
 		return
 	}
-	w := LineWriter(p.log)
+	w := vmstart.LineWriter(p.log)
 	if err := p.Client.UpdateOpenCore(ctx, name, show, w, w); err != nil {
 		p.log("Warning: could not update OpenCore boot picker: " + err.Error())
 		return
@@ -293,40 +233,6 @@ func (p *Prep) patchGuestLang(ctx context.Context, vmDir, lang string) error {
 	return nil
 }
 
-// PinQEMU sets a running VM's QEMU process affinity per host.SelectSafeAffinity
-// and returns the line to log about it.
-func PinQEMU(loc i18n.Locale, rep host.Report, pid, vcpus int) string {
-	plan := host.SelectSafeAffinity(rep, vcpus)
-	if plan.Mode == "all" {
-		return i18n.M(loc, "vmstart.pin.skipped", i18n.Vars{"vcpus": vcpus, "pthreads": plan.PThreads})
-	}
-	err := host.PinProcessToPCores(uint32(pid), plan.Mask)
-	if plan.Mode == "non_lpe" {
-		if err != nil {
-			return fmt.Sprintf("[CPU] Warning: P+E core pinning failed for PID %d: %v", pid, err)
-		}
-		return i18n.M(loc, "vmstart.pin.non_lpe", i18n.Vars{
-			"vcpus":    vcpus,
-			"pthreads": plan.PThreads,
-			"pid":      pid,
-			"cores":    plan.CoreCount,
-			"threads":  plan.ThreadCount,
-			"mask":     plan.MaskHex,
-			"lpe":      rep.LPECoreCount,
-		})
-	}
-	if err != nil {
-		return fmt.Sprintf("[CPU] Warning: P-core pinning failed for PID %d: %v", pid, err)
-	}
-	return i18n.M(loc, "vmstart.pin.pcores", i18n.Vars{
-		"pid":      pid,
-		"cores":    plan.CoreCount,
-		"threads":  plan.ThreadCount,
-		"mask":     plan.MaskHex,
-		"excluded": rep.ECoreCount + rep.LPECoreCount,
-	})
-}
-
 const recoveryMarkerFile = ".reims-go-recovery-picker"
 
 // ReadRecoveryMarker returns the VM's pending recovery boot-picker state:
@@ -354,17 +260,4 @@ func WriteRecoveryMarker(vmDir, state string) {
 		return
 	}
 	_ = os.WriteFile(p, []byte(state), 0o644)
-}
-
-// LineWriter turns command output into one log call per non-empty line.
-type LineWriter func(string)
-
-func (w LineWriter) Write(b []byte) (int, error) {
-	sc := bufio.NewScanner(strings.NewReader(string(b)))
-	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
-			w(line)
-		}
-	}
-	return len(b), nil
 }

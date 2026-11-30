@@ -9,9 +9,9 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 func TestInstallGuideFollowsBootMedia(t *testing.T) {
@@ -25,7 +25,7 @@ func TestInstallGuideFollowsBootMedia(t *testing.T) {
 		{"on", "", installguide.BuiltIn, true}, {"restore", "", installguide.BuiltIn, false},
 		{"", "BaseSystem.img", installguide.Online, true}, {"", "offline-installer-tahoe.img", installguide.Offline, true},
 	} {
-		vmstart.WriteRecoveryMarker(d.Directory, test.marker)
+		startprep.WriteRecoveryMarker(d.Directory, test.marker)
 		d.HasInstaller, d.InstallerPath = test.path != "", test.path
 		if kind, show := installGuideKind(d); kind != test.want || show != test.show {
 			t.Errorf("%+v: got (%d,%t)", test, kind, show)

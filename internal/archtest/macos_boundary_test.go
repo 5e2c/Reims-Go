@@ -29,7 +29,6 @@ var macosImporters = map[string]macosImporter{
 	"internal/cli":            {src: true, why: "CLI composition root; vm subcommands call the reims client directly"},
 	"internal/datamigrate":    {src: true, test: true, why: "data layout v2 invokes and verifies the macOS-owned state and ledger migration"},
 	"internal/plugin/builtin": {src: true, why: "host Guest Tools bridge still uses reims argument helpers; guest registration moved to internal/macos/guest"},
-	"internal/vmstart":        {src: true, why: "mixed: host CPU pinning and memory checks next to reims start preparation"},
 	"internal/guesttools":     {src: true, test: true, why: "mixed: host transport and clipboard next to the macOS guest agent image"},
 	"internal/plugin":         {test: true, why: "sidecar manager test builds a reims-ctl stand-in"},
 }

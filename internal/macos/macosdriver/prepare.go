@@ -16,6 +16,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
@@ -61,7 +62,7 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		return driver.StartResult{}, errors.New(i18n.T(cfg.Locale, "vm.already_running", ref.Name))
 	}
 	rep := host.Inspect(cfg.DataRoot)
-	prep, err := vmstart.New(cfg, func(line string) { startLog(stdout, line) })
+	prep, err := startprep.New(cfg, func(line string) { startLog(stdout, line) })
 	if err != nil {
 		return driver.StartResult{}, err
 	}
@@ -147,7 +148,7 @@ func (d *ReimsMacOSDriver) prepareOfflineHelper(cfg config.Config, cur reims.VMD
 }
 
 func (d *ReimsMacOSDriver) prepareRecoveryBoot(ctx context.Context, cfg config.Config, c *reims.Client, name, vmDir string, log io.Writer) error {
-	marker := vmstart.ReadRecoveryMarker(vmDir)
+	marker := startprep.ReadRecoveryMarker(vmDir)
 	if marker != "want" && marker != "restore" {
 		return nil
 	}
@@ -159,7 +160,7 @@ func (d *ReimsMacOSDriver) prepareRecoveryBoot(ctx context.Context, cfg config.C
 	if err := c.UpdateOpenCore(ctx, name, show, w, w); err != nil {
 		return fmt.Errorf("prepare OpenCore recovery boot picker: %w", err)
 	}
-	vmstart.WriteRecoveryMarker(vmDir, next)
+	startprep.WriteRecoveryMarker(vmDir, next)
 	return nil
 }
 
