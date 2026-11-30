@@ -30,6 +30,8 @@
 | [`qemu-whpx-win10-startup-ipis.patch`](qemu-whpx-win10-startup-ipis.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 在 Win10 开启 `kernel-irqchip` 且多核启动时经 `WHvRequestInterrupt` 转发 INIT/SIPI，避免 XNU 从核卡死（依赖上一项） | 8/12 核冷启动通过；客体软重启待验证，待提 PR |
 | [`qemu-whpx-nested-virt-nonfatal.patch`](qemu-whpx-nested-virt-nonfatal.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 部分 Win11 宿主设置嵌套虚拟化属性返回 `0x80370302` 时改为警告并清零特性位，保留 `kernel-irqchip=on` 加速（依赖前两项） | 待编入 `alpha` 并在 Win11 真机验证后提 PR |
 | [`qemu-win32-coroutine-fiber-commit.patch`](qemu-win32-coroutine-fiber-commit.patch) | `vendor/qemu` (`util/coroutine-windows.c`) | 改用 `CreateFiberEx(64 KiB, 1 MiB, ...)` 将协程初始提交降至 1/16，并判空与检查 `IsThreadAFiber()`，避免高并发 I/O 时 `SwitchToFiber(NULL)` 崩溃 | `git apply --check` 通过；待编入 `alpha` 真机验证后提 PR |
+| [`qemu-win32-mapped-ram-io.patch`](qemu-win32-mapped-ram-io.patch) | `vendor/qemu` (`io/channel*.c`, `migration/*.c`) | 为 Win32 `QIOChannelFile` 实现 `preadv`/`pwritev`（合并读写路径、零写保护与文件指针恢复），并解除 `mapped-ram` + `multifd` 文件快照在 Windows 下的 POSIX 限制 | Win11 WHPX 真机跨进程及真实宿主重启恢复实测通过；待提 PR |
+| [`qemu-intel-whpx-suspend.patch`](qemu-intel-whpx-suspend.patch) | `vendor/qemu` (`accel/whpx/`, `target/i386/whpx/`, `hw/misc/applesmc.c`, `hw/display/reims-graphics-pci.c`, `migration/`) | 为 Intel x86-64 WHPX 实现停机文件挂起（限制在已暂停 VM 的 `MIG_MODE_NORMAL` + `file:` 迁移入口，保留非 `normal`/在线迁移与 `savevm` 拦截）、完整 LAPIC/x2APIC/TSC/AppleSMC 与 `reims-graphics-pci` VMState 保存恢复 | 7 项 QMP 闸门回归 + Win11 WHPX 真机解锁桌面同 PID Metal 读回及真实宿主重启通过；待提 PR |
 
 ---
 
@@ -102,6 +104,22 @@
 - **根因**：QEMU 在非 Linux 宿主将默认 L2 缓存上限设为 8 MiB（Linux 为 32 MiB），128 GiB 镜像全覆盖需 16 MiB，超出 64 GiB 范围的随机访问产生额外 L2 未命中。
 - **最小修复**：仅当磁盘为 `qcow2` 且本地可读有效头时，读取虚拟容量与 `cluster_bits` 计算 `virtual_size / cluster_size * 8` 向上取整至 MiB（上限 32 MiB），大于 8 MiB 时追加 `,l2-cache-size={mib}M`；不存在文件时静默忽略，不影响现有单元测试。
 - **实测证据**（128 GiB 镜像 16 MiB L2 缓存）：`rand-read-large`（热缓存）QEMU 块层平均读延迟从 128.5 μs 降至 70.6 μs（-45.1%），端到端耗时从 1,623.6 ms 降至 1,498.7 ms（-7.7%），仅增加 8 MiB 内存占用且无稳定性风险。
+
+### 9. `qemu-win32-mapped-ram-io.patch`
+- **建议 PR 标题**：`io/channel-file & migration: support Win32 positioned vector I/O for mapped-ram file snapshots`
+- **目标**：`steelbrain/qemu-reims-vgpu`（`io/channel-file.c`, `io/channel*.c`, `migration/file.c`, `migration/ram.c`, `migration/qemu-file.c`, `migration/channel-block.c`）
+- **影响环境**：Windows 宿主使用 `mapped-ram` + `multifd` 执行停机文件挂起与恢复的场景。
+- **根因**：上游 `QIOChannelFile` 的 `preadv`/`pwritev` 仅在非 Win32 路径实现，`mapped-ram` 与 `multifd` 文件通道在 Windows 上直接受限。
+- **最小修复**：合并 Win32 定位读写公共逻辑（统一偏移校验、溢出安全分块、EOF/短写语义区分、零字节写入返回 `EIO` 防止死循环以及恢复原文件指针），并开放 Win32 `mapped-ram` + `multifd` 文件路径。
+
+### 10. `qemu-intel-whpx-suspend.patch`
+- **建议 PR 标题**：`whpx & reims-graphics-pci: support paused-VM file suspend and resume on Intel x86-64`
+- **目标**：`steelbrain/qemu-reims-vgpu`（`accel/whpx/whpx-common.c`, `include/system/whpx-common.h`, `target/i386/whpx/whpx-all.c`, `target/i386/whpx/whpx-apic.c`, `hw/misc/applesmc.c`, `hw/display/reims-graphics-pci.c`, `migration/migration.c`, `migration/savevm.c`）
+- **影响环境**：Intel x86-64 macOS 客体在 Windows WHPX 上的停机挂起至磁盘与跨进程/跨宿主重启恢复。
+- **最小修复**：
+  1. 保留非 `MIG_MODE_NORMAL` 模式的 WHPX migration blocker，并在 `qmp_migrate()`、WHPX `MIG_EVENT_SETUP` 回调与 `save_snapshot()` 强制检查：仅放行已暂停 VM 的 `MIG_MODE_NORMAL` + `file:` 路径，拒绝运行中迁移、非 `file:` 传输、postcopy、background-snapshot、COLO 及 `savevm`。
+  2. 补齐 WHPX x86-64 vCPU/LAPIC/x2APIC/TSC 寄存器与 AppleSMC、`reims-graphics-pci` 设备 VMState 保存恢复回调（含损坏快照向 QMP 返回错误并保留挂起文件）。
+- **实测证据**：7 项 QMP 闸门回归全部通过；Windows 11 WHPX + RTX A5000 + Intel macOS 26.7.3 解锁桌面实测跨完整 QEMU 退出及真实 Windows 重启恢复，首帧 1920×1080 SHA-256 完全一致，原应用 PID / Metal 队列 / Private 资源读回 100% 匹配。
 
 ---
 

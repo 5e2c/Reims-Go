@@ -14,3 +14,5 @@ vendor/qemu qemu-whpx-win10-compat.patch
 vendor/qemu qemu-whpx-win10-startup-ipis.patch
 vendor/qemu qemu-whpx-nested-virt-nonfatal.patch
 vendor/qemu qemu-win32-coroutine-fiber-commit.patch
+vendor/qemu qemu-win32-mapped-ram-io.patch
+vendor/qemu qemu-intel-whpx-suspend.patch
