@@ -422,6 +422,10 @@ export function ShowMainWindow() {
   return window['go']['app']['App']['ShowMainWindow']();
 }
 
+export function GetVMInfo(arg1, arg2) {
+  return window['go']['app']['App']['GetVMInfo'](arg1, arg2);
+}
+
 export function StartVM(arg1) {
   return window['go']['app']['App']['StartVM'](arg1);
 }

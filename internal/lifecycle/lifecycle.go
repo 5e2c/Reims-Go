@@ -3,6 +3,7 @@ package lifecycle
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -39,6 +40,18 @@ func defaultPayload(d driver.Driver, vm driver.VMInfo) plugin.BeforeStartPayload
 		p.InstallerPath, _ = vm.DriverData["installer_path"].(string)
 	}
 	return p
+}
+
+func (s *Service) Set(ctx context.Context, ref driver.VMRef, changes map[string]any, stdout, stderr io.Writer) error {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return err
+	}
+	req := driver.SetRequest{Name: vm.Name, Changes: changes}
+	if issues := d.ValidateSet(ctx, req); len(issues) > 0 {
+		return fmt.Errorf("%s", issues[0].Message)
+	}
+	return d.Set(ctx, req, stdout, stderr)
 }
 
 func (s *Service) Start(ctx context.Context, ref driver.VMRef, stdout, stderr io.Writer) (driver.StartResult, error) {

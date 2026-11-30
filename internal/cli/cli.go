@@ -521,46 +521,40 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		fmt.Println(i18n.T(loc, "vm.install_guide.step3", name))
 		return nil
 	case "set":
-		if err := initReims(); err != nil {
-			return err
-		}
 		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
 		cpus := fs.Int("cpus", 0, "vCPU count")
 		mem := fs.String("memory", "", "RAM size")
 		gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
 		res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
 		audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
-		guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
+		guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() < 1 {
-			return fmt.Errorf("usage: reims-go vm set [flags] <name>")
+			return fmt.Errorf("usage: reims-go vm set [--driver <id>] [flags] <name>")
 		}
-		setOpts := reims.SetOpts{
-			Name:         fs.Arg(0),
-			CPUs:         *cpus,
-			Memory:       *mem,
-			GPU:          *gpu,
-			Resolution:   *res,
-			AudioBackend: strings.TrimSpace(*audioBackend),
-			GuestLang:    strings.TrimSpace(*guestLang),
+		changes := map[string]any{}
+		if *cpus != 0 {
+			changes["cpus"] = *cpus
 		}
-		if reims.HasCtlSetChanges(setOpts) {
-			if err := client.Set(ctx, setOpts, os.Stdout, os.Stderr); err != nil {
-				return err
-			}
+		if *mem != "" {
+			changes["memory"] = *mem
 		}
-		if setOpts.GuestLang != "" {
-			d, err := client.Show(ctx, setOpts.Name)
-			if err != nil {
-				return err
-			}
-			if err := prep.ApplyGuestLang(ctx, d.Directory, setOpts.GuestLang, d.State == "running"); err != nil {
-				return err
-			}
+		if *gpu != "" {
+			changes["gpu"] = *gpu
 		}
-		return nil
+		if *res != "" {
+			changes["resolution"] = *res
+		}
+		if *audioBackend != "" {
+			changes["audio_backend"] = *audioBackend
+		}
+		if *guestLang != "" {
+			changes["guest_lang"] = *guestLang
+		}
+		return setVM(ctx, cfg, *driverID, fs.Arg(0), changes)
 	case "start":
 		fs := flag.NewFlagSet("vm start", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")

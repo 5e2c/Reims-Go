@@ -13,9 +13,9 @@ import (
 )
 
 type appSecondDriver struct {
-	id                     string
-	vms                    []driver.VMInfo
-	starts, stops, deletes int
+	id                           string
+	vms                          []driver.VMInfo
+	starts, stops, deletes, sets int
 }
 
 func (d *appSecondDriver) ID() string                                    { return d.id }
@@ -44,6 +44,7 @@ func (d *appSecondDriver) ValidateSet(context.Context, driver.SetRequest) []driv
 	return nil
 }
 func (d *appSecondDriver) Set(context.Context, driver.SetRequest, io.Writer, io.Writer) error {
+	d.sets++
 	return nil
 }
 func (d *appSecondDriver) Start(context.Context, driver.StartRequest) (driver.StartResult, error) {
@@ -74,6 +75,10 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	router := driver.NewRouter(reg, nil)
 	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, router, nil),
 		transitions: map[string]string{}, pendingChanges: map[string][]PendingChange{}}
+	info, err := a.GetVMInfo(driverID, "ubuntu")
+	if err != nil || info.DriverID != driverID {
+		t.Fatalf("GetVMInfo = %+v, %v", info, err)
+	}
 	vms, err := a.listVMsInternal(context.Background())
 	if err != nil || len(vms) != 1 || vms[0].DriverID != driverID {
 		t.Fatalf("list = %+v, %v", vms, err)
@@ -87,13 +92,16 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err := a.startHandedVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.lifecycleSvc.Set(context.Background(), driver.NewVMRef(driverID, "ubuntu"), map[string]any{"memory": "8G"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.RestartVMWithDriver(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.DeleteVMWithDriver(driverID, "ubuntu", false); err != nil {
 		t.Fatal(err)
 	}
-	if drv.starts != 3 || drv.stops != 2 || drv.deletes != 1 {
+	if drv.starts != 3 || drv.stops != 2 || drv.deletes != 1 || drv.sets != 1 {
 		t.Fatalf("starts=%d stops=%d deletes=%d", drv.starts, drv.stops, drv.deletes)
 	}
 }

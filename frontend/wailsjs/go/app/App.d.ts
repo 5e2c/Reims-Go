@@ -220,6 +220,8 @@ export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
 
 export function ShowMainWindow():Promise<void>;
 
+export function GetVMInfo(arg1:string,arg2:string):Promise<driver.VMInfo>;
+
 export function StartVM(arg1:string):Promise<void>;
 
 export function StartVMWithDriver(arg1:string,arg2:string):Promise<void>;

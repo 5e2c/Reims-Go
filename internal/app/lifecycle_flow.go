@@ -67,6 +67,17 @@ func (a *App) evaluateOptimizations(rep host.Report) []host.Optimization {
 	return append(out, core[1:]...)
 }
 
+func (a *App) GetVMInfo(driverID, name string) (driver.VMInfo, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return driver.VMInfo{}, errors.New("driver lifecycle is not initialized")
+	}
+	_, vm, err := svc.Resolve(context.Background(), driverID, name)
+	return vm, err
+}
+
 func (a *App) StartVM(name string) error { return a.StartVMWithDriver("", name) }
 
 func (a *App) StartVMWithDriver(driverID, name string) error {

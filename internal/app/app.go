@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -717,7 +718,7 @@ func (a *App) GetState() AppState {
 	}
 }
 
-func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
+func (a *App) getVMDetailLegacy(name string) (reims.VMDetail, error) {
 	c, err := a.client()
 	if err != nil {
 		return reims.VMDetail{}, err
@@ -726,6 +727,35 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	if err != nil {
 		return d, err
 	}
+	d.RecoveryMode = isRecoveryModeActive(d)
+	a.populateGuestToolsDetail(&d)
+	a.populateGuestLangDetail(&d)
+	return d, nil
+}
+
+func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.getVMDetailLegacy(name)
+	}
+	vm, err := a.GetVMInfo("", name)
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	if vm.DriverID != driver.BuiltinReimsMacOSDriverID {
+		return reims.VMDetail{}, fmt.Errorf("VM %q belongs to driver %q, not the macOS detail adapter", name, vm.DriverID)
+	}
+	raw, err := json.Marshal(vm.DriverData)
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	var d reims.VMDetail
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return reims.VMDetail{}, err
+	}
+	d.Name, d.Directory, d.State = vm.Name, vm.Directory, vm.State
 	d.RecoveryMode = isRecoveryModeActive(d)
 	a.populateGuestToolsDetail(&d)
 	a.populateGuestLangDetail(&d)
@@ -1141,31 +1171,43 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(opts.Name, line) })
-	if reims.HasCtlSetChanges(opts) {
-		if err := c.Set(context.Background(), opts, w, w); err != nil {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
+	if svc != nil {
+		raw, _ := json.Marshal(opts)
+		var changes map[string]any
+		_ = json.Unmarshal(raw, &changes)
+		if err := svc.Set(context.Background(), driver.NewVMRef("", opts.Name), changes, w, w); err != nil {
 			a.emitVMLog(opts.Name, "Set error: "+err.Error())
 			return err
 		}
-	}
-	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
-	if guestLangChanged {
-		prep, err := a.prep(opts.Name)
-		if err == nil {
-			err = prep.ApplyGuestLang(context.Background(), cur.Directory, opts.GuestLang, cur.State == "running")
-		}
+	} else {
+		c, err := a.client()
 		if err != nil {
-			a.emitVMLog(opts.Name, "Guest language error: "+err.Error())
 			return err
 		}
-	} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
-		// Switching graphics rebuilds opencore.qcow2; replay any saved prev-lang:kbd.
-		if prep, err := a.prep(opts.Name); err == nil {
-			prep.ReplayGuestLang(context.Background(), cur.Directory)
+		if reims.HasCtlSetChanges(opts) {
+			if err := c.Set(context.Background(), opts, w, w); err != nil {
+				a.emitVMLog(opts.Name, "Set error: "+err.Error())
+				return err
+			}
+		}
+		if guestLangChanged {
+			prep, err := a.prep(opts.Name)
+			if err == nil {
+				err = prep.ApplyGuestLang(context.Background(), cur.Directory, opts.GuestLang, cur.State == "running")
+			}
+			if err != nil {
+				a.emitVMLog(opts.Name, "Guest language error: "+err.Error())
+				return err
+			}
+		} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
+			if prep, err := a.prep(opts.Name); err == nil {
+				prep.ReplayGuestLang(context.Background(), cur.Directory)
+			}
 		}
 	}
 	if cur.State == "running" {

@@ -13,9 +13,9 @@ import (
 )
 
 type testDriver struct {
-	id            string
-	vms           []driver.VMInfo
-	starts, stops int
+	id                  string
+	vms                 []driver.VMInfo
+	starts, stops, sets int
 }
 
 func (d *testDriver) ID() string                                    { return d.id }
@@ -43,7 +43,10 @@ func (d *testDriver) Create(context.Context, driver.CreateRequest, io.Writer, io
 func (d *testDriver) ValidateSet(context.Context, driver.SetRequest) []driver.ValidationIssue {
 	return nil
 }
-func (d *testDriver) Set(context.Context, driver.SetRequest, io.Writer, io.Writer) error { return nil }
+func (d *testDriver) Set(context.Context, driver.SetRequest, io.Writer, io.Writer) error {
+	d.sets++
+	return nil
+}
 func (d *testDriver) Start(context.Context, driver.StartRequest) (driver.StartResult, error) {
 	d.starts++
 	return driver.StartResult{}, nil
@@ -78,8 +81,14 @@ func TestSecondDriverListStartStop(t *testing.T) {
 	if _, err := svc.StartNamed(context.Background(), "", "ubuntu", io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.Set(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), map[string]any{"memory": "8G"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.Stop(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), false, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
+	}
+	if drv.sets != 1 {
+		t.Fatalf("sets=%d", drv.sets)
 	}
 	if drv.starts != 1 || drv.stops != 1 {
 		t.Fatalf("starts=%d stops=%d", drv.starts, drv.stops)

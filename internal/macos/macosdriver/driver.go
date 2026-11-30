@@ -10,6 +10,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
@@ -211,7 +212,31 @@ func (d *ReimsMacOSDriver) Set(ctx context.Context, req driver.SetRequest, stdou
 		return err
 	}
 	opts.Name = req.Name
-	return c.Set(ctx, opts, stdout, stderr)
+	cur, err := c.Show(ctx, req.Name)
+	if err != nil {
+		return err
+	}
+	if reims.HasCtlSetChanges(opts) {
+		if err := c.Set(ctx, opts, stdout, stderr); err != nil {
+			return err
+		}
+	}
+	if opts.GuestLang == "" && (cur.State == "running" || opts.Graphics == "" || opts.Graphics == cur.Graphics) {
+		return nil
+	}
+	prep, err := startprep.New(d.getConfig(), func(line string) {
+		if stdout != nil {
+			_, _ = fmt.Fprintln(stdout, line)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if opts.GuestLang != "" {
+		return prep.ApplyGuestLang(ctx, cur.Directory, opts.GuestLang, cur.State == "running")
+	}
+	prep.ReplayGuestLang(ctx, cur.Directory)
+	return nil
 }
 
 func (d *ReimsMacOSDriver) Stop(ctx context.Context, name string, force bool, stdout, stderr io.Writer) error {
