@@ -1,6 +1,6 @@
 # Patch queue, in the order the patches are applied (see patches/README.md).
 # One patch per line: <target> <file>.
-# target is "reims-vgpu" (the upstream repository root) or "vendor/qemu".
+# Targets are "reims-vgpu", "vendor/qemu", and "reims-util".
 # CI (build-runtime.yml via scripts/apply-patch-series.ps1) and
 # scripts/pack-runtime.ps1 both read this file; add or retire patches here.
 reims-vgpu  reims-vgpu-cargo-lock.patch
@@ -9,6 +9,7 @@ reims-vgpu  reims-vgpu-display-fixed-mode.patch
 reims-vgpu  reims-ctl-win32-random-bytes.patch
 reims-vgpu  reims-ctl-virtio-discard-iothread.patch
 reims-vgpu  reims-ctl-qcow2-l2-cache.patch
+reims-util  reims-util-parallel-offline-download.patch
 vendor/qemu qemu-whpx-win10-compat.patch
 vendor/qemu qemu-whpx-win10-startup-ipis.patch
 vendor/qemu qemu-whpx-nested-virt-nonfatal.patch

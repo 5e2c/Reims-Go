@@ -34,6 +34,7 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$ReimsRepo  = 'D:\DevTools\reims-vgpu',
+    [string]$UtilRepo   = '',
     [string]$CargoHome  = 'D:\DevTools\cargo',
     [string]$QemuDir    = 'D:\Data\macos-vm-lab\reims\data\reims-ctl\qemu\current',
     [string]$Msys2      = 'D:\DevTools\msys64',
@@ -126,6 +127,17 @@ $qemuCommit  = (git -C $qemuRepo rev-parse HEAD).Trim()
 $utilSrc = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'crates\reims-ctl\src\reims_util.rs')
 if ($utilSrc -notmatch 'pub const REV: &str = "([0-9a-f]{40})"') { throw 'reims-util REV not found in reims_util.rs' }
 $utilCommit = $Matches[1]
+$checkouts = Join-Path $CargoHome 'git\checkouts'
+$utilTree = if ($UtilRepo) {
+    (Resolve-Path -LiteralPath $UtilRepo).Path
+} else {
+    Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'reims-util-*' |
+        ForEach-Object { Join-Path $_.FullName $utilCommit.Substring(0, 7) } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+if (-not $utilTree) { throw "reims-util source at $utilCommit not found" }
+$actualUtil = git -C $utilTree rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $actualUtil -ne $utilCommit) { throw "reims-util checkout must be at $utilCommit" }
 
 # metal2vulkan's git rev as built (Cargo.lock in the build tree).
 $lock = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'Cargo.lock')
@@ -136,11 +148,16 @@ $qemuVersionLine = (& $qemuExe --version | Select-Object -First 1).Trim()
 $utilVersionLine = (& $utilExe --version | Select-Object -First 1).Trim()
 
 # ── 2. Patches must equal the build tree's diffs ─────────────
+$repositories = @{
+    'reims-vgpu' = $ReimsRepo
+    'vendor/qemu' = $qemuRepo
+    'reims-util' = $utilTree
+}
 $series = @(foreach ($line in Get-Content -LiteralPath (Join-Path $patchesDir 'series.txt')) {
     $t = $line.Trim()
     if (-not $t -or $t.StartsWith('#')) { continue }
     $parts = $t -split '\s+'
-    if ($parts.Count -ne 2 -or $parts[0] -notin @('reims-vgpu', 'vendor/qemu')) { throw "Bad line in patches/series.txt: '$line'" }
+    if ($parts.Count -ne 2 -or -not $repositories.ContainsKey($parts[0])) { throw "Bad line in patches/series.txt: '$line'" }
     [pscustomobject]@{ Target = $parts[0]; Name = $parts[1] }
 })
 # PowerShell -File passes "a,b" as one string: accept both forms.
@@ -161,7 +178,7 @@ foreach ($e in $series) {
     $patchSpecs += @{
         Name   = $e.Name
         Target = $e.Target
-        Repo   = $(if ($e.Target -eq 'vendor/qemu') { $qemuRepo } else { $ReimsRepo })
+        Repo   = $repositories[$e.Target]
         Paths  = $paths
     }
 }
@@ -254,8 +271,10 @@ function Get-Undeclared([string]$repo, [string]$target, [string[]]$statusArgs) {
 }
 $otherCtl  = Get-Undeclared $ReimsRepo 'reims-vgpu'  @('--ignore-submodules=all')
 $otherQemu = Get-Undeclared $qemuRepo  'vendor/qemu' @('--untracked-files=no')
-if ($otherCtl.Count -or $otherQemu.Count) {
-    throw "Undeclared changes in the build trees:`n$($otherCtl + $otherQemu -join "`n")"
+$utilStatusArgs = if ($UtilRepo) { '--untracked-files=all' } else { '--untracked-files=no' }
+$otherUtil = Get-Undeclared $utilTree 'reims-util' @($utilStatusArgs)
+if ($otherCtl.Count -or $otherQemu.Count -or $otherUtil.Count) {
+    throw "Undeclared changes in the build trees:`n$($otherCtl + $otherQemu + $otherUtil -join "`n")"
 }
 
 $bundleName = "reims-runtime-win-x64-$id"
@@ -369,10 +388,7 @@ Get-ChildItem -LiteralPath (Join-Path $qemuRepo 'subprojects') -Directory |
     Where-Object { $_.Name -ne 'packagecache' -and -not (Test-Path -LiteralPath (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu\subprojects\$($_.Name)")) } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu\subprojects\") -Recurse -Force }
 
-$checkouts = Join-Path $CargoHome 'git\checkouts'
-$utilTree = Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'reims-util-*' | ForEach-Object { Join-Path $_.FullName $utilCommit.Substring(0, 7) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 $m2vTree  = Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'metal2vulkan-*' | ForEach-Object { Join-Path $_.FullName $m2vCommit.Substring(0, 7) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $utilTree) { throw "reims-util source at $utilCommit not found under $checkouts" }
 if (-not $m2vTree)  { throw "metal2vulkan source at $m2vCommit not found under $checkouts" }
 Export-GitTree $utilTree $utilCommit (Join-Path $srcDir "reims-util-$($utilCommit.Substring(0, 7))")
 Export-GitTree $m2vTree  $m2vCommit  (Join-Path $srcDir "metal2vulkan-$($m2vCommit.Substring(0, 7))")
@@ -395,6 +411,22 @@ New-Item -ItemType Directory -Force -Path "$srcDir\patches" | Out-Null
 Copy-Item -Path "$bundleDir\patches\*" -Destination "$srcDir\patches\"
 Copy-Item -LiteralPath "$bundleDir\MSYS2-PACKAGES.txt" -Destination "$srcDir\MSYS2-PACKAGES.txt"
 Copy-Item -LiteralPath "$bundleDir\NOTICE.md" -Destination "$srcDir\NOTICE.md"
+$utilBuildSteps = if ($byTarget.Contains('reims-util')) {
+    $utilDir = "reims-util-$($utilCommit.Substring(0, 7))"
+    $utilApply = ($byTarget['reims-util'] | ForEach-Object { "    git -C $utilDir apply `"`$(pwd)/patches/$($_.Name)`"" }) -join "`n"
+@"
+
+After the upstream build, run these commands from the extracted source
+archive's root in the same MSYS2 CLANG64 shell. They apply the reims-util
+patches and replace the stock reims-util executable with this build:
+
+$utilApply
+    cd reims-vgpu-$commit
+    toolchain=`$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' rust-toolchain.toml)
+    CC=clang CXX=clang++ AR=llvm-ar cargo +"`$toolchain-x86_64-pc-windows-gnullvm" install --locked --force --path ../$utilDir
+
+"@
+}
 Write-Utf8 "$srcDir\README.md" @"
 # Source for $bundleName
 
@@ -418,6 +450,7 @@ $((($patchSpecs | Where-Object { $_.Target -eq 'vendor/qemu' } | ForEach-Object 
 (``patch -p1`` works too.) Then build as upstream documents (``scripts/install-ctl.sh``
 in an MSYS2 CLANG64 shell). The DLLs in ``qemu/bin`` come from the MSYS2
 packages listed in ``MSYS2-PACKAGES.txt``, with links to their sources.
+$utilBuildSteps
 "@
 
 # ── 5. Manifest (schema 2) ───────────────────────────────────
