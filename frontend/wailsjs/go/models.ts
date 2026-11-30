@@ -433,7 +433,6 @@ export namespace config {
 	    auto_pin_pcores: boolean;
 	    default_gpu?: string;
 	    runtime_channel?: string;
-	    runtime_source?: string;
 	    minimize_to_tray?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -448,7 +447,6 @@ export namespace config {
 	        this.auto_pin_pcores = source["auto_pin_pcores"];
 	        this.default_gpu = source["default_gpu"];
 	        this.runtime_channel = source["runtime_channel"];
-	        this.runtime_source = source["runtime_source"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
 	}
@@ -2095,7 +2093,6 @@ export namespace runtime {
 	    commit: string;
 	    tag: string;
 	    channel: string;
-	    source?: string;
 	    published_at: string;
 	    page_url: string;
 	    archive_name: string;
@@ -2114,7 +2111,6 @@ export namespace runtime {
 	        this.commit = source["commit"];
 	        this.tag = source["tag"];
 	        this.channel = source["channel"];
-	        this.source = source["source"];
 	        this.published_at = source["published_at"];
 	        this.page_url = source["page_url"];
 	        this.archive_name = source["archive_name"];

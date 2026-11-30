@@ -57,7 +57,7 @@ flowchart TB
 | `internal/vmstart` | GUI 与 CLI 共用的启动前准备：提交内存预检、离线辅助盘、恢复模式引导、客体语言重放、WHPX 兼容处理、启动后 CPU 绑核 |
 | `internal/cli` | 命令行子命令实现、单实例参数解析与向界面进程交接 `vm start` |
 | `internal/host` | 宿主机体检与硬件调优：WHPX 检测与 UAC 启用、提交内存预检、Vulkan ICD 扫描、三层大小核拓扑与实时绑核、显示器 HiDPI 推荐、音频与磁盘总线探测、窗口置前、IME 文本钩子 |
-| `internal/runtime` | 便携运行时拉取（GitHub 主源 + GitCode 国内镜像回退）、原子解压、多版本切换与子进程环境变量构造 |
+| `internal/runtime` | 便携运行时拉取（GitHub Releases）、原子解压、多版本切换与子进程环境变量构造 |
 | `internal/fetch` | 发布附件下载：HTTP `Range` 续传与按发布页 `SHA256SUMS.txt` 强制校验，运行时安装与应用内更新共用 |
 | `internal/selfupdate` | 应用内更新：把已校验的新版 `reims-go.exe` 换入运行中程序的位置、重新拉起与残留清理 |
 | `internal/installer` | 包装 `reims-util --json` 实现 macOS 离线安装包查询、宿主机直连下载、断点续传、互斥锁保护与缓存清理 |

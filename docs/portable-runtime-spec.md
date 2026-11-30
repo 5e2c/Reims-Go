@@ -94,7 +94,7 @@ reims-runtime-<commit>/
 > **CI 边界**：GitHub 托管的 Windows Server runner 不提供 WHPX，也无法复现 Windows 10 兼容性问题。CI 只验证可编译与控制面基本可用，实际能否启动 macOS 桌面必须经过第 5 节的真机冒烟。
 
 ### 3.3 客户端下载与安装
-`internal/runtime` 默认从 GitHub Releases（tag `runtime-<commit>`）拉取，并支持官方镜像源 [GitCode `Nwflower/Reims-Go`](https://gitcode.com/Nwflower/Reims-Go) 自动回退（`auto` / `github` / `gitcode`），沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
+`internal/runtime` 默认从 GitHub Releases（tag `runtime-<commit>`）拉取，沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
 
 ---
 

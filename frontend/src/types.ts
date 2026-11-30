@@ -9,12 +9,9 @@ type Model<T> = Omit<T, 'convertValues'>
 export type BuiltinLocale = 'zh-CN' | 'en-US'
 export type Locale = BuiltinLocale | (string & {})
 
-export type RuntimeSource = 'auto' | 'github' | 'gitcode'
-
 export type Config = Model<config.Config> & {
   locale: Locale
   runtime_channel?: 'stable' | 'alpha' | ''
-  runtime_source?: RuntimeSource | ''
 }
 
 export type DisplayInfo = host.DisplayInfo
@@ -48,7 +45,6 @@ export type InstalledRuntime = Model<runtime.Installed>
 
 export type RemoteRuntime = Model<runtime.Remote> & {
   channel: 'stable' | 'alpha'
-  source?: 'github' | 'gitcode'
 }
 
 export type VMListItem = Model<reims.VMListItem> & {

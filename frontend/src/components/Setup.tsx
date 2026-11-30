@@ -1,7 +1,7 @@
 import { FolderOpen, HardDrive } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { getLocaleOptions, I18nKey, joinNotices, t } from '../i18n'
-import { AppState, DataRootCheck, DataRootChoice, Locale, ResolvedLocalePack, RuntimeSource, Task } from '../types'
+import { AppState, DataRootCheck, DataRootChoice, Locale, ResolvedLocalePack, Task } from '../types'
 import { Button } from '../ui/controls'
 import { PopupSelect } from '../ui/settings'
 import { gpuCompatHint, recommendedMemoryGB, shortGPUName } from '../lib/format'
@@ -19,7 +19,6 @@ interface Props {
   onFinish: () => void
   onError: (title: string, e: unknown) => void
   onChannel: (alpha: boolean) => void
-  onSource: (source: RuntimeSource) => void
   onInstallRuntime: (commit: string) => void
   onCancelTask: (id: string) => void
   onImportRuntime: () => void
@@ -155,7 +154,7 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, tr, onLocale, onFold
   )
 }
 
-const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask, onImportRuntime, onFinish, onError }) => {
+const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onInstallRuntime, onCancelTask, onImportRuntime, onFinish, onError }) => {
   const ready = !!state.active_runtime
   const { host } = state
   const [enabling, setEnabling] = useState(false)
@@ -235,11 +234,9 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
         <RuntimeOnline
           locale={locale}
           channel={state.config.runtime_channel === 'alpha' ? 'alpha' : 'stable'}
-          source={state.config.runtime_source === 'github' || state.config.runtime_source === 'gitcode' ? state.config.runtime_source : 'auto'}
           installed={state.runtimes ?? []}
           task={runtimeTask}
           onChannel={onChannel}
-          onSource={onSource}
           onInstall={onInstallRuntime}
           onCancel={onCancelTask}
         />

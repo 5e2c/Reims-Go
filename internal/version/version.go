@@ -8,7 +8,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Nwflower/reims-go/internal/netproxy"
 )
@@ -20,26 +19,20 @@ import (
 var Version = "v0.2.8"
 
 const (
-	DefaultReleasesRepo   = "Nwflower/Reims-Go"
-	DefaultAPIBase        = "https://api.github.com"
-	DefaultWebBase        = "https://github.com"
-	DefaultGitCodeRepo    = "Nwflower/Reims-Go"
-	DefaultGitCodeAPIBase = "https://api.gitcode.com/api/v5"
-	DefaultGitCodeWebBase = "https://gitcode.com"
+	DefaultReleasesRepo = "Nwflower/Reims-Go"
+	DefaultAPIBase      = "https://api.github.com"
+	DefaultWebBase      = "https://github.com"
 )
-
-const fallbackProbeTimeout = 8 * time.Second
 
 // Source configures where app releases are checked.
 type Source struct {
-	APIBase   string
-	WebBase   string
-	Repo      string
-	Client    *http.Client
-	Fallbacks []Source
+	APIBase string
+	WebBase string
+	Repo    string
+	Client  *http.Client
 }
 
-func githubSource(client *http.Client) Source {
+func DefaultSource() Source {
 	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
 	if repo == "" {
 		repo = DefaultReleasesRepo
@@ -48,41 +41,7 @@ func githubSource(client *http.Client) Source {
 		APIBase: DefaultAPIBase,
 		WebBase: DefaultWebBase,
 		Repo:    repo,
-		Client:  client,
-	}
-}
-
-func gitcodeSource(client *http.Client) Source {
-	repo := os.Getenv("REIMS_GO_GITCODE_REPO")
-	if repo == "" {
-		repo = DefaultGitCodeRepo
-	}
-	return Source{
-		APIBase: DefaultGitCodeAPIBase,
-		WebBase: DefaultGitCodeWebBase,
-		Repo:    repo,
-		Client:  client,
-	}
-}
-
-func DefaultSource() Source {
-	return DefaultSourceFor("")
-}
-
-func DefaultSourceFor(mode string) Source {
-	if strings.TrimSpace(mode) == "" {
-		mode = os.Getenv("REIMS_GO_SOURCE")
-	}
-	client := netproxy.NewClient()
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "github":
-		return githubSource(client)
-	case "gitcode":
-		return gitcodeSource(client)
-	default:
-		gh := githubSource(client)
-		gh.Fallbacks = []Source{gitcodeSource(client)}
-		return gh
+		Client:  netproxy.NewClient(),
 	}
 }
 
@@ -175,32 +134,9 @@ func Compare(a, b string) int {
 	return 0
 }
 
-// CheckUpdate queries GitHub/GitCode Releases for the newest stable (non-draft,
-// non-prerelease) application release tagged "vX.Y.Z", failing over to
-// Fallbacks when the primary source is unreachable.
+// CheckUpdate queries GitHub Releases for the newest stable (non-draft,
+// non-prerelease) application release tagged "vX.Y.Z".
 func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, error) {
-	primaryCtx := ctx
-	var cancel context.CancelFunc
-	if len(s.Fallbacks) > 0 {
-		primaryCtx, cancel = context.WithTimeout(ctx, fallbackProbeTimeout)
-		defer cancel()
-	}
-	info, err := s.checkUpdateSingle(primaryCtx, current)
-	if err == nil {
-		return info, nil
-	}
-	if ctx.Err() != nil || len(s.Fallbacks) == 0 {
-		return info, err
-	}
-	for _, fb := range s.Fallbacks {
-		if fbInfo, fbErr := fb.checkUpdateSingle(ctx, current); fbErr == nil {
-			return fbInfo, nil
-		}
-	}
-	return info, err
-}
-
-func (s Source) checkUpdateSingle(ctx context.Context, current string) (UpdateInfo, error) {
 	if current == "" {
 		current = Version
 	}

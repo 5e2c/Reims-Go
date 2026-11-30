@@ -18,7 +18,7 @@ import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveTheme, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats } from './lib/vmStats'
-import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, RuntimeSource, Task, VMDetail } from './types'
+import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
@@ -337,9 +337,6 @@ export const App: React.FC = () => {
   }
   const setChannel = (alpha: boolean) => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
-  }
-  const setSource = (source: RuntimeSource) => {
-    api.SetRuntimeSource(source).then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
 
@@ -875,7 +872,6 @@ export const App: React.FC = () => {
             onFinish={() => setSetupStage(null)}
             onError={fail}
             onChannel={setChannel}
-            onSource={setSource}
             onInstallRuntime={installRuntime}
             onCancelTask={cancelTask}
             onImportRuntime={importRuntime}
@@ -1025,7 +1021,6 @@ export const App: React.FC = () => {
                   onToast={(title) => toasts.push({ kind: 'ok', title })}
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
-                  onSource={setSource}
                   onInstallRuntime={installRuntime}
                   onCancelTask={cancelTask}
                 />

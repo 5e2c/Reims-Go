@@ -54,7 +54,7 @@ Reims-Go 是 [reims-vgpu](https://github.com/steelbrain/reims-vgpu) 的 Windows 
 ## 特点
 
 - **显卡加速**：macOS 的 Metal 图形经 Vulkan 交给 Windows 独显执行。
-- **免编译**：下载一个 exe 就能用。运行时在应用里一键安装，GitHub 连不上时自动改用 GitCode 镜像。
+- **免编译**：下载一个 exe 就能用。运行时在应用里一键安装，支持系统代理和本地压缩包导入。
 - **装机不用敲命令**：安装包直接从 Apple 下载；在恢复模式里点一下，装机命令会自动键入，抹盘和安装随即开始。
 
 装好之后：

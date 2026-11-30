@@ -193,8 +193,6 @@ export function SetPluginSettings(arg1:string,arg2:string,arg3:Record<string, an
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 
-export function SetRuntimeSource(arg1:string):Promise<void>;
-
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
 export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<app.DriveShareSettings>;

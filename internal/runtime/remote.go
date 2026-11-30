@@ -34,34 +34,12 @@ import (
 )
 
 const (
-	DefaultReleasesRepo   = "Nwflower/reims-go"
-	DefaultAPIBase        = "https://api.github.com"
-	DefaultWebBase        = "https://github.com"
-	DefaultGitCodeRepo    = "Nwflower/Reims-Go"
-	DefaultGitCodeAPIBase = "https://api.gitcode.com/api/v5"
-	DefaultGitCodeWebBase = "https://gitcode.com"
-	runtimeTagPrefix      = "runtime-"
-	sumsAsset             = fetch.SumsAsset
+	DefaultReleasesRepo = "Nwflower/reims-go"
+	DefaultAPIBase      = "https://api.github.com"
+	DefaultWebBase      = "https://github.com"
+	runtimeTagPrefix    = "runtime-"
+	sumsAsset           = fetch.SumsAsset
 )
-
-const (
-	SourceAuto    = "auto"
-	SourceGitHub  = "github"
-	SourceGitCode = "gitcode"
-)
-
-// NormalizeSource maps a stored or user-given source name to SourceAuto,
-// SourceGitHub, or SourceGitCode. Empty or unknown values default to SourceAuto.
-func NormalizeSource(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case SourceGitHub:
-		return SourceGitHub
-	case SourceGitCode:
-		return SourceGitCode
-	default:
-		return SourceAuto
-	}
-}
 
 var errRateLimited = errors.New("GitHub API rate limit reached")
 
@@ -89,72 +67,26 @@ func NormalizeChannel(s string) string {
 // app releases and (until pruned) daily alpha runtimes.
 const maxReleasePages = 10
 
-// fallbackProbeTimeout bounds how long a primary source query may block when a
-// mirror fallback is configured, so unreachable hosts fail over quickly.
-const fallbackProbeTimeout = 8 * time.Second
-
-// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO and
-// REIMS_GO_GITCODE_REPO override the repositories (for forks and testing).
+// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO overrides
+// the repository (for forks and testing).
 type Source struct {
-	Provider  string
-	APIBase   string
-	WebBase   string
-	Repo      string
-	Client    *http.Client
-	Fallbacks []Source
+	APIBase string
+	WebBase string
+	Repo    string
+	Client  *http.Client
 }
 
-func githubSource(client *http.Client) Source {
+// DefaultSource returns the default GitHub runtime source.
+func DefaultSource() Source {
 	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}
 	return Source{
-		Provider: SourceGitHub,
-		APIBase:  DefaultAPIBase,
-		WebBase:  DefaultWebBase,
-		Repo:     repo,
-		Client:   client,
-	}
-}
-
-func gitcodeSource(client *http.Client) Source {
-	repo := os.Getenv("REIMS_GO_GITCODE_REPO")
-	if repo == "" {
-		repo = DefaultGitCodeRepo
-	}
-	return Source{
-		Provider: SourceGitCode,
-		APIBase:  DefaultGitCodeAPIBase,
-		WebBase:  DefaultGitCodeWebBase,
-		Repo:     repo,
-		Client:   client,
-	}
-}
-
-// DefaultSource returns the default runtime source (SourceAuto unless
-// REIMS_GO_SOURCE overrides it).
-func DefaultSource() Source {
-	return DefaultSourceFor("")
-}
-
-// DefaultSourceFor returns a Source configured for mode ("auto", "github", or
-// "gitcode"). When mode is empty, REIMS_GO_SOURCE is consulted before falling
-// back to "auto" (GitHub primary, GitCode fallback).
-func DefaultSourceFor(mode string) Source {
-	if strings.TrimSpace(mode) == "" {
-		mode = os.Getenv("REIMS_GO_SOURCE")
-	}
-	client := netproxy.NewClient()
-	switch NormalizeSource(mode) {
-	case SourceGitHub:
-		return githubSource(client)
-	case SourceGitCode:
-		return gitcodeSource(client)
-	default:
-		gh := githubSource(client)
-		gh.Fallbacks = []Source{gitcodeSource(client)}
-		return gh
+		APIBase: DefaultAPIBase,
+		WebBase: DefaultWebBase,
+		Repo:    repo,
+		Client:  netproxy.NewClient(),
 	}
 }
 
@@ -163,7 +95,6 @@ type Remote struct {
 	Commit      string `json:"commit"`
 	Tag         string `json:"tag"`
 	Channel     string `json:"channel"`
-	Source      string `json:"source,omitempty"`
 	PublishedAt string `json:"published_at"`
 	PageURL     string `json:"page_url"`
 	ArchiveName string `json:"archive_name"`
@@ -186,9 +117,7 @@ type ghRelease struct {
 }
 
 // isAlphaRelease treats either an explicit prerelease flag or an "(alpha)" /
-// "(candidate)" marker in the release title as alpha. GitCode API v5 currently
-// returns prerelease=false even when created with prerelease=true, while
-// preserving the mirrored GitHub release title.
+// "(candidate)" marker in the release title as alpha.
 func isAlphaRelease(prerelease bool, name string) bool {
 	if prerelease {
 		return true
@@ -214,16 +143,6 @@ func newRequest(ctx context.Context, url string) (*http.Request, error) {
 	return fetch.NewRequest(ctx, url)
 }
 
-func (s Source) providerName() string {
-	if s.Provider != "" {
-		return s.Provider
-	}
-	if strings.Contains(strings.ToLower(s.APIBase), "gitcode.com") {
-		return SourceGitCode
-	}
-	return SourceGitHub
-}
-
 func (s Source) webBase() string {
 	if s.WebBase != "" {
 		return strings.TrimRight(s.WebBase, "/")
@@ -231,49 +150,19 @@ func (s Source) webBase() string {
 	if strings.TrimRight(s.APIBase, "/") == DefaultAPIBase {
 		return DefaultWebBase
 	}
-	if strings.TrimRight(s.APIBase, "/") == DefaultGitCodeAPIBase {
-		return DefaultGitCodeWebBase
-	}
 	return ""
 }
 
 // ListRemote lists published runtime packages, newest first. Alpha runtimes
-// are included only when includeAlpha is set. When Fallbacks are configured,
-// a failing primary source automatically fails over to the next mirror.
+// are included only when includeAlpha is set.
 func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
-	primaryCtx := ctx
-	var cancel context.CancelFunc
-	if len(s.Fallbacks) > 0 {
-		primaryCtx, cancel = context.WithTimeout(ctx, fallbackProbeTimeout)
-		defer cancel()
-	}
-	out, err := s.listRemoteSingle(primaryCtx, includeAlpha)
-	if err == nil {
-		return out, nil
-	}
-	if ctx.Err() != nil || len(s.Fallbacks) == 0 {
-		return nil, err
-	}
-	var lastErr error
-	for _, fb := range s.Fallbacks {
-		fbOut, fbErr := fb.listRemoteSingle(ctx, includeAlpha)
-		if fbErr == nil {
-			return fbOut, nil
-		}
-		lastErr = fbErr
-	}
-	return nil, fmt.Errorf("%w (mirror fallback failed: %v)", err, lastErr)
-}
-
-func (s Source) listRemoteSingle(ctx context.Context, includeAlpha bool) ([]Remote, error) {
 	base := strings.TrimRight(s.APIBase, "/")
 	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", base, s.Repo)
-	provider := s.providerName()
 	var rels []ghRelease
 	for page := 0; url != "" && page < maxReleasePages; page++ {
 		batch, next, err := s.releasesPage(ctx, url)
 		if err != nil {
-			if errors.Is(err, errRateLimited) && provider == SourceGitHub && s.webBase() != "" {
+			if errors.Is(err, errRateLimited) && s.webBase() != "" {
 				if fb, ferr := s.listRemoteWeb(ctx, includeAlpha); ferr == nil {
 					return fb, nil
 				}
@@ -304,7 +193,6 @@ func (s Source) listRemoteSingle(ctx context.Context, includeAlpha bool) ([]Remo
 		rem := Remote{
 			Commit:      commit,
 			Tag:         r.TagName,
-			Source:      provider,
 			PublishedAt: pub,
 			PageURL:     pageURL,
 			Channel:     ChannelStable,
@@ -445,7 +333,6 @@ func (s Source) listRemoteWeb(ctx context.Context, includeAlpha bool) ([]Remote,
 			Commit:      commit,
 			Tag:         tag,
 			Channel:     channel,
-			Source:      SourceGitHub,
 			PublishedAt: e.Updated,
 			PageURL:     pageURL,
 		}
