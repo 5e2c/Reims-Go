@@ -3,15 +3,15 @@
   "id": "official.lang.zh-tw",
   "version": "1.0.0",
   "name": {
-    "zh-CN": "繁体中文（台湾）语言包",
-    "en-US": "Traditional Chinese (Taiwan) Language Pack",
-    "zh-TW": "繁體中文（台灣）語言套件",
-    "zh-HK": "繁體中文（台灣）語言套件"
+    "zh-CN": "繁体中文语言包",
+    "en-US": "Traditional Chinese Language Pack",
+    "zh-TW": "繁體中文語言套件",
+    "zh-HK": "繁體中文語言套件"
   },
   "description": {
-    "zh-CN": "为 Reims-Go 提供台湾地区正体中文界面、Win32 安装引导、系统托盘与命令行本地化",
-    "en-US": "Provides Traditional Chinese (Taiwan) UI, Win32 install guide, system tray, and CLI localization",
-    "zh-TW": "為 Reims-Go 提供台灣地區繁體中文介面、Win32 安裝引導、系統匣與命令列本地化"
+    "zh-CN": "为 Reims-Go 提供繁体中文界面、Win32 安装引导、系统托盘与命令行本地化",
+    "en-US": "Provides Traditional Chinese UI, Win32 install guide, system tray, and CLI localization",
+    "zh-TW": "為 Reims-Go 提供繁體中文介面、Win32 安裝引導、系統匣與命令列本地化"
   },
   "publisher": "Reims-Go",
   "license": "Apache-2.0",
@@ -22,7 +22,7 @@
     "locales": [
       {
         "locale": "zh-TW",
-        "label": "繁體中文（台灣）",
+        "label": "繁體中文",
         "fallback": "zh-CN",
         "files": {
           "core": "locales/core.json",

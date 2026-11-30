@@ -190,9 +190,9 @@ func defaultNativeLocaleLabel(tag string) string {
 	case "zh-CN":
 		return "简体中文"
 	case "zh-TW":
-		return "繁體中文（台灣）"
+		return "繁體中文"
 	case "zh-HK":
-		return "繁體中文（香港）"
+		return "繁體中文（中國香港）"
 	case "en-US":
 		return "English (US)"
 	case "ja-JP":
