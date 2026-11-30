@@ -52,19 +52,19 @@ type qmpReply struct {
 	Event string `json:"event"`
 }
 
-// Execute runs one command and waits for its reply, skipping async events.
-func (c *Conn) Execute(command string, args any) error {
+// Query runs one command and waits for its JSON return value, skipping async events.
+func (c *Conn) Query(command string, args any) (json.RawMessage, error) {
 	req := map[string]any{"execute": command}
 	if args != nil {
 		req["arguments"] = args
 	}
 	b, err := json.Marshal(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_ = c.nc.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err := c.nc.Write(append(b, '\n')); err != nil {
-		return fmt.Errorf("QMP %s: %w", command, err)
+		return nil, fmt.Errorf("QMP %s: %w", command, err)
 	}
 	for c.scanner.Scan() {
 		var r qmpReply
@@ -72,14 +72,20 @@ func (c *Conn) Execute(command string, args any) error {
 			continue
 		}
 		if r.Error != nil {
-			return fmt.Errorf("QMP %s: %s: %s", command, r.Error.Class, r.Error.Desc)
+			return nil, fmt.Errorf("QMP %s: %s: %s", command, r.Error.Class, r.Error.Desc)
 		}
 		if r.Return != nil {
-			return nil
+			return append(json.RawMessage(nil), r.Return...), nil
 		}
 	}
 	if err := c.scanner.Err(); err != nil {
-		return fmt.Errorf("QMP %s: %w", command, err)
+		return nil, fmt.Errorf("QMP %s: %w", command, err)
 	}
-	return fmt.Errorf("QMP %s: connection closed", command)
+	return nil, fmt.Errorf("QMP %s: connection closed", command)
+}
+
+// Execute runs one command and waits for its reply, skipping async events.
+func (c *Conn) Execute(command string, args any) error {
+	_, err := c.Query(command, args)
+	return err
 }
