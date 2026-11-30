@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"golang.org/x/net/webdav"
 )
 
@@ -71,6 +72,7 @@ type Clipboard interface {
 // guest's Bearer token survives reims-go restarts without reinstalling Guest Tools.
 type VMConfig struct {
 	VMName              string            `json:"vm_name"`
+	DriverID            string            `json:"driver_id,omitempty"`
 	Token               string            `json:"token"`
 	Port                int               `json:"port"`
 	SharedDir           string            `json:"shared_dir"`
@@ -173,6 +175,7 @@ type pendingClipOverride struct {
 }
 
 type registeredVM struct {
+	key                 string
 	name                string
 	token               string
 	sharedDir           string
@@ -199,7 +202,7 @@ type registeredVM struct {
 type Server struct {
 	mu               sync.RWMutex
 	clip             Clipboard
-	vms              map[string]*registeredVM // keyed by VM name
+	vms              map[string]*registeredVM // keyed by driver.VMRef.Key()
 	davHandlers      map[string]*webdav.Handler
 	davRoots         map[string]string
 	dynamicRoutes    map[string]http.HandlerFunc
@@ -215,7 +218,7 @@ type Server struct {
 	httpSrv          *http.Server
 	watchCancel      context.CancelFunc
 	clipNotify       chan struct{}
-	onHostText       func(vmName, text string)
+	onHostText       func(vmKey, vmName, text string)
 }
 
 // NewServer constructs a Guest Tools HTTP bridge with clipboard active by default.
@@ -385,6 +388,15 @@ func (s *Server) Close(ctx context.Context) error {
 }
 
 // RegisterVM registers or updates a VM's token, shared directory, and read-only drive selection.
+func vmRegistryKey(driverID, name string) string { return driver.NewVMRef(driverID, name).Key() }
+
+func normalizeVMRegistryKey(key string) string {
+	if ref, ok := driver.ParseVMRef(key); ok {
+		return ref.Key()
+	}
+	return vmRegistryKey("", key)
+}
+
 func (s *Server) RegisterVM(cfg VMConfig) {
 	if cfg.VMName == "" || cfg.Token == "" {
 		return
@@ -393,8 +405,9 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 		_ = os.MkdirAll(cfg.SharedDir, 0o755)
 	}
 	driveRoots := configuredDriveRoots(cfg)
+	key := vmRegistryKey(cfg.DriverID, cfg.VMName)
 	s.mu.Lock()
-	if cur := s.vms[cfg.VMName]; cur != nil {
+	if cur := s.vms[key]; cur != nil {
 		cur.token = cfg.Token
 		cur.sharedDir = cfg.SharedDir
 		cur.preventSleep = cfg.PreventSleep
@@ -403,7 +416,8 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 		s.mu.Unlock()
 		return
 	}
-	s.vms[cfg.VMName] = &registeredVM{
+	s.vms[key] = &registeredVM{
+		key:                 key,
 		name:                cfg.VMName,
 		token:               cfg.Token,
 		sharedDir:           cfg.SharedDir,
@@ -418,15 +432,16 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 
 // UnregisterVM releases all host-side state owned by a deleted VM. In-flight
 // requests retain only their own snapshot and fail authentication on retry.
-func (s *Server) UnregisterVM(vmName string) {
+func (s *Server) UnregisterVM(vmKey string) {
+	key := normalizeVMRegistryKey(vmKey)
 	s.mu.Lock()
-	delete(s.vms, vmName)
-	delete(s.davHandlers, vmName)
-	delete(s.davRoots, vmName)
-	for key := range s.davHandlers {
-		if strings.HasPrefix(key, vmName+"/") {
-			delete(s.davHandlers, key)
-			delete(s.davRoots, key)
+	delete(s.vms, key)
+	delete(s.davHandlers, key)
+	delete(s.davRoots, key)
+	for davKey := range s.davHandlers {
+		if strings.HasPrefix(davKey, key+"/") {
+			delete(s.davHandlers, davKey)
+			delete(s.davRoots, davKey)
 		}
 	}
 	s.mu.Unlock()
@@ -434,7 +449,7 @@ func (s *Server) UnregisterVM(vmName string) {
 
 // SetHostTextHandler registers a callback invoked when a host-side window hook
 // (e.g. reims-vgpu-window WM_CHAR bridge) submits Unicode text to POST /v1/host-text.
-func (s *Server) SetHostTextHandler(fn func(vmName, text string)) {
+func (s *Server) SetHostTextHandler(fn func(vmKey, vmName, text string)) {
 	s.mu.Lock()
 	s.onHostText = fn
 	s.mu.Unlock()
@@ -462,6 +477,7 @@ func (s *Server) InjectText(ctx context.Context, vmName, text string, pasteFn fu
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 
+	vmName = normalizeVMRegistryKey(vmName)
 	s.mu.RLock()
 	vm := s.vms[vmName]
 	s.mu.RUnlock()
@@ -579,6 +595,7 @@ func (s *Server) InjectText(ctx context.Context, vmName, text string, pasteFn fu
 
 // SetPreventSleep updates the desired prevent-sleep state for a registered VM.
 func (s *Server) SetPreventSleep(vmName string, enabled bool) {
+	vmName = normalizeVMRegistryKey(vmName)
 	s.mu.Lock()
 	if vm := s.vms[vmName]; vm != nil {
 		vm.preventSleep = enabled
@@ -593,6 +610,7 @@ func (s *Server) IsConnected(vmName string, maxAge time.Duration) bool {
 
 // Status returns the live connection, mount mode, and prevent-sleep status of vmName.
 func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
+	vmName = normalizeVMRegistryKey(vmName)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	vm := s.vms[vmName]
@@ -611,6 +629,7 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 }
 
 func (s *Server) touchLastSeen(vmName string) {
+	vmName = normalizeVMRegistryKey(vmName)
 	s.mu.Lock()
 	if vm := s.vms[vmName]; vm != nil {
 		vm.lastSeen = time.Now()
@@ -639,6 +658,7 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 			// injectMu and alias the text queues. Handlers that need the
 			// queues look the live VM up again by name under s.mu.
 			cp := registeredVM{
+				key:                 vm.key,
 				name:                vm.name,
 				token:               vm.token,
 				sharedDir:           vm.sharedDir,
@@ -682,7 +702,7 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	caps := []string{"webdav", "prevent-sleep", "text-input", "drive-shares-readonly"}
-	if policy := s.EffectiveClipboardPolicy(vm.name); policy.Enabled {
+	if policy := s.EffectiveClipboardPolicy(vm.key); policy.Enabled {
 		caps = append([]string{"clipboard-text", "clipboard-longpoll"}, caps...)
 		if policy.SyncImages {
 			caps = append([]string{"clipboard-png"}, caps...)
@@ -707,7 +727,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	policy := s.EffectiveClipboardPolicy(vm.name)
+	policy := s.EffectiveClipboardPolicy(vm.key)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"vm":                    vm.name,
@@ -745,7 +765,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		mode = ""
 	}
 	s.mu.Lock()
-	if cur := s.vms[vm.name]; cur != nil {
+	if cur := s.vms[vm.key]; cur != nil {
 		if mode != "" {
 			cur.mountMode = mode
 		}
@@ -776,7 +796,7 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	policy := s.EffectiveClipboardPolicy(vm.name)
+	policy := s.EffectiveClipboardPolicy(vm.key)
 	if !policy.Enabled {
 		writeFeatureDisabled(w, "clipboard")
 		return
@@ -816,11 +836,11 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 
 		deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 		for {
-			if !s.EffectiveClipboardPolicy(vm.name).Enabled {
+			if !s.EffectiveClipboardPolicy(vm.key).Enabled {
 				writeFeatureDisabled(w, "clipboard")
 				return
 			}
-			if ov := s.takeClipOverride(vm.name); ov != nil {
+			if ov := s.takeClipOverride(vm.key); ov != nil {
 				s.touchLastSeen(vm.name)
 				atomic.AddUint64(&s.clipStatsH2G, 1)
 				w.Header().Set("X-Clip-Hash", ov.hash)
@@ -987,7 +1007,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	vm := s.vms[vmSnap.name]
+	vm := s.vms[vmSnap.key]
 	if vm == nil {
 		s.mu.Unlock()
 		http.Error(w, "vm not found", http.StatusNotFound)
@@ -998,7 +1018,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		if cur := s.vms[vmSnap.name]; cur != nil {
+		if cur := s.vms[vmSnap.key]; cur != nil {
 			if cur.textWaiters > 0 {
 				cur.textWaiters--
 			}
@@ -1010,7 +1030,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 	for {
 		s.mu.Lock()
-		cur := s.vms[vmSnap.name]
+		cur := s.vms[vmSnap.key]
 		if cur == nil {
 			s.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
@@ -1034,7 +1054,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 
 		rem := time.Until(deadline)
 		if waitSec <= 0 || rem <= 0 {
-			s.touchLastSeen(vmSnap.name)
+			s.touchLastSeen(vmSnap.key)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -1043,7 +1063,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 		case <-ch:
 			timer.Stop()
 		case <-timer.C:
-			s.touchLastSeen(vmSnap.name)
+			s.touchLastSeen(vmSnap.key)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case <-r.Context().Done():
@@ -1069,7 +1089,7 @@ func (s *Server) handleTextInputAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	vm := s.vms[vmSnap.name]
+	vm := s.vms[vmSnap.key]
 	var item *pendingTextInput
 	if vm != nil {
 		item = vm.textActive[id]
@@ -1119,7 +1139,7 @@ func (s *Server) handleHostText(w http.ResponseWriter, r *http.Request) {
 	fn := s.onHostText
 	s.mu.RUnlock()
 	if fn != nil {
-		fn(vmSnap.name, string(body))
+		fn(vmSnap.key, vmSnap.name, string(body))
 	}
 	w.WriteHeader(http.StatusAccepted)
 }

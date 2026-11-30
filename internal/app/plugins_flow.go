@@ -435,7 +435,7 @@ func (a *App) syncClipboardPolicies() {
 			ref = driver.NewVMRef("", vmKey)
 		}
 		pol := clipboardPolicyFromMap(vmVals)
-		gt.SetVMClipboardPolicy(ref.Name, &pol)
+		gt.SetVMClipboardPolicy(ref.Key(), &pol)
 	}
 }
 
@@ -456,7 +456,7 @@ func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
 				if !ok {
 					ref = driver.NewVMRef("", vmName)
 				}
-				gt.SetVMClipboardPolicy(ref.Name, &pol)
+				gt.SetVMClipboardPolicy(ref.Key(), &pol)
 			}
 		}
 	}

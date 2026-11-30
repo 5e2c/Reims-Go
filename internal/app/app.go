@@ -407,7 +407,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			releaseVMTyping(name)
 			releaseVMThumbnail(name)
 			if gt != nil {
-				gt.UnregisterVM(name)
+				gt.UnregisterVM(key)
 			}
 		}
 		if ib != nil {

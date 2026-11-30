@@ -177,10 +177,13 @@ func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) 
 // or the reims-vgpu-window WM_CHAR bridge (/v1/host-text) onto a per-VM FIFO
 // worker so rapid IME bursts are delivered strictly in order without drops.
 func (a *App) injectRemoteText(vmName, vmDir, text string) {
+	a.injectRemoteTextRef(vmKey(vmName), vmName, vmDir, text)
+}
+
+func (a *App) injectRemoteTextRef(key, vmName, vmDir, text string) {
 	if vmName == "" || text == "" {
 		return
 	}
-	key := vmKey(vmName)
 	typing.mu.Lock()
 	ch, ok := typing.remoteQueues[key]
 	if !ok {
