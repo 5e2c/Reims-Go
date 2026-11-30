@@ -87,7 +87,7 @@ export const App: React.FC = () => {
   const [affinityTarget, setAffinityTarget] = useState<string | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
-  const [cloneSource, setCloneSource] = useState<string | null>(null)
+  const [cloneSource, setCloneSource] = useState<{ name: string; driverID: string } | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
@@ -699,7 +699,7 @@ export const App: React.FC = () => {
       case 'exportDiagnostics':
         return runVMAction(name, action, async () => { await api.ExportDiagnostics(name) }, tr('toastDiagExported'))
       case 'cloneVM':
-        return setCloneSource(name)
+        return setCloneSource({ name, driverID: actionDriverID })
       case 'type': return typeInto(name, () => api.TypeClipboard(name))
       case 'sendText': return setSendTextTarget(name)
       case 'openFolder':
@@ -756,9 +756,9 @@ export const App: React.FC = () => {
     const src = cloneSource
     setCloneSource(null)
     if (!src) return
-    runVMAction(src, 'cloneVM', async () => {
-      await api.CloneVMCoW(src, cloneName)
-      setSelected(cloneName)
+    runVMAction(src.name, 'cloneVM', async () => {
+      await api.CloneVMCoWWithDriver(src.driverID, src.name, cloneName)
+      setSelected(vmRefKey({ name: cloneName, driver_id: src.driverID }))
     }, tr('toastCloned', { name: cloneName }))
   }
 
@@ -1093,6 +1093,7 @@ export const App: React.FC = () => {
                 <VMPage
                   locale={locale}
                   name={selectedVM.name}
+                  driverID={selectedVM.driver_id ?? ''}
                   displayName={displayNames[selectedVM.name] ?? ''}
                   onDisplayNameSaved={(n) => setDisplayNames((m) => ({ ...m, [selectedVM.name]: n }))}
                   macosMajor={macosMajors[selectedVM.name] ?? null}
@@ -1305,8 +1306,8 @@ export const App: React.FC = () => {
         {cloneSource && (
           <CloneDialog
             locale={locale}
-            sourceName={cloneSource}
-            defaultCloneName={`${cloneSource}-clone`}
+            sourceName={cloneSource.name}
+            defaultCloneName={`${cloneSource.name}-clone`}
             onCancel={() => setCloneSource(null)}
             onConfirm={confirmClone}
           />

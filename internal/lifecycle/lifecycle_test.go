@@ -16,6 +16,7 @@ type testDriver struct {
 	id                  string
 	vms                 []driver.VMInfo
 	starts, stops, sets int
+	storageCalls        []string
 }
 
 func (d *testDriver) ID() string                                    { return d.id }
@@ -57,10 +58,13 @@ func (d *testDriver) Stop(context.Context, string, bool, io.Writer, io.Writer) e
 }
 func (d *testDriver) Delete(context.Context, string, bool, io.Writer, io.Writer) error { return nil }
 
-
-func (d *testDriver) InvokeAction(_ context.Context, _ string, action string, _ map[string]any) (any, error) { return action, nil }
+func (d *testDriver) InvokeAction(_ context.Context, _ string, action string, _ map[string]any) (any, error) {
+	return action, nil
+}
 func (d *testDriver) ReadLogs(_ context.Context, _ string, serial bool) (string, error) {
-	if serial { return "serial-log", nil }
+	if serial {
+		return "serial-log", nil
+	}
 	return "qemu-log", nil
 }
 
@@ -91,8 +95,12 @@ func TestSecondDriverListStartStop(t *testing.T) {
 	if err := svc.Set(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), map[string]any{"memory": "8G"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := svc.InvokeAction(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), "eject", nil); err != nil || got != "eject" { t.Fatalf("InvokeAction = %v, %v", got, err) }
-	if got, err := svc.ReadLogs(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), true); err != nil || got != "serial-log" { t.Fatalf("ReadLogs = %q, %v", got, err) }
+	if got, err := svc.InvokeAction(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), "eject", nil); err != nil || got != "eject" {
+		t.Fatalf("InvokeAction = %v, %v", got, err)
+	}
+	if got, err := svc.ReadLogs(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), true); err != nil || got != "serial-log" {
+		t.Fatalf("ReadLogs = %q, %v", got, err)
+	}
 	if err := svc.Stop(context.Background(), driver.NewVMRef(drv.id, "ubuntu"), false, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}

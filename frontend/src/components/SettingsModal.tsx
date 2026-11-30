@@ -661,7 +661,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setErr('')
     setDiskOpBusy('resize')
     try {
-      const res = await api.ResizeVMDisk(detail.name, resizeInput.trim())
+      const res = await api.ResizeVMDiskWithDriver(driverID, detail.name, resizeInput.trim())
       setResizeResult(res)
       onDiskChanged?.()
     } catch (e) {
@@ -676,7 +676,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setErr('')
     setDiskOpBusy('compact')
     try {
-      const res = await api.CompactVMDisk(detail.name)
+      const res = await api.CompactVMDiskWithDriver(driverID, detail.name)
       setCompactResult(res)
       onDiskChanged?.()
     } catch (e) {

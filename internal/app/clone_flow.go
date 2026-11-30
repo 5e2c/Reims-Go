@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
@@ -14,11 +15,33 @@ import (
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// CloneVMCoW derives a VM through the source VM's owning driver.
+func (a *App) CloneVMCoW(sourceName, cloneName string) error {
+	return a.CloneVMCoWWithDriver("", sourceName, cloneName)
+}
+
+func (a *App) CloneVMCoWWithDriver(driverID, sourceName, cloneName string) error {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.cloneVMCoWLegacy(sourceName, cloneName)
+	}
+	ref := driver.VMRef{DriverID: driverID, Name: sourceName}
+	w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(driverID, cloneName, line) })
+	if err := svc.CloneCoW(a.baseCtx(), ref, cloneName, w, w); err != nil {
+		return err
+	}
+	a.wakePoll()
+	a.emitLifecycleStateChanged()
+	return nil
+}
+
 // CloneVMCoW derives a new VM instantaneously from a stopped source VM using a
 // qcow2 copy-on-write overlay (`qemu-img create -f qcow2 -b <src> -F qcow2`)
 // so the source golden disk is never mutated while the clone gets its own fresh
 // OpenCore identity (SMBIOS/serial/MAC) via `reims-ctl create --disk --disk-mode in-place`.
-func (a *App) CloneVMCoW(sourceName, cloneName string) error {
+func (a *App) cloneVMCoWLegacy(sourceName, cloneName string) error {
 	loc := a.locale()
 	cloneName = strings.TrimSpace(cloneName)
 	if cloneName == "" {

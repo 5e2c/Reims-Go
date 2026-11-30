@@ -236,7 +236,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 通用 VM 模型 | 驱动 id + 名称、状态（`stopped / running / broken` 与过渡态）、CPU / 内存 / 磁盘摘要、目录、能力位 |
 | 驱动专有数据 | 不透明扩展字段 + 驱动提供的创建/设置 JSON Schema（宿主原生渲染，标注生效时机） |
 | 能力位 | `snapshot`、`cow_clone`、`resize`、`qmp`、`ssh`、`guest_tools`、`affinity`、`opencore`、`recovery`、`cloud_init`、`uefi_iso` 等；UI 与 CLI 按能力位显隐操作 |
-| 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选快照、派生、扩容与通用 `InvokeAction` |
+| 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选 `SnapshotDriver`、`CloneDriver`、`DiskDriver` 与通用 `InvokeAction`；存储调用由生命周期先解析 `VMRef`，结果使用 `driver.DiskSnapshot / DiskResizeResult / DiskCompactResult` |
 
 - **VM 归属**：VM 目录内的标记文件 `.reims-go-driver` 记录驱动 id；无标记的存量 VM 归属 `builtin.driver.reims-macos`，并由数据迁移补写标记（[architecture.md](architecture.md) §4.7）。有标记的 VM 在其驱动缺席时仍以「驱动不可用」列出。驱动迁到另一个插件、id 随之改变时（市场插件不能使用 `builtin.` 前缀），在 `driver.RenamedDriverIDs` 登记旧 id 到新 id 的映射；标记文件不改写，降级后旧版本仍能识别。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
 - **VM 引用与根目录**：`driver.VMRef{DriverID, Name}` 的规范键为 `driverID:vmName`；`Router.ListAllVMs` 按完整引用去重，裸名称解析遇到跨驱动同名时返回歧义错误，调用方须显式指定驱动。每个 `guestDrivers` 条目用 `vmRoots` 声明相对 `<DataRoot>` 的斜杠路径，绝对路径、反斜杠与 `..` 均被拒绝；路由遍历所有已声明根（包括停用驱动）以保留「驱动不可用」条目。按 VM 的插件设置也以规范键持久化。

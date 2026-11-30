@@ -6,14 +6,30 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // ListSnapshots returns all internal qcow2 restore points for a VM, newest first.
-func (a *App) ListSnapshots(name string) ([]reims.DiskSnapshot, error) {
+func (a *App) ListSnapshots(name string) ([]driver.DiskSnapshot, error) {
+	return a.ListSnapshotsWithDriver("", name)
+}
+
+func (a *App) ListSnapshotsWithDriver(driverID, name string) ([]driver.DiskSnapshot, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.listSnapshotsLegacy(name)
+	}
+	return svc.ListSnapshots(a.baseCtx(), driver.VMRef{DriverID: driverID, Name: name})
+}
+
+func (a *App) listSnapshotsLegacy(name string) ([]driver.DiskSnapshot, error) {
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
@@ -34,28 +50,39 @@ func (a *App) ListSnapshots(name string) ([]reims.DiskSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(snaps, func(i, j int) bool {
-		return snaps[i].CreatedAt > snaps[j].CreatedAt
-	})
-	return snaps, nil
+	out := make([]driver.DiskSnapshot, 0, len(snaps))
+	for _, snap := range snaps {
+		out = append(out, driver.DiskSnapshot{ID: snap.ID, Name: snap.Name, CreatedAt: snap.CreatedAt, VMStateBytes: snap.VMStateBytes})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out, nil
 }
 
 // CreateSnapshot creates a named offline restore point inside a stopped VM's qcow2 disk.
 func (a *App) CreateSnapshot(name, snapName string) error {
-	return a.runSnapshotOp(name, "-c", snapName, "Created restore point")
+	return a.CreateSnapshotWithDriver("", name, snapName)
+}
+func (a *App) CreateSnapshotWithDriver(driverID, name, snapName string) error {
+	return a.runSnapshotOpWithDriver(driverID, name, "create", snapName, "Created restore point")
 }
 
 // RestoreSnapshot rolls back a stopped VM's qcow2 disk to the named restore point.
 func (a *App) RestoreSnapshot(name, snapName string) error {
-	return a.runSnapshotOp(name, "-a", snapName, "Restored restore point")
+	return a.RestoreSnapshotWithDriver("", name, snapName)
+}
+func (a *App) RestoreSnapshotWithDriver(driverID, name, snapName string) error {
+	return a.runSnapshotOpWithDriver(driverID, name, "restore", snapName, "Restored restore point")
 }
 
 // DeleteSnapshot removes a named restore point from a stopped VM's qcow2 disk.
 func (a *App) DeleteSnapshot(name, snapName string) error {
-	return a.runSnapshotOp(name, "-d", snapName, "Deleted restore point")
+	return a.DeleteSnapshotWithDriver("", name, snapName)
+}
+func (a *App) DeleteSnapshotWithDriver(driverID, name, snapName string) error {
+	return a.runSnapshotOpWithDriver(driverID, name, "delete", snapName, "Deleted restore point")
 }
 
-func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
+func (a *App) runSnapshotOpWithDriver(driverID, name, operation, snapName, verb string) error {
 	loc := a.locale()
 	cleanSnap := strings.TrimSpace(snapName)
 	if cleanSnap == "" {
@@ -67,7 +94,36 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	if _, err := reims.ValidateSnapshotName(cleanSnap); err != nil {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_INVALID", "err.snapshot.name_invalid", nil, err)
 	}
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		flag := map[string]string{"create": "-c", "restore": "-a", "delete": "-d"}[operation]
+		return a.runSnapshotOpLegacy(name, flag, cleanSnap, verb)
+	}
+	ref := driver.VMRef{DriverID: driverID, Name: name}
+	w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(driverID, name, line) })
+	if err := svc.RunSnapshot(a.baseCtx(), ref, operation, cleanSnap, w, w); err != nil {
+		return err
+	}
+	a.emitVMLogForDriver(driverID, name, fmt.Sprintf("%s %q", verb, cleanSnap))
+	a.wakePoll()
+	a.emitLifecycleStateChanged()
+	return nil
+}
 
+func (a *App) runSnapshotOpLegacy(name, flag, snapName, verb string) error {
+	loc := a.locale()
+	cleanSnap := strings.TrimSpace(snapName)
+	if cleanSnap == "" {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_EMPTY", "err.snapshot.name_empty", nil, nil)
+	}
+	if len([]rune(cleanSnap)) > 64 {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_TOO_LONG", "err.snapshot.name_too_long", nil, nil)
+	}
+	if _, err := reims.ValidateSnapshotName(cleanSnap); err != nil {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_INVALID", "err.snapshot.name_invalid", nil, err)
+	}
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
@@ -77,7 +133,6 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	}
 	c := reims.NewClient(&cfgCopy, *active)
 	ctx := a.baseCtx()
-
 	d, err := a.GetVMDetail(name)
 	if err != nil {
 		return err

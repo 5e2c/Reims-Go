@@ -86,6 +86,7 @@ interface Props {
   locale: Locale
   /** The VM's identifier (folder, CLI, reims-ctl). */
   name: string
+  driverID: string
   /** What the user calls it (its note); empty shows `name`. */
   displayName: string
   onDisplayNameSaved: (displayName: string) => void
@@ -132,7 +133,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
+  locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -256,7 +257,7 @@ export const VMPage: React.FC<Props> = ({
 
   const loadSnapshots = () => {
     if (!showSnapshots) { setSnapshots([]); return }
-    api.ListSnapshots(name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
+    api.ListSnapshotsWithDriver(driverID, name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
   }
   useEffect(() => {
     setCreatingSnap(false)
@@ -264,14 +265,14 @@ export const VMPage: React.FC<Props> = ({
     setRestoreTarget(null)
     loadSnapshots()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, showSnapshots, state])
+  }, [driverID, name, showSnapshots, state])
 
   const handleCreateSnapshot = async () => {
     const label = snapDraft.trim()
     if (!label) return
     setSnapBusy('create')
     try {
-      await api.CreateSnapshot(name, label)
+      await api.CreateSnapshotWithDriver(driverID, name, label)
       setSnapDraft('')
       setCreatingSnap(false)
       onToast(tr('toastSnapshotCreated', { name: label }))
@@ -286,7 +287,7 @@ export const VMPage: React.FC<Props> = ({
     setRestoreTarget(null)
     setSnapBusy(`restore:${snapName}`)
     try {
-      await api.RestoreSnapshot(name, snapName)
+      await api.RestoreSnapshotWithDriver(driverID, name, snapName)
       onToast(tr('toastSnapshotRestored', { name: snapName }))
       loadSnapshots()
     } catch (e) {
@@ -298,7 +299,7 @@ export const VMPage: React.FC<Props> = ({
   const handleDeleteSnapshot = async (snapName: string) => {
     setSnapBusy(`delete:${snapName}`)
     try {
-      await api.DeleteSnapshot(name, snapName)
+      await api.DeleteSnapshotWithDriver(driverID, name, snapName)
       onToast(tr('toastSnapshotDeleted', { name: snapName }))
       loadSnapshots()
     } catch (e) {

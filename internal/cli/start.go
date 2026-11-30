@@ -81,6 +81,22 @@ func deleteVM(ctx context.Context, cfg *config.Config, driverID, name string, ke
 	return svc.Delete(ctx, driver.VMRef{DriverID: driverID, Name: name}, keepFiles, os.Stdout, os.Stderr)
 }
 
+func resizeVM(ctx context.Context, cfg *config.Config, driverID, name, newSize string) (driver.DiskResizeResult, error) {
+	mgr, router, err := openCLIPluginManager(cfg, false)
+	if err != nil { return driver.DiskResizeResult{}, err }
+	defer mgr.Close()
+	svc := lifecycle.New(mgr.Registry(), router, nil)
+	return svc.ResizeDisk(ctx, driver.VMRef{DriverID: driverID, Name: name}, newSize, os.Stdout, os.Stderr)
+}
+
+func compactVM(ctx context.Context, cfg *config.Config, driverID, name string) (driver.DiskCompactResult, error) {
+	mgr, router, err := openCLIPluginManager(cfg, false)
+	if err != nil { return driver.DiskCompactResult{}, err }
+	defer mgr.Close()
+	svc := lifecycle.New(mgr.Registry(), router, nil)
+	return svc.CompactDisk(ctx, driver.VMRef{DriverID: driverID, Name: name}, os.Stdout, os.Stderr)
+}
+
 func stopVM(ctx context.Context, cfg *config.Config, driverID, name string, force bool) error {
 	mgr, router, err := openCLIPluginManager(cfg, false)
 	if err != nil {

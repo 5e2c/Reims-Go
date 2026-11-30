@@ -633,42 +633,22 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		fmt.Println(i18n.T(loc, "vm.typed", n))
 		return nil
 	case "resize":
-		if len(args) < 3 {
-			return fmt.Errorf("usage: reims-go vm resize <name> <size>  (e.g. 256G or +64G)")
-		}
-		d, err := client.Show(ctx, args[1])
-		if err != nil {
-			return err
-		}
-		if d.State == "running" {
-			return fmt.Errorf("%s", i18n.T(loc, "vm.resize.stop_first", args[1]))
-		}
-		diskPath := resolveCLIDiskPath(d)
-		res, err := reims.ResizeDisk(ctx, active.QemuImgPath(), client.Env, diskPath, args[2], os.Stdout, os.Stderr)
-		if err != nil {
-			return err
-		}
-		fmt.Println(i18n.T(loc, "vm.resize.done",
-			args[1], float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30), res.GuestExpandCmd))
+		fs := flag.NewFlagSet("vm resize", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil { return err }
+		if fs.NArg() < 2 { return fmt.Errorf("usage: reims-go vm resize [--driver <id>] <name> <size>  (e.g. 256G or +64G)") }
+		res, err := resizeVM(ctx, cfg, *driverID, fs.Arg(0), fs.Arg(1))
+		if err != nil { return err }
+		fmt.Println(i18n.T(loc, "vm.resize.done", fs.Arg(0), float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30), res.GuestExpandCmd))
 		return nil
 	case "compact":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm compact <name>")
-		}
-		d, err := client.Show(ctx, args[1])
-		if err != nil {
-			return err
-		}
-		if d.State == "running" {
-			return fmt.Errorf("%s", i18n.T(loc, "vm.compact.stop_first", args[1]))
-		}
-		diskPath := resolveCLIDiskPath(d)
-		res, err := reims.CompactDisk(ctx, active.QemuImgPath(), client.Env, diskPath, os.Stdout, os.Stderr)
-		if err != nil {
-			return err
-		}
-		fmt.Println(i18n.T(loc, "vm.compact.done",
-			args[1], float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30), float64(res.ReclaimedBytes)/float64(1<<30)))
+		fs := flag.NewFlagSet("vm compact", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil { return err }
+		if fs.NArg() < 1 { return fmt.Errorf("usage: reims-go vm compact [--driver <id>] <name>") }
+		res, err := compactVM(ctx, cfg, *driverID, fs.Arg(0))
+		if err != nil { return err }
+		fmt.Println(i18n.T(loc, "vm.compact.done", fs.Arg(0), float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30), float64(res.ReclaimedBytes)/float64(1<<30)))
 		return nil
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
