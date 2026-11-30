@@ -5,6 +5,12 @@
 - 鼠标按虚拟平板的绝对坐标定位，可移动光标并点击。
 - 小键盘数字在 FileVault 解锁时可直接输入。使用 OpenCore 的 `OpenUsbKbDxe.efi` 并关闭通用 `KeySupport`，避免两个键盘驱动同时处理输入。
 
+## 开机解锁预览
+
+| 点击输入法菜单 | 小键盘输入测试数字 |
+| --- | --- |
+| ![鼠标点开输入法菜单](screenshots/filevault-pointer.png) | ![测试数字进入密码框](screenshots/filevault-keypad.png) |
+
 ## 生成和使用
 
 使用 Windows 上的 Python 3.11 或更新版本、Clang、`lld-link` 和便携运行时的 `qemu-img.exe`。将虚拟机正常关机。以下示例从本仓库根目录运行，`$vmDir` 是虚拟机目录，`$runtimeDir` 是便携运行时目录，`$depsDir` 是存放依赖的目录。
