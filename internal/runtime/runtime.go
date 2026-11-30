@@ -1,13 +1,14 @@
 package runtime
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/fetch"
+	"github.com/klauspost/compress/zstd"
 )
 
 type Manifest struct {
@@ -395,58 +397,198 @@ func fileSHA256(path string) (string, error) {
 	return fetch.FileSHA256(path)
 }
 
-// tarCommand is Windows' own bsdtar (System32/tar.exe, Windows 10 1803+),
-// which reads .tar.zst directly and takes "D:\..." paths. A bare "tar" can
-// resolve to GNU tar from Git or MSYS2, which does neither.
-func tarCommand() string {
-	if runtime.GOOS == "windows" {
-		if root := os.Getenv("SystemRoot"); root != "" {
-			p := filepath.Join(root, "System32", "tar.exe")
-			if _, err := os.Stat(p); err == nil {
-				return p
-			}
-		}
-	}
-	return "tar"
-}
-
+// extractTarZst decompresses and extracts a .tar.zst runtime archive in pure Go
+// (no dependency on Windows tar.exe libzstd support or an external zstd binary).
 func extractTarZst(archivePath, destDir string) error {
-	tarBin := tarCommand()
-	cmd := exec.Command(tarBin, "-xf", archivePath, "-C", destDir)
-	configureCmd(cmd)
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return nil
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return fmt.Errorf("open archive: %w", err)
 	}
-	// Fallback for a tar without zstd: decompress to a temporary .tar first.
-	// (Piping zstd into tar deadlocked when tar exited early: zstd blocked on a
-	// full pipe nobody read.)
-	zstdBin := findZstd()
-	if zstdBin == "" {
-		return fmt.Errorf("tar -xf failed (%v: %s) and zstd was not found", err, strings.TrimSpace(string(out)))
+	defer f.Close()
+
+	zr, err := zstd.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("init zstd reader: %w", err)
 	}
-	tmpTar := filepath.Join(destDir, ".extract.tar")
-	defer os.Remove(tmpTar)
-	z := exec.Command(zstdBin, "-d", "-q", "-f", archivePath, "-o", tmpTar)
-	configureCmd(z)
-	if zOut, zErr := z.CombinedOutput(); zErr != nil {
-		return fmt.Errorf("zstd -d failed: %v (%s)", zErr, strings.TrimSpace(string(zOut)))
+	defer zr.Close()
+
+	cleanDest := filepath.Clean(destDir)
+	realDest, err := filepath.EvalSymlinks(cleanDest)
+	if err != nil {
+		realDest = cleanDest
 	}
-	t := exec.Command(tarBin, "-xf", tmpTar, "-C", destDir)
-	configureCmd(t)
-	if tOut, tErr := t.CombinedOutput(); tErr != nil {
-		return fmt.Errorf("tar extract failed: %v (%s)", tErr, strings.TrimSpace(string(tOut)))
+
+	tr := tar.NewReader(zr)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read tar.zst entry: %w", err)
+		}
+		switch hdr.Typeflag {
+		case tar.TypeXHeader, tar.TypeXGlobalHeader, tar.TypeGNULongName, tar.TypeGNULongLink:
+			continue
+		}
+
+		target, isRoot, err := safeExtractPath(cleanDest, hdr.Name)
+		if err != nil {
+			return err
+		}
+
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if isRoot {
+				continue
+			}
+			if err := ensureWithinDest(realDest, filepath.Dir(target), hdr.Name); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if isRoot {
+				return fmt.Errorf("illegal tar file path: %s", hdr.Name)
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			if err := ensureWithinDest(realDest, filepath.Dir(target), hdr.Name); err != nil {
+				return err
+			}
+			mode := (os.FileMode(hdr.Mode) & 0o777) | 0o600
+			if err := writeTarFile(target, tr, mode); err != nil {
+				return err
+			}
+		case tar.TypeLink:
+			if isRoot {
+				return fmt.Errorf("illegal tar hardlink path: %s", hdr.Name)
+			}
+			linkTarget, linkIsRoot, err := safeExtractPath(cleanDest, hdr.Linkname)
+			if err != nil || linkIsRoot {
+				return fmt.Errorf("illegal tar hardlink target %q for %s", hdr.Linkname, hdr.Name)
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			if err := ensureWithinDest(realDest, filepath.Dir(target), hdr.Name); err != nil {
+				return err
+			}
+			if err := ensureWithinDest(realDest, filepath.Dir(linkTarget), hdr.Linkname); err != nil {
+				return err
+			}
+			_ = os.Remove(target)
+			if err := os.Link(linkTarget, target); err != nil {
+				return fmt.Errorf("create hardlink %s -> %s: %w", hdr.Name, hdr.Linkname, err)
+			}
+		case tar.TypeSymlink:
+			if isRoot {
+				return fmt.Errorf("illegal tar symlink path: %s", hdr.Name)
+			}
+			normLink := strings.ReplaceAll(hdr.Linkname, "\\", "/")
+			if normLink == "" || strings.HasPrefix(normLink, "/") || filepath.IsAbs(hdr.Linkname) || filepath.VolumeName(hdr.Linkname) != "" || filepath.VolumeName(normLink) != "" {
+				return fmt.Errorf("illegal tar symlink target %q for %s", hdr.Linkname, hdr.Name)
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			realParent, err := evalWithinDest(realDest, filepath.Dir(target), hdr.Name)
+			if err != nil {
+				return err
+			}
+			resolved := filepath.Clean(filepath.Join(realParent, filepath.FromSlash(normLink)))
+			if !isWithinDir(realDest, resolved) {
+				return fmt.Errorf("illegal tar symlink target %q for %s", hdr.Linkname, hdr.Name)
+			}
+			_ = os.Remove(target)
+			if err := os.Symlink(filepath.FromSlash(normLink), target); err != nil {
+				// Windows without Developer Mode or admin rights denies os.Symlink;
+				// fall back to copying if the target is an already-extracted regular file.
+				if runtime.GOOS == "windows" {
+					if copyErr := copyFileIfRegular(resolved, target); copyErr == nil {
+						continue
+					}
+				}
+				return fmt.Errorf("create symlink %s -> %s: %w", hdr.Name, hdr.Linkname, err)
+			}
+		default:
+			return fmt.Errorf("unsupported tar entry type %q for %s", hdr.Typeflag, hdr.Name)
+		}
 	}
 	return nil
 }
 
-func findZstd() string {
-	for _, c := range []string{"zstd", `D:\DevTools\msys64\usr\bin\zstd.exe`, `D:\DevTools\msys64\clang64\bin\zstd.exe`} {
-		if p, err := exec.LookPath(c); err == nil {
-			return p
-		}
+func safeExtractPath(cleanDest, rawName string) (target string, isRoot bool, err error) {
+	norm := strings.ReplaceAll(rawName, "\\", "/")
+	if norm == "" || strings.HasPrefix(norm, "/") || filepath.IsAbs(rawName) || filepath.VolumeName(rawName) != "" || filepath.VolumeName(norm) != "" {
+		return "", false, fmt.Errorf("illegal tar path: %s", rawName)
 	}
-	return ""
+	clean := path.Clean(norm)
+	if clean == "." {
+		return cleanDest, true, nil
+	}
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", false, fmt.Errorf("illegal tar path: %s", rawName)
+	}
+	target = filepath.Join(cleanDest, filepath.FromSlash(clean))
+	if !isWithinDir(cleanDest, filepath.Clean(target)) {
+		return "", false, fmt.Errorf("illegal tar path: %s", rawName)
+	}
+	return target, false, nil
+}
+
+func isWithinDir(baseDir, candidate string) bool {
+	base := filepath.Clean(baseDir)
+	cand := filepath.Clean(candidate)
+	if cand == base {
+		return true
+	}
+	return strings.HasPrefix(cand, base+string(os.PathSeparator))
+}
+
+func evalWithinDest(realDest, dir, entryName string) (string, error) {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	if !isWithinDir(realDest, realDir) {
+		return "", fmt.Errorf("illegal tar path (symlink escape): %s", entryName)
+	}
+	return realDir, nil
+}
+
+func ensureWithinDest(realDest, dir, entryName string) error {
+	_, err := evalWithinDest(realDest, dir, entryName)
+	return err
+}
+
+func writeTarFile(target string, r io.Reader, mode os.FileMode) error {
+	_ = os.Remove(target)
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, r)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func copyFileIfRegular(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("not a regular file")
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	return writeTarFile(dst, in, (info.Mode()&0o777)|0o600)
 }
 
 func extractZip(archivePath, destDir string) error {
