@@ -10,7 +10,11 @@ import (
 	"unicode/utf8"
 )
 
-const maxICUCacheEntries = 2048
+const (
+	maxICUCacheEntries = 2048
+	maxICUDepth        = 16
+	maxICUTemplateLen  = 16384
+)
 
 var (
 	icuCacheMu sync.RWMutex
@@ -40,8 +44,11 @@ func cachedICUNodes(tmpl string) ([]icuNode, error) {
 }
 
 func parseICUNodes(tmpl string) ([]icuNode, error) {
+	if len(tmpl) > maxICUTemplateLen {
+		return nil, fmt.Errorf("ICU template exceeds maximum length (%d bytes)", maxICUTemplateLen)
+	}
 	p := &icuParser{src: tmpl}
-	nodes, err := p.parseNodes(false, false)
+	nodes, err := p.parseNodes(false, false, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +126,10 @@ type icuParser struct {
 	pos int
 }
 
-func (p *icuParser) parseNodes(stopAtBrace, inPlural bool) ([]icuNode, error) {
+func (p *icuParser) parseNodes(stopAtBrace, inPlural bool, depth int) ([]icuNode, error) {
+	if depth > maxICUDepth {
+		return nil, fmt.Errorf("ICU nesting depth exceeds maximum (%d)", maxICUDepth)
+	}
 	var nodes []icuNode
 	var buf strings.Builder
 	flush := func() {
@@ -181,7 +191,7 @@ func (p *icuParser) parseNodes(stopAtBrace, inPlural bool) ([]icuNode, error) {
 		}
 		if ch == '{' {
 			flush()
-			node, err := p.parsePlaceholder(inPlural)
+			node, err := p.parsePlaceholder(inPlural, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -224,7 +234,10 @@ func (p *icuParser) readIdent() string {
 	return p.src[start:p.pos]
 }
 
-func (p *icuParser) parsePlaceholder(parentInPlural bool) (icuNode, error) {
+func (p *icuParser) parsePlaceholder(parentInPlural bool, depth int) (icuNode, error) {
+	if depth > maxICUDepth {
+		return icuNode{}, fmt.Errorf("ICU nesting depth exceeds maximum (%d)", maxICUDepth)
+	}
 	p.pos++ // skip '{'
 	p.skipWS()
 	name := p.readIdent()
@@ -294,7 +307,7 @@ func (p *icuParser) parsePlaceholder(parentInPlural bool) (icuNode, error) {
 				return icuNode{}, fmt.Errorf("expected '{' after branch %q in %q", sel, name)
 			}
 			p.pos++ // skip branch '{'
-			childNodes, err := p.parseNodes(true, isPlural || parentInPlural)
+			childNodes, err := p.parseNodes(true, isPlural || parentInPlural, depth+1)
 			if err != nil {
 				return icuNode{}, err
 			}
@@ -451,11 +464,19 @@ func toFloat64(v any) (float64, bool) {
 		return float64(x), true
 	case int32:
 		return float64(x), true
+	case int16:
+		return float64(x), true
+	case int8:
+		return float64(x), true
 	case uint:
 		return float64(x), true
 	case uint64:
 		return float64(x), true
 	case uint32:
+		return float64(x), true
+	case uint16:
+		return float64(x), true
+	case uint8:
 		return float64(x), true
 	case float64:
 		return x, true
@@ -650,8 +671,7 @@ func serializePseudoNodes(nodes []icuNode, padCount int, isTop bool) string {
 	for _, nd := range nodes {
 		switch nd.kind {
 		case nodeText:
-			escaped := strings.ReplaceAll(accentText(nd.text), "'", "''")
-			b.WriteString(escaped)
+			b.WriteString(escapeICUText(accentText(nd.text)))
 		case nodePound:
 			b.WriteByte('#')
 		case nodeVar:
@@ -696,6 +716,24 @@ func serializePseudoNodes(nodes []icuNode, padCount int, isTop bool) string {
 	if padCount > 0 {
 		b.WriteByte(' ')
 		b.WriteString(strings.Repeat("·", padCount))
+	}
+	return b.String()
+}
+
+func escapeICUText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\'':
+			b.WriteString("''")
+		case '{', '}', '#':
+			b.WriteByte('\'')
+			b.WriteByte(s[i])
+			b.WriteByte('\'')
+		default:
+			b.WriteByte(s[i])
+		}
 	}
 	return b.String()
 }

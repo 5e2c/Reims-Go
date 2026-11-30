@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestBilingualCatalog(t *testing.T) {
@@ -360,6 +361,85 @@ func TestSecurityAndAuditRegressions(t *testing.T) {
 	}
 	if IsRTLLocale("ja-JP") || DirOf(EnUS) != "ltr" {
 		t.Fatal("unexpected RTL for LTR locale")
+	}
+}
+
+func TestPR10ReviewHardeningRegressions(t *testing.T) {
+	defer SetPluginCatalogs(nil)
+
+	// 1. Quoted OSK with spaces must be redacted, while benign "serial connection refused" stays intact.
+	quotedLeak := errors.New(`-device isa-applesmc,osk="synthetic osk with spaces 123456" serial connection refused serial=FAKE0000TEST mac_address=AA-BB-CC-DD-EE-FF`)
+	ce := NewCodedError(EnUS, "E_TEST", "err.clone.source_running", Vars{"name": "VM"}, quotedLeak)
+	if strings.Contains(ce.RawDetail, "synthetic osk") {
+		t.Fatalf("quoted OSK leaked: %q", ce.RawDetail)
+	}
+	if !strings.Contains(ce.RawDetail, "serial connection refused") {
+		t.Fatalf("benign English text was corrupted: %q", ce.RawDetail)
+	}
+	if strings.Contains(ce.RawDetail, "FAKE0000TEST") || strings.Contains(ce.RawDetail, "AA-BB-CC-DD-EE-FF") {
+		t.Fatalf("serial or hyphenated MAC leaked: %q", ce.RawDetail)
+	}
+
+	// 2. UTF-8-safe truncation of multi-byte CJK raw details.
+	cjkDetail := ce.WithDetail(strings.Repeat("汉", 4000))
+	if !utf8.ValidString(cjkDetail.RawDetail) {
+		t.Fatalf("truncated CJK RawDetail is not valid UTF-8")
+	}
+
+	// 3. ICU nesting depth and template length caps reject abusive templates.
+	deep := strings.Repeat("{a, select, other {", 20) + "x" + strings.Repeat("}}", 20)
+	if _, _, err := ParseICU(deep); err == nil {
+		t.Fatal("expected deep ICU template to fail depth limit")
+	}
+	if _, _, err := ParseICU(strings.Repeat("a", maxICUTemplateLen+1)); err == nil {
+		t.Fatal("expected oversized ICU template to fail length limit")
+	}
+
+	// 4. FallbackChain always retains built-in anchors even under deep plugin fallback chains.
+	SetPluginCatalogs(map[Locale]PluginCatalog{
+		Locale("aa-Latn-US-x-a"): {Fallback: Locale("bb-BB")},
+		Locale("bb-BB"):          {Fallback: Locale("cc-CC")},
+		Locale("cc-CC"):          {Fallback: Locale("dd-DD")},
+		Locale("dd-DD"):          {Fallback: Locale("ee-EE")},
+	})
+	chain := FallbackChain(Locale("aa-Latn-US-x-a"))
+	hasEn, hasZh := false, false
+	for _, c := range chain {
+		if c == EnUS {
+			hasEn = true
+		}
+		if c == ZhCN {
+			hasZh = true
+		}
+	}
+	if !hasEn || !hasZh {
+		t.Fatalf("FallbackChain dropped built-in anchors: %v", chain)
+	}
+
+	// 5. DetectOSLocaleTag maps C.UTF-8 to en-US (not zh-CN).
+	t.Setenv("REIMS_GO_LANG", "")
+	t.Setenv("LC_ALL", "C.UTF-8")
+	if got := DetectOSLocaleTag(); got != EnUS {
+		t.Fatalf("DetectOSLocaleTag(C.UTF-8) = %q, want en-US", got)
+	}
+
+	// 6. Zero-var plugin message containing bogus {unknownVar} isolates fault and falls back.
+	SetPluginCatalogs(map[Locale]PluginCatalog{
+		Locale("ja-JP"): {
+			Fallback: EnUS,
+			Messages: map[string]string{
+				"tray.quit": "Quit {unknownVar}",
+			},
+		},
+	})
+	if got := M(Locale("ja-JP"), "tray.quit", nil); strings.Contains(got, "{unknownVar}") {
+		t.Fatalf("zero-var plugin message bypassed fault isolation: %q", got)
+	}
+
+	// 7. PseudoLocalize round-trips quoted literal braces cleanly through FormatICU.
+	pseudo := PseudoLocalize("Show '{literal}' for {name}")
+	if formatted, err := FormatICU(EnUS, pseudo, Vars{"name": "Tahoe"}, false); err != nil || !strings.Contains(formatted, "Tahoe") || !strings.Contains(formatted, "{") {
+		t.Fatalf("PseudoLocalize round-trip failed: pseudo=%q formatted=%q err=%v", pseudo, formatted, err)
 	}
 }
 

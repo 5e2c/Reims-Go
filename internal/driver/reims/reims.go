@@ -90,9 +90,10 @@ type VMDetail struct {
 }
 
 type ValidationIssue struct {
-	Field   string `json:"field"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Field   string         `json:"field"`
+	Code    string         `json:"code,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	Message string         `json:"message"`
 }
 
 type CreateOpts struct {

@@ -262,6 +262,7 @@ func (a *App) syncLocales() {
 		}
 	}
 	i18n.SetPluginCatalogs(backendPacks)
+	go mgr.NotifyLocaleChanged(mgr.CurrentLocale())
 }
 
 func (a *App) syncRuntimeKinds(kr *rt.KindRegistry, reg *plugin.Registry) {
@@ -850,10 +851,14 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 			return nil, err
 		}
 		eff := mgr.CurrentLocale()
+		msgs := mgr.PluginL10nBundle(pluginID, eff)
+		if msgs == nil {
+			msgs = map[string]string{}
+		}
 		return map[string]any{
 			"locale":   string(eff),
 			"dir":      i18n.DirOf(eff),
-			"messages": mgr.PluginL10nBundle(pluginID, eff),
+			"messages": msgs,
 		}, nil
 	case "vm.list":
 		if err := mgr.Broker().Authorize(pluginID, "vm:read"); err != nil {

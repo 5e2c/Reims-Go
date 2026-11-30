@@ -108,6 +108,13 @@ func NewWithIO(r io.Reader, w io.Writer) *Server {
 		if err := json.Unmarshal(raw, &ev); err != nil {
 			return nil, nil
 		}
+		var bundleCopy map[string]string
+		if ev.L10nBundle != nil {
+			bundleCopy = make(map[string]string, len(ev.L10nBundle))
+			for k, v := range ev.L10nBundle {
+				bundleCopy[k] = v
+			}
+		}
 		s.mu.Lock()
 		if ev.Locale != "" {
 			s.initInfo.Locale = ev.Locale
@@ -115,11 +122,19 @@ func NewWithIO(r io.Reader, w io.Writer) *Server {
 		if len(ev.FallbackChain) > 0 {
 			s.initInfo.FallbackChain = append([]string(nil), ev.FallbackChain...)
 		}
-		s.initInfo.L10nBundle = ev.L10nBundle
+		s.initInfo.L10nBundle = bundleCopy
 		cb := s.onLocaleChanged
 		s.mu.Unlock()
 		if cb != nil {
-			cb(ev)
+			evCopy := ev
+			evCopy.FallbackChain = append([]string(nil), ev.FallbackChain...)
+			if bundleCopy != nil {
+				evCopy.L10nBundle = make(map[string]string, len(bundleCopy))
+				for k, v := range bundleCopy {
+					evCopy.L10nBundle[k] = v
+				}
+			}
+			cb(evCopy)
 		}
 		return nil, nil
 	})
@@ -165,7 +180,7 @@ func (s *Server) T(key string, vars map[string]any) string {
 	if tpl == "" {
 		tpl = key
 	}
-	if len(vars) == 0 || !strings.ContainsRune(tpl, '{') {
+	if !strings.ContainsRune(tpl, '{') && !strings.ContainsRune(tpl, '\'') {
 		return tpl
 	}
 	var b strings.Builder
@@ -177,24 +192,52 @@ func (s *Server) T(key string, vars map[string]any) string {
 				i += 2
 				continue
 			}
-			end := strings.IndexByte(tpl[i+1:], '\'')
-			if end >= 0 {
-				b.WriteString(tpl[i+1 : i+1+end])
-				i += 1 + end + 1
+			// ICU DOUBLE_OPTIONAL: only enter quoted span when ' precedes '{', '}', or '#'.
+			if i+1 < len(tpl) && (tpl[i+1] == '{' || tpl[i+1] == '}' || tpl[i+1] == '#') {
+				i++
+				for i < len(tpl) {
+					if tpl[i] == '\'' {
+						if i+1 < len(tpl) && tpl[i+1] == '\'' {
+							b.WriteByte('\'')
+							i += 2
+							continue
+						}
+						i++
+						break
+					}
+					b.WriteByte(tpl[i])
+					i++
+				}
 				continue
 			}
+			b.WriteByte('\'')
+			i++
+			continue
 		}
-		if tpl[i] == '{' {
-			end := strings.IndexByte(tpl[i+1:], '}')
-			if end > 0 {
-				token := strings.TrimSpace(tpl[i+1 : i+1+end])
-				if comma := strings.IndexByte(token, ','); comma > 0 {
-					token = strings.TrimSpace(token[:comma])
+		if tpl[i] == '{' && len(vars) > 0 {
+			// Scan matching brace depth so nested ICU plural/select blocks aren't truncated.
+			depth := 1
+			j := i + 1
+			for j < len(tpl) && depth > 0 {
+				if tpl[j] == '{' {
+					depth++
+				} else if tpl[j] == '}' {
+					depth--
 				}
-				if val, ok := vars[token]; ok && val != nil {
-					b.WriteString(fmt.Sprint(val))
-					i += 1 + end + 1
-					continue
+				j++
+			}
+			if depth == 0 {
+				inner := strings.TrimSpace(tpl[i+1 : j-1])
+				if inner != "" && !strings.ContainsAny(inner, "{}") {
+					token := inner
+					if comma := strings.IndexByte(token, ','); comma > 0 {
+						token = strings.TrimSpace(token[:comma])
+					}
+					if val, ok := vars[token]; ok && val != nil {
+						b.WriteString(fmt.Sprint(val))
+						i = j
+						continue
+					}
 				}
 			}
 		}
@@ -211,11 +254,21 @@ func (s *Server) SetCapability(k string, v any) {
 	s.mu.Unlock()
 }
 
-// InitInfo returns the handshake metadata sent by the host.
+// InitInfo returns a defensive copy of the handshake metadata sent by the host.
 func (s *Server) InitInfo() InitInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.initInfo
+	cp := s.initInfo
+	if len(s.initInfo.FallbackChain) > 0 {
+		cp.FallbackChain = append([]string(nil), s.initInfo.FallbackChain...)
+	}
+	if s.initInfo.L10nBundle != nil {
+		cp.L10nBundle = make(map[string]string, len(s.initInfo.L10nBundle))
+		for k, v := range s.initInfo.L10nBundle {
+			cp.L10nBundle[k] = v
+		}
+	}
+	return cp
 }
 
 // Handle registers a JSON-RPC method handler (e.g. "hook/vm.beforeStart",
@@ -323,6 +376,11 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 		if env.Method == "plugin/shutdown" {
 			return nil
+		}
+		if env.Method == "plugin/localeChanged" {
+			// Apply locale changes in arrival order to avoid stale overwrites.
+			s.dispatch(ctx, env)
+			continue
 		}
 		if env.Method != "" {
 			go s.dispatch(ctx, env)

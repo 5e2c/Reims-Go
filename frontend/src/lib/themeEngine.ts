@@ -234,20 +234,21 @@ function clearDynamicThemeStyles(): void {
   }
 }
 
+const RE_VALID_HEX = /^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+
 /** Parses a #RGB or #RRGGBB hex string into [h (0..360), s (0..1), l (0..1)]. */
 function hexToHSL(hex: string): [number, number, number] | null {
   const clean = hex.trim().replace(/^#/, '')
+  if (!RE_VALID_HEX.test(clean)) return null
   let r = 0, g = 0, b = 0
   if (clean.length === 3) {
     r = parseInt(clean[0] + clean[0], 16) / 255
     g = parseInt(clean[1] + clean[1], 16) / 255
     b = parseInt(clean[2] + clean[2], 16) / 255
-  } else if (clean.length === 6) {
+  } else {
     r = parseInt(clean.slice(0, 2), 16) / 255
     g = parseInt(clean.slice(2, 4), 16) / 255
     b = parseInt(clean.slice(4, 6), 16) / 255
-  } else {
-    return null
   }
   if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null
   const max = Math.max(r, g, b)
@@ -274,20 +275,68 @@ function srgbChannelToLinear(c: number): number {
 /** Computes WCAG 2.1 relative luminance (0..1) for a #RGB or #RRGGBB hex string. */
 function hexRelativeLuminance(hex: string): number | null {
   const clean = hex.trim().replace(/^#/, '')
+  if (!RE_VALID_HEX.test(clean)) return null
   let r = 0, g = 0, b = 0
   if (clean.length === 3) {
     r = parseInt(clean[0] + clean[0], 16) / 255
     g = parseInt(clean[1] + clean[1], 16) / 255
     b = parseInt(clean[2] + clean[2], 16) / 255
-  } else if (clean.length === 6) {
+  } else {
     r = parseInt(clean.slice(0, 2), 16) / 255
     g = parseInt(clean.slice(2, 4), 16) / 255
     b = parseInt(clean.slice(4, 6), 16) / 255
-  } else {
-    return null
   }
   if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null
   return 0.2126 * srgbChannelToLinear(r) + 0.7152 * srgbChannelToLinear(g) + 0.0722 * srgbChannelToLinear(b)
+}
+
+function hslRelativeLuminance(hDeg: number, s: number, l: number): number {
+  const c = (1 - Math.abs(2 * l - 1)) * s
+  const hp = ((hDeg % 360) + 360) % 360 / 60
+  const x = c * (1 - Math.abs((hp % 2) - 1))
+  let r1 = 0, g1 = 0, b1 = 0
+  if (hp < 1) [r1, g1, b1] = [c, x, 0]
+  else if (hp < 2) [r1, g1, b1] = [x, c, 0]
+  else if (hp < 3) [r1, g1, b1] = [0, c, x]
+  else if (hp < 4) [r1, g1, b1] = [0, x, c]
+  else if (hp < 5) [r1, g1, b1] = [x, 0, c]
+  else [r1, g1, b1] = [c, 0, x]
+  const m = l - c / 2
+  return (
+    0.2126 * srgbChannelToLinear(clamp01(r1 + m)) +
+    0.7152 * srgbChannelToLinear(clamp01(g1 + m)) +
+    0.0722 * srgbChannelToLinear(clamp01(b1 + m))
+  )
+}
+
+function contrastRatio(lumA: number, lumB: number): number {
+  const hi = Math.max(lumA, lumB)
+  const lo = Math.min(lumA, lumB)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+function pickAccessibleSoftAccentText(h: number, s: number, l: number, appearance: 'light' | 'dark'): string {
+  // Target surface luminance: light canvas/soft (~0.92), dark surface (~0.015 for #1d1e23).
+  const surfaceLum = appearance === 'dark' ? 0.015 : 0.92
+  const targetRatio = 4.6
+  let candidateL = appearance === 'dark' ? Math.max(l, 0.66) : Math.min(l, 0.42)
+  if (contrastRatio(hslRelativeLuminance(h, s, candidateL), surfaceLum) < targetRatio) {
+    let lo = appearance === 'dark' ? candidateL : 0
+    let hi = appearance === 'dark' ? 1 : candidateL
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2
+      const ok = contrastRatio(hslRelativeLuminance(h, s, mid), surfaceLum) >= targetRatio
+      if (appearance === 'dark') {
+        if (ok) hi = mid
+        else lo = mid
+      } else {
+        if (ok) lo = mid
+        else hi = mid
+      }
+    }
+    candidateL = appearance === 'dark' ? hi : lo
+  }
+  return `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(clamp01(candidateL) * 100)}%)`
 }
 
 function pickHighContrastAccentText(hex: string): string {
@@ -314,7 +363,7 @@ export function deriveTokensFromSeeds(
       out['--accent-text'] = pickHighContrastAccentText(seeds.accent)
       out['--accent-hover'] = `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(clamp01(l + (appearance === 'dark' ? 0.06 : -0.06)) * 100)}%)`
       out['--accent-soft'] = `hsla(${Math.round(h)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%, ${appearance === 'dark' ? 0.2 : 0.12})`
-      out['--accent-soft-text'] = `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(clamp01(appearance === 'dark' ? Math.max(l, 0.66) : Math.min(l, 0.42)) * 100)}%)`
+      out['--accent-soft-text'] = pickAccessibleSoftAccentText(h, s, l, appearance)
       out['--focus-ring'] = `0 0 0 3px hsla(${Math.round(h)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%, ${appearance === 'dark' ? 0.45 : 0.30})`
     }
   }
@@ -534,7 +583,7 @@ export function applyActiveLocaleFonts(
   for (const f of fonts) {
     const fam = (f.family || '').trim()
     if (!RE_SAFE_FONT_FAMILY.test(fam) || fam.toLowerCase().includes('</style')) continue
-    if (!f.url || !RE_SAFE_FONT_URL.test(f.url)) continue
+    if (!f.url || f.url.includes('..') || !RE_SAFE_FONT_URL.test(f.url)) continue
     const weight = f.weight && RE_FONT_WEIGHT.test(f.weight) ? f.weight : '400'
     const style = f.style && RE_FONT_STYLE.test(f.style) ? f.style : 'normal'
     const ur = f.unicodeRange && RE_UNICODE_RANGE.test(f.unicodeRange) ? `unicode-range: ${f.unicodeRange};` : ''

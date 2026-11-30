@@ -112,19 +112,28 @@ export function canonicalizeTag(raw: string | undefined): string {
  */
 export function buildFallbackChain(locale: Locale, packs?: ResolvedLocalePack[] | null): string[] {
   const maxHops = 8
-  const start = canonicalizeTag(locale) || 'zh-CN'
+  const rawCanon = canonicalizeTag(locale)
+  const start = !rawCanon || rawCanon === 'auto' ? 'zh-CN' : rawCanon
   const out: string[] = []
   const seen = new Set<string>()
-  const add = (cand: string) => {
-    if (!cand || cand === 'auto' || out.length >= maxHops || seen.has(cand)) return
+  const anchors = primarySubtag(start) === 'zh' ? ['zh-CN', 'en-US'] : ['en-US', 'zh-CN']
+  const addWithLimit = (cand: string, limit: number) => {
+    if (!cand || cand === 'auto' || out.length >= limit || seen.has(cand)) return
     seen.add(cand)
     out.push(cand)
+  }
+  const add = (cand: string) => {
+    let reserved = 0
+    for (const a of anchors) {
+      if (!seen.has(a) && cand !== a) reserved++
+    }
+    addWithLimit(cand, maxHops - reserved)
   }
 
   add(start)
   if (start === 'en-XA') {
-    add('en-US')
-    add('zh-CN')
+    addWithLimit('en-US', maxHops)
+    addWithLimit('zh-CN', maxHops)
     return out
   }
 
@@ -160,13 +169,8 @@ export function buildFallbackChain(locale: Locale, packs?: ResolvedLocalePack[] 
     if (parent) add(parent)
   }
 
-  if (primarySubtag(start) === 'zh') {
-    add('zh-CN')
-    add('en-US')
-  } else {
-    add('en-US')
-    add('zh-CN')
-  }
+  addWithLimit(anchors[0], maxHops)
+  addWithLimit(anchors[1], maxHops)
   return out
 }
 

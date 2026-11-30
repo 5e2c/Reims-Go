@@ -303,7 +303,11 @@ export const App: React.FC = () => {
   // Live VM stats are polled by lib/vmStats.ts and read where they are shown
   // (VMPage), so a 3-second tick no longer re-renders the whole App.
 
-  setPluginLocales(pluginUI?.locales)
+  const lastPluginLocalesRef = useRef<typeof pluginUI>(undefined)
+  if (lastPluginLocalesRef.current !== pluginUI) {
+    lastPluginLocalesRef.current = pluginUI
+    setPluginLocales(pluginUI?.locales)
+  }
   const locale: Locale = resolveActiveLocale(state?.config.locale, pluginUI?.locales, state?.detected_locale)
   const dir = localeDir(locale)
   useEffect(() => {

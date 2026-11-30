@@ -261,7 +261,11 @@ var osLocaleFn = detectOSLocale
 func DetectOSLocaleTag() Locale {
 	for _, k := range []string{"REIMS_GO_LANG", "LC_ALL", "LANG"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			if strings.EqualFold(v, "C") || strings.EqualFold(v, "POSIX") {
+			base := v
+			if dot := strings.IndexAny(base, ".@"); dot > 0 {
+				base = base[:dot]
+			}
+			if strings.EqualFold(base, "C") || strings.EqualFold(base, "POSIX") {
 				return EnUS
 			}
 			if loc, ok := ParseLocale(v); ok {
@@ -348,8 +352,12 @@ func FallbackChain(loc Locale) []Locale {
 
 	out := make([]Locale, 0, maxHops)
 	seen := make(map[Locale]struct{}, maxHops)
-	add := func(cand Locale) {
-		if cand == "" || cand == Auto || len(out) >= maxHops {
+	anchors := [2]Locale{EnUS, ZhCN}
+	if primarySubtag(string(start)) == "zh" {
+		anchors = [2]Locale{ZhCN, EnUS}
+	}
+	addWithLimit := func(cand Locale, limit int) {
+		if cand == "" || cand == Auto || len(out) >= limit {
 			return
 		}
 		if _, dup := seen[cand]; dup {
@@ -358,11 +366,22 @@ func FallbackChain(loc Locale) []Locale {
 		seen[cand] = struct{}{}
 		out = append(out, cand)
 	}
+	add := func(cand Locale) {
+		// Reserve space for any built-in anchors not yet in out so hitting
+		// maxHops can never drop the guaranteed built-in anchors.
+		reserved := 0
+		for _, a := range anchors {
+			if _, ok := seen[a]; !ok && cand != a {
+				reserved++
+			}
+		}
+		addWithLimit(cand, maxHops-reserved)
+	}
 
 	add(start)
 	if start == EnXA {
-		add(EnUS)
-		add(ZhCN)
+		addWithLimit(EnUS, maxHops)
+		addWithLimit(ZhCN, maxHops)
 		return out
 	}
 
@@ -407,13 +426,8 @@ func FallbackChain(loc Locale) []Locale {
 	}
 
 	// 4. Guaranteed built-in anchors.
-	if primarySubtag(string(start)) == "zh" {
-		add(ZhCN)
-		add(EnUS)
-	} else {
-		add(EnUS)
-		add(ZhCN)
-	}
+	addWithLimit(anchors[0], maxHops)
+	addWithLimit(anchors[1], maxHops)
 	return out
 }
 
@@ -441,7 +455,7 @@ func M(loc Locale, key string, vars Vars) string {
 		pluginCatalogMu.RUnlock()
 
 		if pluginMsg != "" {
-			if res, err := FormatICU(step, pluginMsg, vars, len(vars) > 0); err == nil {
+			if res, err := FormatICU(step, pluginMsg, vars, true); err == nil {
 				return res
 			}
 			// Malformed third-party ICU string or unknown variable: isolate fault

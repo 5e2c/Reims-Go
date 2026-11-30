@@ -31,6 +31,7 @@ import (
 
 // Main runs one command and returns the process exit code.
 func Main(args []string) int {
+	i18n.SetDetailRedactor(reims.RedactText)
 	loc, err := run(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %s\n", i18n.FormatCLIError(loc, err))

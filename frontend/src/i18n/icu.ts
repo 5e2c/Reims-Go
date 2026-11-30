@@ -48,7 +48,11 @@ export function formatLocaleNumber(locale: string, value: number, precision = -1
   return nf.format(value)
 }
 
+const MAX_ICU_DEPTH = 16
+const MAX_ICU_TEMPLATE_LEN = 16384
+
 export function parseICU(tmpl: string): ICUNode[] | null {
+  if (tmpl.length > MAX_ICU_TEMPLATE_LEN) return null
   if (astCache.has(tmpl)) {
     return astCache.get(tmpl) ?? null
   }
@@ -84,7 +88,8 @@ export function parseICU(tmpl: string): ICUNode[] | null {
     return tmpl.slice(start, pos)
   }
 
-  const parseNodes = (stopAtBrace: boolean, inPlural: boolean): ICUNode[] | null => {
+  const parseNodes = (stopAtBrace: boolean, inPlural: boolean, depth: number): ICUNode[] | null => {
+    if (depth > MAX_ICU_DEPTH) return null
     const nodes: ICUNode[] = []
     let buf = ''
     const flush = () => {
@@ -141,7 +146,7 @@ export function parseICU(tmpl: string): ICUNode[] | null {
 
       if (ch === '{') {
         flush()
-        const node = parsePlaceholder(inPlural)
+        const node = parsePlaceholder(inPlural, depth + 1)
         if (!node) return null
         nodes.push(node)
         continue
@@ -156,7 +161,8 @@ export function parseICU(tmpl: string): ICUNode[] | null {
     return nodes
   }
 
-  const parsePlaceholder = (parentInPlural: boolean): ICUNode | null => {
+  const parsePlaceholder = (parentInPlural: boolean, depth: number): ICUNode | null => {
+    if (depth > MAX_ICU_DEPTH) return null
     pos++ // skip '{'
     skipWS()
     const name = readIdent()
@@ -178,10 +184,8 @@ export function parseICU(tmpl: string): ICUNode[] | null {
         pos++
         skipWS()
         const style = readIdent()
-        if (style.startsWith('.') && style.length > 1) {
-          const p = Number.parseInt(style.slice(1), 10)
-          if (Number.isNaN(p) || p < 0 || p > 6) return null
-          precision = p
+        if (/^\.[0-6]$/.test(style)) {
+          precision = Number.parseInt(style.slice(1), 10)
         } else if (style !== '') {
           return null
         }
@@ -210,7 +214,7 @@ export function parseICU(tmpl: string): ICUNode[] | null {
         skipWS()
         if (pos >= len || tmpl[pos] !== '{') return null
         pos++
-        const childNodes = parseNodes(true, isPlural || parentInPlural)
+        const childNodes = parseNodes(true, isPlural || parentInPlural, depth + 1)
         if (!childNodes || pos >= len || tmpl[pos] !== '}') return null
         pos++
         branches.push({ selector, nodes: childNodes })
@@ -222,7 +226,7 @@ export function parseICU(tmpl: string): ICUNode[] | null {
     return null
   }
 
-  const parsed = parseNodes(false, false)
+  const parsed = parseNodes(false, false, 0)
   const valid = parsed && pos === len ? parsed : null
   if (astCache.size > 3000) astCache.clear()
   astCache.set(tmpl, valid)
@@ -230,7 +234,7 @@ export function parseICU(tmpl: string): ICUNode[] | null {
 }
 
 export function formatICU(locale: string, tmpl: string, vars?: ICUVars, strictVars = false): string | null {
-  if (!vars && !tmpl.includes('{') && !tmpl.includes("'")) {
+  if (!vars && !tmpl.includes('{') && !tmpl.includes('}') && !tmpl.includes("'")) {
     return tmpl
   }
   const nodes = parseICU(tmpl)
@@ -340,7 +344,11 @@ export function pseudoLocalizeICU(enTmpl: string): string {
     let s = ''
     for (const nd of list) {
       if (nd.kind === 'text') {
-        s += accentString(nd.text).replaceAll("'", "''")
+        s += accentString(nd.text)
+          .replaceAll("'", "''")
+          .replaceAll('{', "'{'")
+          .replaceAll('}', "'}'")
+          .replaceAll('#', "'#'")
       } else if (nd.kind === 'pound') {
         s += '#'
       } else if (nd.kind === 'var') {

@@ -5,16 +5,18 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const maxRawDetailBytes = 8192
 
 var (
-	reErrMac     = regexp.MustCompile(`(?i)\b(mac[\s:=]+)["']?[0-9a-f]{2}(?::[0-9a-f]{2}){5}["']?`)
-	reErrSerial  = regexp.MustCompile(`(?i)\b(serial[\s:=]+)["']?[A-Z0-9]{8,}["']?`)
-	reErrOSK     = regexp.MustCompile(`(?i)\b(osk=)[^\s,"']+`)
-	reErrBearer  = regexp.MustCompile(`(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{16,}`)
-	reErrTokenKV = regexp.MustCompile(`(?i)((?:REIMS_TOKEN|"token")\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{16,}(["']?)`)
+	reErrMac      = regexp.MustCompile(`(?i)\b(mac(?:_?address)?[\s:=]+)["']?[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}["']?`)
+	reErrSerialKV = regexp.MustCompile(`(?i)\b((?:system)?serial(?:_?number)?\s*[:=]\s*|mlb\s*[:=]\s*|smuuid\s*[:=]\s*)["']?[A-Za-z0-9-]{8,}["']?`)
+	reErrSerialSp = regexp.MustCompile(`(?i)\b(serial\s+)["']?(?-i:[A-Z0-9]{8,})["']?`)
+	reErrOSK      = regexp.MustCompile(`(?i)\b(osk\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,"']+)`)
+	reErrBearer   = regexp.MustCompile(`(?i)((?:Bearer|Basic|Authorization:\s*token)\s+)[A-Za-z0-9._~+/=-]{16,}`)
+	reErrTokenKV  = regexp.MustCompile(`(?i)((?:REIMS_TOKEN|GITHUB_TOKEN|access_token|auth_token|token|"token")\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{16,}(["']?)`)
 
 	detailRedactMu sync.RWMutex
 	detailRedactFn func(string) string
@@ -36,7 +38,8 @@ func sanitizeRawDetail(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
 		l = reErrMac.ReplaceAllString(l, "${1}[redacted]")
-		l = reErrSerial.ReplaceAllString(l, "${1}[redacted]")
+		l = reErrSerialKV.ReplaceAllString(l, "${1}[redacted]")
+		l = reErrSerialSp.ReplaceAllString(l, "${1}[redacted]")
 		l = reErrOSK.ReplaceAllString(l, "${1}[redacted]")
 		l = reErrBearer.ReplaceAllString(l, "${1}[redacted]")
 		l = reErrTokenKV.ReplaceAllString(l, "${1}[redacted]${2}")
@@ -50,7 +53,11 @@ func sanitizeRawDetail(s string) string {
 		s = fn(s)
 	}
 	if len(s) > maxRawDetailBytes {
-		s = s[:maxRawDetailBytes] + "…"
+		cut := maxRawDetailBytes
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut] + "…"
 	}
 	return s
 }

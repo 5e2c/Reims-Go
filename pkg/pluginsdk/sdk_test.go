@@ -51,6 +51,7 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 			"fallbackChain": []string{"zh-CN", "en-US"},
 			"l10nBundle": map[string]string{
 				"backup.done": "已备份 {name}（共 {count} 项）",
+				"contraction": "Can't open {name}'s disk",
 			},
 		},
 	}); err != nil {
@@ -66,6 +67,9 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 	}
 	if got := srv.T("backup.done", map[string]any{"name": "Sonoma", "count": 3}); got != "已备份 Sonoma（共 3 项）" {
 		t.Fatalf("T(backup.done) = %q", got)
+	}
+	if got := srv.T("contraction", map[string]any{"name": "Sonoma"}); got != "Can't open Sonoma's disk" {
+		t.Fatalf("T(contraction) = %q, want Can't open Sonoma's disk", got)
 	}
 	if got := srv.T("missing.key", nil); got != "missing.key" {
 		t.Fatalf("T(missing.key) = %q, want missing.key", got)

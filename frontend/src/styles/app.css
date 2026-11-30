@@ -947,6 +947,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .toast[data-swipe="move"] { transform: translateX(var(--radix-toast-swipe-move-x)); transition: none; }
 .toast[data-swipe="cancel"] { transform: translateX(0); transition: transform var(--dur) var(--ease-out); }
 .toast[data-swipe="end"] { animation: toast-swipe-out var(--dur-fast) var(--ease-out) both; }
+:root[dir="rtl"] .toast[data-swipe="end"] { animation: toast-swipe-out-rtl var(--dur-fast) var(--ease-out) both; }
 .toast-main-row { display: flex; align-items: flex-start; gap: var(--sp-3); width: 100%; min-width: 0; }
 .toast-main-row > svg { margin-top: 2px; flex-shrink: 0; }
 .toast.ok .toast-main-row > svg { color: var(--status-running); }
@@ -1301,6 +1302,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes toast-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.96); } }
 @keyframes toast-swipe-out { from { transform: translateX(var(--radix-toast-swipe-end-x)); opacity: 1; } to { transform: translateX(calc(100% + 24px)); opacity: 0; } }
+@keyframes toast-swipe-out-rtl { from { transform: translateX(var(--radix-toast-swipe-end-x)); opacity: 1; } to { transform: translateX(calc(-100% - 24px)); opacity: 0; } }
 
 .page { animation: rise-in var(--dur) var(--ease-out) both; }
 .overlay { animation: fade-in var(--dur) var(--ease-out) both; }
@@ -1759,13 +1761,13 @@ button.status-issue + .status-metric { margin-left: 6px; }
 
 @media (max-width: 768px) {
   .sidebar-backdrop {
-    display: block; position: fixed;
-    inset-block: var(--titlebar-h) var(--logbar-h); inset-inline: 0;
+    display: block; position: absolute;
+    inset: 0;
     background: var(--scrim); backdrop-filter: blur(3px); z-index: 31;
   }
   .sidebar-wrap {
-    position: fixed; z-index: 32;
-    inset-block: var(--titlebar-h) var(--logbar-h); inset-inline-start: 0;
+    position: absolute; z-index: 32;
+    inset-block: 0; inset-inline-start: 0;
     box-shadow: var(--shadow-overlay);
   }
   .workspace.sidebar-hidden .sidebar-wrap { pointer-events: none; }

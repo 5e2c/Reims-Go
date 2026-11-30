@@ -224,12 +224,28 @@ test('Runtime i18n v2: ICU formatting, ghost-locale isolation (H-3), parseAppErr
   const zhGuest = mod.resolveGuestLang('zh-CN', 'zh-Hans:0')
   assert.ok(zhGuest.label.length > 0 && zhGuest.detail && zhGuest.detail.length > 0)
 
-  // 7. HIGH-1: Theme seed token derivation enforces WCAG contrast on bright vs dark accents
+  // 7. HIGH-1: Theme seed token derivation enforces WCAG 2.1 AA contrast on bright vs dark accents
+  const hslContrast = (hslStr, surfaceLum) => {
+    const m = hslStr.match(/hsl\(\s*(\d+)\s+(\d+)%\s+(\d+)%\s*\)/)
+    assert.ok(m, `unexpected hsl string: ${hslStr}`)
+    const h = Number(m[1]), s = Number(m[2]) / 100, l = Number(m[3]) / 100
+    const c = (1 - Math.abs(2 * l - 1)) * s
+    const hp = (h % 360) / 60
+    const x = c * (1 - Math.abs((hp % 2) - 1))
+    const [r1, g1, b1] = hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x]
+    const mv = l - c / 2
+    const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+    const lum = 0.2126 * lin(r1 + mv) + 0.7152 * lin(g1 + mv) + 0.0722 * lin(b1 + mv)
+    return (Math.max(lum, surfaceLum) + 0.05) / (Math.min(lum, surfaceLum) + 0.05)
+  }
   const brightYellow = mod.deriveTokensFromSeeds({ accent: '#ffd60a' }, undefined, 'light')
   assert.equal(brightYellow['--accent-text'], '#1d1d1f')
-  assert.ok(brightYellow['--accent-soft-text'], 'expected --accent-soft-text to be derived')
+  assert.ok(hslContrast(brightYellow['--accent-soft-text'], 0.92) >= 4.5, `yellow light contrast too low: ${brightYellow['--accent-soft-text']}`)
+
+  const pureBlueDark = mod.deriveTokensFromSeeds({ accent: '#0000ff' }, undefined, 'dark')
+  assert.ok(hslContrast(pureBlueDark['--accent-soft-text'], 0.015) >= 4.5, `blue dark contrast too low: ${pureBlueDark['--accent-soft-text']}`)
 
   const appleBlue = mod.deriveTokensFromSeeds({ accent: '#0071e3' }, undefined, 'dark')
   assert.equal(appleBlue['--accent-text'], '#ffffff')
-  assert.ok(appleBlue['--accent-soft-text'], 'expected --accent-soft-text to be derived')
+  assert.ok(hslContrast(appleBlue['--accent-soft-text'], 0.015) >= 4.5, `appleBlue dark contrast too low: ${appleBlue['--accent-soft-text']}`)
 })

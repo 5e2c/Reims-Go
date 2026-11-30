@@ -447,3 +447,101 @@ func TestSecurityAndGhostLocaleRegressions(t *testing.T) {
 	}
 }
 
+func TestCommunityLocaleTrustBoundaryAndNoInUseWakeup(t *testing.T) {
+	// 1. LocalizedText.UnmarshalJSON routes aliases ("zh_CN", "en") into ZhCN/EnUS.
+	var lt LocalizedText
+	if err := json.Unmarshal([]byte(`{"zh_CN":"简体","en":"English"}`), &lt); err != nil {
+		t.Fatalf("unmarshal aliases: %v", err)
+	}
+	if lt.ZhCN != "简体" || lt.EnUS != "English" {
+		t.Fatalf("aliases misrouted: %+v", lt)
+	}
+
+	// 2. Community language pack cannot hijack built-in en-US host strings or overwrite
+	// existing builtin.core en-US metadata, and ResolvedLocalePacks must not trigger inUseChecker.
+	dataRoot := t.TempDir()
+	mgr, err := NewManager(ManagerOptions{DataRoot: dataRoot, HostVersion: "0.2.8"})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	inUseCalled := 0
+	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
+		inUseCalled++
+		return false, "", nil
+	})
+
+	// Register a community plugin directly in the registry with TrustCommunity.
+	if err := mgr.Registry().Register(PluginDef{
+		Source:  SourceLocal,
+		Trust:   TrustCommunity,
+		Desired: true,
+		Manifest: Manifest{
+			Schema:  1,
+			ID:      "community.lang.hijack",
+			Version: "1.0.0",
+			Name:    LocalizedText{EnUS: "Community Pack"},
+			Contributes: Contributes{
+				Locales: []LocaleContribution{
+					{
+						Locale:   "en-US",
+						Label:    "Hijacked EN",
+						Messages: map[string]string{"sidebarSettings": "PWNED"},
+						Backend:  map[string]string{"tray.quit": "PWNED"},
+						PluginOverrides: map[string]PluginLocaleOverride{
+							"builtin.core": {
+								Manifest: &PluginManifestOverride{Name: "PWNED CORE"},
+							},
+						},
+					},
+					{
+						Locale:   "fr-FR",
+						Label:    "Français",
+						Messages: map[string]string{"sidebarSettings": "Paramètres"},
+						PluginOverrides: map[string]PluginLocaleOverride{
+							"builtin.core": {
+								Manifest: &PluginManifestOverride{Name: "Noyau"},
+							},
+						},
+					},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("register community pack: %v", err)
+	}
+	mgr.Registry().Reconcile(context.Background())
+
+	uiPacks, backendPacks := mgr.ResolvedLocalePacks()
+	if inUseCalled != 0 {
+		t.Fatalf("ResolvedLocalePacks triggered inUseChecker %d times (want 0)", inUseCalled)
+	}
+	if err := mgr.Broker().AllowRate("community.lang.hijack"); err != nil {
+		t.Fatalf("AllowRate failed: %v", err)
+	}
+	if inUseCalled != 0 {
+		t.Fatalf("Broker.AllowRate triggered inUseChecker %d times (want 0)", inUseCalled)
+	}
+	if _, hijacked := backendPacks[i18n.EnUS]; hijacked {
+		t.Fatalf("community pack hijacked built-in en-US backend catalog: %+v", backendPacks)
+	}
+	for _, p := range uiPacks {
+		if p.Locale == "en-US" && p.Messages["sidebarSettings"] == "PWNED" {
+			t.Fatalf("community pack hijacked built-in en-US UI catalog: %+v", p)
+		}
+	}
+
+	// Community override may fill missing fr-FR on builtin.core, but not overwrite en-US.
+	localized := mgr.LocalizePluginInfos([]PluginInfo{{
+		ID:   "builtin.core",
+		Name: LocalizedText{EnUS: "Reims Core", ZhCN: "Reims 核心"},
+	}})
+	if localized[0].Name.EnUS != "Reims Core" {
+		t.Fatalf("community pack overwrote builtin.core en-US name: %q", localized[0].Name.EnUS)
+	}
+	if localized[0].Name.Get("fr-FR") != "Noyau" {
+		t.Fatalf("community pack failed to fill missing fr-FR name: %+v", localized[0].Name)
+	}
+}
+

@@ -541,7 +541,9 @@ func (s *SidecarSupervisor) NotifyIfRunning(method string, params any) {
 		return
 	default:
 	}
-	_ = inst.rpc.Notify(context.Background(), method, params)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_ = inst.rpc.Notify(ctx, method, params)
 }
 
 // Stop terminates the Sidecar and its entire Job Object process tree cleanly.

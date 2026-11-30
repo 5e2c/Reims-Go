@@ -39,6 +39,8 @@ function buildSafePanelSrc(assetToken: string, pluginId: string | undefined, ent
 
 export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, appearance }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const localeRef = useRef<Locale>(locale)
+  localeRef.current = locale
   const [failed, setFailed] = useState(false)
   const [nonce, setNonce] = useState(0)
 
@@ -80,10 +82,11 @@ export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, a
           : {}
       try {
         if (msg.method === 'i18n.getBundle') {
+          const curLocale = localeRef.current
           const bundle = {
-            locale,
-            dir: localeDir(locale),
-            messages: getPluginMessageBundle(panel.pluginId ?? '', locale),
+            locale: curLocale,
+            dir: localeDir(curLocale),
+            messages: getPluginMessageBundle(panel.pluginId ?? '', curLocale),
           }
           win.postMessage({ type: 'reims:rpc-result', id: msg.id, ok: true, result: bundle }, '*')
           return
@@ -102,7 +105,7 @@ export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, a
       cancelled = true
       window.removeEventListener('message', onMessage)
     }
-  }, [panel.pluginId, nonce, src, locale])
+  }, [panel.pluginId, nonce, src])
 
   if (failed || !src) {
     return (

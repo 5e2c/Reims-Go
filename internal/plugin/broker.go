@@ -122,12 +122,11 @@ func (b *Broker) AllowRate(pluginID string) error {
 	if b.reg == nil {
 		return errors.New("registry unavailable")
 	}
-	info, ok := b.reg.Info(pluginID)
-	if !ok {
+	if _, ok := b.reg.ManifestOf(pluginID); !ok {
 		return fmt.Errorf("unknown plugin %q", pluginID)
 	}
-	if info.State != StateActive && info.State != StateDegraded {
-		return fmt.Errorf("plugin %q is not active (state=%s)", pluginID, info.State)
+	if st := b.reg.StateOf(pluginID); st != StateActive && st != StateDegraded {
+		return fmt.Errorf("plugin %q is not active (state=%s)", pluginID, st)
 	}
 	if !b.allowRate(pluginID, 120) {
 		b.Audit(pluginID, "RATE_LIMIT", "i18n.getBundle")

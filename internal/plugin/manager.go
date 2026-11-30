@@ -63,6 +63,7 @@ type Manager struct {
 	installDirs   map[string]string // pluginID -> dir (for AssetServer)
 	supervisors   map[string]*SidecarSupervisor
 	l10nCache     map[string]map[string]string
+	l10nGen       uint64
 }
 
 // NewManager initializes the Plugin Manager for DataRoot. If state.json is
@@ -90,6 +91,7 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 	reg.OnChange(func() {
 		m.mu.Lock()
 		clear(m.l10nCache)
+		m.l10nGen++
 		m.mu.Unlock()
 	})
 	m.assets = NewAssetServer(func(pluginID string) (string, bool) {
@@ -1065,7 +1067,7 @@ func (m *Manager) ResolvedLocalePacks() ([]ResolvedLocalePack, map[i18n.Locale]i
 		return mp
 	}
 
-	setPluginMsg := func(mp *mergedPack, targetPID, k, v string) {
+	setPluginMsg := func(mp *mergedPack, targetPID, k, v string, overwrite bool) {
 		if targetPID == "" || k == "" || v == "" {
 			return
 		}
@@ -1077,19 +1079,29 @@ func (m *Manager) ResolvedLocalePacks() ([]ResolvedLocalePack, map[i18n.Locale]i
 			pm = make(map[string]string)
 			mp.pack.PluginMessages[targetPID] = pm
 		}
+		if !overwrite {
+			if _, exists := pm[k]; exists {
+				return
+			}
+		}
 		pm[k] = v
 	}
 
-	// 1. Collect private `<l10n>/<locale>.json` bundles from active functional plugins (underlay).
-	for _, info := range m.registry.List() {
-		if info.State != StateActive {
-			continue
-		}
-		man, ok := m.registry.ManifestOf(info.ID)
+	// 1. Collect private `<l10n>/<locale>.json` bundles from active/degraded functional plugins (underlay).
+	// Use ActivePluginIDs() rather than List() so we never trigger inUseChecker / Sidecar wake-ups
+	// while Registry.Reconcile holds reconcileMu.
+	activeIDs := m.registry.ActivePluginIDs()
+	sortedActiveIDs := make([]string, 0, len(activeIDs))
+	for pid := range activeIDs {
+		sortedActiveIDs = append(sortedActiveIDs, pid)
+	}
+	sort.Strings(sortedActiveIDs)
+	for _, pid := range sortedActiveIDs {
+		man, ok := m.registry.ManifestOf(pid)
 		if !ok || strings.TrimSpace(man.L10n) == "" {
 			continue
 		}
-		selfDir := dirs[info.ID]
+		selfDir := dirs[pid]
 		if selfDir == "" {
 			continue
 		}
@@ -1117,18 +1129,23 @@ func (m *Manager) ResolvedLocalePacks() ([]ResolvedLocalePack, map[i18n.Locale]i
 			}
 			mp := ensurePack(canon)
 			for k, v := range loaded {
-				setPluginMsg(mp, info.ID, k, v)
+				setPluginMsg(mp, pid, k, v, true)
 			}
 		}
 	}
 
-	// 2. Layer active Language Pack contributions (sorted deterministically by Priority -> TrustRank -> PluginID).
+	// 2. Layer active Language Pack contributions (sorted deterministically by TrustRank -> Priority -> PluginID).
 	uiDomains := []string{"core", "vm", "wizard", "settings", "plugins", "macosGlossary", "macos-glossary"}
 	backendDomains := []string{"native", "macosGlossary", "macos-glossary", "core"}
 
 	for _, lc := range contribs {
 		canon, ok := i18n.ParseLocale(lc.Locale)
 		if !ok {
+			continue
+		}
+		privileged := isPrivilegedLocaleTrustRank(lc.TrustRank)
+		if !privileged && (canon == i18n.ZhCN || canon == i18n.EnUS) {
+			// Community/unprivileged language packs may not hijack built-in host catalogs.
 			continue
 		}
 		mp := ensurePack(canon)
@@ -1213,16 +1230,18 @@ func (m *Manager) ResolvedLocalePacks() ([]ResolvedLocalePack, map[i18n.Locale]i
 		}
 
 		// Layer cross-plugin message overrides onto PluginMessages[targetID].
+		// Unprivileged community packs may only fill in missing keys, never overwrite
+		// a target plugin's own messages.
 		for targetID, ov := range lc.PluginOverrides {
 			if installDir != "" && strings.TrimSpace(ov.MessagesFile) != "" {
 				if loaded, err := loadLocaleJSONFile(installDir, ov.MessagesFile); err == nil {
 					for k, v := range loaded {
-						setPluginMsg(mp, targetID, k, v)
+						setPluginMsg(mp, targetID, k, v, privileged)
 					}
 				}
 			}
 			for k, v := range ov.Messages {
-				setPluginMsg(mp, targetID, k, v)
+				setPluginMsg(mp, targetID, k, v, privileged)
 			}
 		}
 
@@ -1266,8 +1285,17 @@ func (m *Manager) ResolvedLocalePacks() ([]ResolvedLocalePack, map[i18n.Locale]i
 }
 
 type resolvedManifestOverride struct {
-	locale string
-	ov     PluginManifestOverride
+	locale     string
+	privileged bool
+	ov         PluginManifestOverride
+}
+
+func applyLocalizedOverride(lt *LocalizedText, locale, val string, privileged bool) {
+	if privileged {
+		lt.Set(locale, val)
+	} else {
+		lt.SetIfEmpty(locale, val)
+	}
 }
 
 func (m *Manager) activeManifestOverrides() map[string][]resolvedManifestOverride {
@@ -1292,6 +1320,10 @@ func (m *Manager) activeManifestOverrides() map[string][]resolvedManifestOverrid
 		}
 		canon, ok := i18n.ParseLocale(lc.Locale)
 		if !ok {
+			continue
+		}
+		privileged := isPrivilegedLocaleTrustRank(lc.TrustRank)
+		if !privileged && (canon == i18n.ZhCN || canon == i18n.EnUS) {
 			continue
 		}
 		packDir := dirs[lc.PluginID]
@@ -1328,8 +1360,9 @@ func (m *Manager) activeManifestOverrides() map[string][]resolvedManifestOverrid
 				out = make(map[string][]resolvedManifestOverride)
 			}
 			out[targetID] = append(out[targetID], resolvedManifestOverride{
-				locale: string(canon),
-				ov:     merged,
+				locale:     string(canon),
+				privileged: privileged,
+				ov:         merged,
 			})
 		}
 	}
@@ -1364,16 +1397,16 @@ func cloneSettingsSchemaWithOverrides(sc *SettingsSchema, list []resolvedManifes
 	}
 	for _, r := range list {
 		if v := r.ov.Fields["settings.title"]; v != "" {
-			cp.Title.Set(r.locale, v)
+			applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
 		}
 		for pk, prop := range cp.Properties {
 			changed := false
 			if v := firstNonEmptyField(r.ov.Fields, "setting."+pk+".title", pk+".title"); v != "" {
-				prop.Title.Set(r.locale, v)
+				applyLocalizedOverride(&prop.Title, r.locale, v, r.privileged)
 				changed = true
 			}
 			if v := firstNonEmptyField(r.ov.Fields, "setting."+pk+".description", pk+".description"); v != "" {
-				prop.Description.Set(r.locale, v)
+				applyLocalizedOverride(&prop.Description, r.locale, v, r.privileged)
 				changed = true
 			}
 			if changed {
@@ -1411,10 +1444,10 @@ func (m *Manager) LocalizePluginInfos(infos []PluginInfo) []PluginInfo {
 			cp.Description = cloneLocalizedText(info.Description)
 			for _, r := range list {
 				if r.ov.Name != "" {
-					cp.Name.Set(r.locale, r.ov.Name)
+					applyLocalizedOverride(&cp.Name, r.locale, r.ov.Name, r.privileged)
 				}
 				if r.ov.Description != "" {
-					cp.Description.Set(r.locale, r.ov.Description)
+					applyLocalizedOverride(&cp.Description, r.locale, r.ov.Description, r.privileged)
 				}
 			}
 			cp.Settings = cloneSettingsSchemaWithOverrides(info.Settings, list)
@@ -1437,7 +1470,7 @@ func (m *Manager) LocalizeMenus(items []MenuContribution) []MenuContribution {
 			cp.Title = cloneLocalizedText(it.Title)
 			for _, r := range list {
 				if v := firstNonEmptyField(r.ov.Fields, "menu."+it.ID+".title", "command."+it.Command+".title"); v != "" {
-					cp.Title.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
 				}
 			}
 		}
@@ -1459,7 +1492,7 @@ func (m *Manager) LocalizePanels(items []PanelContribution) []PanelContribution 
 			cp.Title = cloneLocalizedText(it.Title)
 			for _, r := range list {
 				if v := firstNonEmptyField(r.ov.Fields, "panel."+it.ID+".title"); v != "" {
-					cp.Title.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
 				}
 			}
 		}
@@ -1482,10 +1515,10 @@ func (m *Manager) LocalizeVMCards(items []VMCardContribution) []VMCardContributi
 			cp.Value = cloneLocalizedText(it.Value)
 			for _, r := range list {
 				if v := firstNonEmptyField(r.ov.Fields, "vmCard."+it.ID+".title"); v != "" {
-					cp.Title.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
 				}
 				if v := firstNonEmptyField(r.ov.Fields, "vmCard."+it.ID+".value"); v != "" {
-					cp.Value.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Value, r.locale, v, r.privileged)
 				}
 			}
 		}
@@ -1507,7 +1540,7 @@ func (m *Manager) LocalizeSettingsPages(items []SettingsPageContribution) []Sett
 			cp.Title = cloneLocalizedText(it.Title)
 			for _, r := range list {
 				if v := firstNonEmptyField(r.ov.Fields, "settingsPage."+it.ID+".title"); v != "" {
-					cp.Title.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
 				}
 			}
 		}
@@ -1530,10 +1563,10 @@ func (m *Manager) LocalizeStatusItems(items []StatusItemContribution) []StatusIt
 			cp.Tooltip = cloneLocalizedText(it.Tooltip)
 			for _, r := range list {
 				if v := firstNonEmptyField(r.ov.Fields, "statusItem."+it.ID+".text"); v != "" {
-					cp.Text.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Text, r.locale, v, r.privileged)
 				}
 				if v := firstNonEmptyField(r.ov.Fields, "statusItem."+it.ID+".tooltip"); v != "" {
-					cp.Tooltip.Set(r.locale, v)
+					applyLocalizedOverride(&cp.Tooltip, r.locale, v, r.privileged)
 				}
 			}
 		}
@@ -1559,6 +1592,7 @@ func (m *Manager) PluginL10nBundle(pluginID string, loc i18n.Locale) map[string]
 	}
 	cacheKey := pluginID + "\x00" + string(loc)
 	m.mu.RLock()
+	gen := m.l10nGen
 	if cached, ok := m.l10nCache[cacheKey]; ok {
 		m.mu.RUnlock()
 		if len(cached) == 0 {
@@ -1581,26 +1615,40 @@ func (m *Manager) PluginL10nBundle(pluginID string, loc i18n.Locale) map[string]
 	out := make(map[string]string)
 
 	var l10nRel string
-	if man, ok := m.registry.ManifestOf(pluginID); ok && man.L10n != "" {
-		l10nRel = strings.TrimSpace(man.L10n)
+	selfLocaleFiles := make(map[string]string)
+	if man, ok := m.registry.ManifestOf(pluginID); ok && strings.TrimSpace(man.L10n) != "" {
+		l10nRel = strings.Trim(strings.TrimSpace(man.L10n), "/")
+		if selfDir != "" && l10nRel != "" {
+			if fullL10n, err := safeJoin(selfDir, l10nRel); err == nil {
+				if entries, err := os.ReadDir(fullL10n); err == nil {
+					for _, ent := range entries {
+						if ent.IsDir() || !strings.HasSuffix(strings.ToLower(ent.Name()), ".json") {
+							continue
+						}
+						tagRaw := strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name()))
+						if canon, ok := i18n.ParseLocale(tagRaw); ok {
+							if _, exists := selfLocaleFiles[string(canon)]; !exists {
+								selfLocaleFiles[string(canon)] = l10nRel + "/" + ent.Name()
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	contribs := m.registry.Locales()
 	// Walk fallback chain from least specific to most specific so higher-priority hops win.
 	for idx := len(chain) - 1; idx >= 0; idx-- {
 		step := string(chain[idx])
-		if selfDir != "" && l10nRel != "" {
-			for _, candidate := range []string{
-				l10nRel + "/" + step + ".json",
-				l10nRel + "/" + strings.ToLower(step) + ".json",
-			} {
-				if loaded, err := loadLocaleJSONFile(selfDir, candidate); err == nil {
-					for k, v := range loaded {
-						if k != "" && v != "" {
-							out[k] = v
-						}
+		selfKeysThisStep := make(map[string]bool)
+		if rel, ok := selfLocaleFiles[step]; ok {
+			if loaded, err := loadLocaleJSONFile(selfDir, rel); err == nil {
+				for k, v := range loaded {
+					if k != "" && v != "" {
+						out[k] = v
+						selfKeysThisStep[k] = true
 					}
-					break
 				}
 			}
 		}
@@ -1608,42 +1656,55 @@ func (m *Manager) PluginL10nBundle(pluginID string, loc i18n.Locale) map[string]
 			if lc.Locale != step {
 				continue
 			}
+			privileged := isPrivilegedLocaleTrustRank(lc.TrustRank)
+			if !privileged && (step == string(i18n.ZhCN) || step == string(i18n.EnUS)) {
+				continue
+			}
 			ov, ok := lc.PluginOverrides[pluginID]
 			if !ok {
 				continue
+			}
+			applyMsg := func(k, v string) {
+				if k == "" || v == "" {
+					return
+				}
+				if !privileged && selfKeysThisStep[k] {
+					return
+				}
+				out[k] = v
 			}
 			packDir := dirs[lc.PluginID]
 			if packDir != "" && strings.TrimSpace(ov.MessagesFile) != "" {
 				if loaded, err := loadLocaleJSONFile(packDir, ov.MessagesFile); err == nil {
 					for k, v := range loaded {
-						if k != "" && v != "" {
-							out[k] = v
-						}
+						applyMsg(k, v)
 					}
 				}
 			}
 			for k, v := range ov.Messages {
-				if k != "" && v != "" {
-					out[k] = v
-				}
+				applyMsg(k, v)
 			}
 		}
 	}
 	m.mu.Lock()
-	if len(m.l10nCache) >= 512 {
-		clear(m.l10nCache)
+	if m.l10nGen == gen {
+		if len(m.l10nCache) >= 512 {
+			clear(m.l10nCache)
+		}
+		if len(out) == 0 {
+			m.l10nCache[cacheKey] = nil
+		} else {
+			stored := make(map[string]string, len(out))
+			for k, v := range out {
+				stored[k] = v
+			}
+			m.l10nCache[cacheKey] = stored
+		}
 	}
+	m.mu.Unlock()
 	if len(out) == 0 {
-		m.l10nCache[cacheKey] = nil
-		m.mu.Unlock()
 		return nil
 	}
-	stored := make(map[string]string, len(out))
-	for k, v := range out {
-		stored[k] = v
-	}
-	m.l10nCache[cacheKey] = stored
-	m.mu.Unlock()
 	return out
 }
 
@@ -1688,6 +1749,10 @@ func defaultLocaleLabel(code string) string {
 	default:
 		return code
 	}
+}
+
+func isPrivilegedLocaleTrustRank(rank int) bool {
+	return rank == 10 || rank == 20 || rank >= 50
 }
 
 func localeTrustRank(source SourceKind, trust TrustLevel) int {
@@ -1808,9 +1873,11 @@ func LoadStaticLocalePacks(dataRoot string) map[i18n.Locale]i18n.PluginCatalog {
 		}
 		entryHash := ""
 		if entryRel != "" {
-			if full, err := safeJoin(c.dir, entryRel); err == nil {
-				entryHash, _ = fileSHA256Hex(full)
+			full, err := safeJoin(c.dir, entryRel)
+			if err != nil {
+				continue
 			}
+			entryHash, _ = fileSHA256Hex(full)
 		}
 		if computeNeedsApproval(man, trust, c.rec.ApprovedPermissions, c.rec.ApprovedEntryHash, entryHash) {
 			continue
@@ -1846,6 +1913,9 @@ func LoadStaticLocalePacks(dataRoot string) map[i18n.Locale]i18n.PluginCatalog {
 	packs := make(map[i18n.Locale]i18n.PluginCatalog)
 	for _, it := range items {
 		canon := it.canon
+		if !isPrivilegedLocaleTrustRank(it.rank) && (canon == i18n.ZhCN || canon == i18n.EnUS) {
+			continue
+		}
 		lc := it.lc
 		cur, exists := packs[canon]
 		if !exists {
@@ -1857,15 +1927,7 @@ func LoadStaticLocalePacks(dataRoot string) map[i18n.Locale]i18n.PluginCatalog {
 		if fb, ok := i18n.ParseLocale(lc.Fallback); ok {
 			cur.Fallback = fb
 		}
-		if strings.TrimSpace(lc.BackendFile) != "" {
-			if loaded, err := loadLocaleJSONFile(it.dir, lc.BackendFile); err == nil {
-				for k, v := range loaded {
-					if k != "" && v != "" {
-						cur.Messages[k] = v
-					}
-				}
-			}
-		}
+		// Match ResolvedLocalePacks precedence: Files first, then BackendFile, then inline Backend.
 		for _, domKey := range []string{"native", "macosGlossary", "macos-glossary", "core"} {
 			if rel := strings.TrimSpace(lc.Files[domKey]); rel != "" {
 				if loaded, err := loadLocaleJSONFile(it.dir, rel); err == nil {
@@ -1877,13 +1939,21 @@ func LoadStaticLocalePacks(dataRoot string) map[i18n.Locale]i18n.PluginCatalog {
 				}
 			}
 		}
+		if strings.TrimSpace(lc.BackendFile) != "" {
+			if loaded, err := loadLocaleJSONFile(it.dir, lc.BackendFile); err == nil {
+				for k, v := range loaded {
+					if k != "" && v != "" {
+						cur.Messages[k] = v
+					}
+				}
+			}
+		}
 		for k, v := range lc.Backend {
 			if k != "" && v != "" {
 				cur.Messages[k] = v
 			}
 		}
-		hasHostContrib := len(cur.Messages) > 0 || strings.TrimSpace(lc.File) != "" || len(lc.Files) > 0 || len(lc.Messages) > 0
-		if hasHostContrib {
+		if len(cur.Messages) > 0 {
 			packs[canon] = cur
 		}
 	}

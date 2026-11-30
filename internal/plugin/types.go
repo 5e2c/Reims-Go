@@ -6,6 +6,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 
@@ -115,12 +116,47 @@ func (lt LocalizedText) Get(locale string) string {
 			}
 		}
 	}
-	for _, v := range lt.Extra {
-		if v != "" {
-			return v
+	if len(lt.Extra) > 0 {
+		keys := make([]string, 0, len(lt.Extra))
+		for k := range lt.Extra {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if v := lt.Extra[k]; v != "" {
+				return v
+			}
 		}
 	}
 	return ""
+}
+
+// SetIfEmpty assigns a localized value only when the target locale slot is empty.
+func (lt *LocalizedText) SetIfEmpty(locale, val string) {
+	if lt == nil || strings.TrimSpace(val) == "" {
+		return
+	}
+	canon, ok := i18n.ParseLocale(locale)
+	if !ok {
+		return
+	}
+	switch canon {
+	case i18n.ZhCN:
+		if lt.ZhCN == "" {
+			lt.ZhCN = val
+		}
+	case i18n.EnUS:
+		if lt.EnUS == "" {
+			lt.EnUS = val
+		}
+	default:
+		if lt.Extra[string(canon)] == "" {
+			if lt.Extra == nil {
+				lt.Extra = make(map[string]string)
+			}
+			lt.Extra[string(canon)] = val
+		}
+	}
 }
 
 // Set assigns a localized value for a canonical BCP-47 locale tag.
@@ -164,12 +200,7 @@ func (lt *LocalizedText) UnmarshalJSON(data []byte) error {
 			var extra map[string]string
 			if err := json.Unmarshal(v, &extra); err == nil {
 				for ek, ev := range extra {
-					if canon, ok := i18n.ParseLocale(ek); ok && ev != "" {
-						if out.Extra == nil {
-							out.Extra = make(map[string]string)
-						}
-						out.Extra[string(canon)] = ev
-					}
+					out.Set(ek, ev)
 				}
 			}
 			continue
@@ -178,19 +209,7 @@ func (lt *LocalizedText) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(v, &s); err != nil || s == "" {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(k)) {
-		case "zh-cn":
-			out.ZhCN = s
-		case "en-us":
-			out.EnUS = s
-		default:
-			if canon, ok := i18n.ParseLocale(k); ok {
-				if out.Extra == nil {
-					out.Extra = make(map[string]string)
-				}
-				out.Extra[string(canon)] = s
-			}
-		}
+		out.Set(k, s)
 	}
 	*lt = out
 	return nil

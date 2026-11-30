@@ -873,7 +873,7 @@ func (a *App) SetDataRoot(dir string) error {
 	curRuntimeChannel := a.cfg.RuntimeChannel
 	curMinToTray := a.cfg.MinimizeToTray
 	for _, v := range a.lastVMs {
-		if v.State == "running" {
+		if v.State == "running" || v.State == "starting" || v.State == "stopping" {
 			a.mu.Unlock()
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
 		}
@@ -886,7 +886,10 @@ func (a *App) SetDataRoot(dir string) error {
 		}
 	}
 
-	dir = filepath.Clean(strings.TrimSpace(dir))
+	dir = strings.TrimSpace(dir)
+	if dir != "" {
+		dir = filepath.Clean(dir)
+	}
 	if err := validateDataRoot(dir, loc); err != nil {
 		return err
 	}
