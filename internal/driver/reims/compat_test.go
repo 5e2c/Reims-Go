@@ -208,12 +208,17 @@ func TestDiskImportAndCoWArgs(t *testing.T) {
 	if NeedsDiskConversion(`D:\vms\disk.qcow2`) || NeedsDiskConversion(`D:\vms\disk.img`) {
 		t.Fatalf("did not expect .qcow2/.img to need conversion")
 	}
+	wantOpts := DefaultQCOW2CreateOptions().OptionString()
 	conv := strings.Join(BuildConvertToQCOW2Args("in.vmdk", "out.qcow2"), " ")
-	if conv != "convert -O qcow2 in.vmdk out.qcow2" {
+	if conv != "convert -O qcow2 -o "+wantOpts+" in.vmdk out.qcow2" {
 		t.Fatalf("BuildConvertToQCOW2Args = %q", conv)
 	}
 	cow := strings.Join(BuildCoWOverlayArgs("golden.qcow2", "cow-dev.qcow2"), " ")
-	if cow != "create -f qcow2 -b golden.qcow2 -F qcow2 cow-dev.qcow2" {
+	if cow != "create -f qcow2 -b golden.qcow2 -F qcow2 -o "+wantOpts+" cow-dev.qcow2" {
 		t.Fatalf("BuildCoWOverlayArgs = %q", cow)
+	}
+	cmp := strings.Join(BuildCompactDiskArgs("disk.qcow2", "disk.compact.tmp"), " ")
+	if cmp != "convert -p -f qcow2 -O qcow2 -o "+wantOpts+" disk.qcow2 disk.compact.tmp" {
+		t.Fatalf("BuildCompactDiskArgs = %q", cmp)
 	}
 }

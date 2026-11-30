@@ -97,4 +97,85 @@ func TestResizeAndCompactRealQemuImg(t *testing.T) {
 	if cmp.AfterBytes == 0 {
 		t.Fatalf("CompactDisk AfterBytes = 0")
 	}
+
+	// Verify non-default qcow2 options (cluster_size, lazy_refcounts, extended_l2)
+	// are preserved across both CompactDisk and CreateCoWOverlay.
+	customDisk := filepath.Join(dir, "custom.qcow2")
+	if out, err := exec.Command(qemuImg, "create", "-f", "qcow2",
+		"-o", "compat=1.1,cluster_size=131072,lazy_refcounts=on,extended_l2=on,refcount_bits=16",
+		customDisk, "64M").CombinedOutput(); err != nil {
+		t.Fatalf("create custom qcow2: %v (%s)", err, string(out))
+	}
+	beforeOpts, err := InspectQCOW2CreateOptions(context.Background(), qemuImg, nil, customDisk)
+	if err != nil {
+		t.Fatalf("InspectQCOW2CreateOptions(before): %v", err)
+	}
+	if beforeOpts.ClusterSize != 131072 || beforeOpts.LazyRefcounts == nil || !*beforeOpts.LazyRefcounts || beforeOpts.ExtendedL2 == nil || !*beforeOpts.ExtendedL2 {
+		t.Fatalf("unexpected beforeOpts: %+v", beforeOpts)
+	}
+
+	if _, err := CompactDisk(context.Background(), qemuImg, nil, customDisk, nil, nil); err != nil {
+		t.Fatalf("CompactDisk(custom): %v", err)
+	}
+	afterCompactOpts, err := InspectQCOW2CreateOptions(context.Background(), qemuImg, nil, customDisk)
+	if err != nil {
+		t.Fatalf("InspectQCOW2CreateOptions(after compact): %v", err)
+	}
+	if afterCompactOpts.OptionString() != beforeOpts.OptionString() {
+		t.Fatalf("CompactDisk lost qcow2 options:\n got  %s\n want %s", afterCompactOpts.OptionString(), beforeOpts.OptionString())
+	}
+
+	overlay := filepath.Join(dir, "custom-overlay.qcow2")
+	if err := CreateCoWOverlay(context.Background(), qemuImg, nil, customDisk, overlay, nil, nil); err != nil {
+		t.Fatalf("CreateCoWOverlay(custom): %v", err)
+	}
+	overlayOpts, err := InspectQCOW2CreateOptions(context.Background(), qemuImg, nil, overlay)
+	if err != nil {
+		t.Fatalf("InspectQCOW2CreateOptions(overlay): %v", err)
+	}
+	if overlayOpts.OptionString() != beforeOpts.OptionString() {
+		t.Fatalf("CreateCoWOverlay lost qcow2 options:\n got  %s\n want %s", overlayOpts.OptionString(), beforeOpts.OptionString())
+	}
+}
+
+func TestParseQCOW2CreateOptionsFromInfoJSON(t *testing.T) {
+	raw := []byte(`{
+		"format": "qcow2",
+		"cluster-size": 131072,
+		"format-specific": {
+			"type": "qcow2",
+			"data": {
+				"compat": "1.1",
+				"compression-type": "zstd",
+				"lazy-refcounts": true,
+				"refcount-bits": 16,
+				"extended-l2": true
+			}
+		}
+	}`)
+	opts, err := ParseQCOW2CreateOptionsFromInfoJSON(raw)
+	if err != nil {
+		t.Fatalf("ParseQCOW2CreateOptionsFromInfoJSON: %v", err)
+	}
+	want := "compat=1.1,cluster_size=131072,lazy_refcounts=on,extended_l2=on,refcount_bits=16,compression_type=zstd"
+	if got := opts.OptionString(); got != want {
+		t.Fatalf("OptionString() = %q, want %q", got, want)
+	}
+
+	// compat=0.10 must omit v3-only options.
+	v2 := QCOW2CreateOptions{
+		Compat:        "0.10",
+		ClusterSize:   65536,
+		LazyRefcounts: boolPtr(true),
+		ExtendedL2:    boolPtr(true),
+		RefcountBits:  16,
+	}
+	if got := v2.OptionString(); got != "compat=0.10,cluster_size=65536" {
+		t.Fatalf("compat=0.10 OptionString() = %q", got)
+	}
+
+	// Non-qcow2 format rejected.
+	if _, err := ParseQCOW2CreateOptionsFromInfoJSON([]byte(`{"format":"raw"}`)); err == nil {
+		t.Fatal("expected error for raw format")
+	}
 }
