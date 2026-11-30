@@ -120,6 +120,11 @@ func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, 
 	if err := d.prepareGuestLang(ctx, cfg, active, cur.Directory); err != nil {
 		return in, err
 	}
+	if reims.HasGuestToolsArgs(cur.ExtraArgs) && d.opts.PrepareGuestToolsImage != nil {
+		if err := d.opts.PrepareGuestToolsImage(name, cur.Directory); err != nil {
+			return in, fmt.Errorf("build Guest Tools disk image: %w", err)
+		}
+	}
 	d.prepareWHPXFallback(cfg, active, cur, rep, &in)
 	if err := d.prepareColdReboot(cfg, name, cur.Directory, rep, &in); err != nil {
 		return in, err

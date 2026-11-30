@@ -30,10 +30,11 @@ var ReimsMacOSCapabilities = []string{
 // ReimsMacOSDriver adapts internal/macos/reims into the generic driver.Driver interface
 // as the compiled-in `builtin.driver.reims-macos` extension (§3.2, §5.3).
 type Options struct {
-	OwnerID             string
-	WHPXFallbackEnabled func() bool
-	ColdRebootEnabled   func() bool
-	MigrateLedger       func(*plugin.ArgLedger)
+	OwnerID                string
+	WHPXFallbackEnabled    func() bool
+	ColdRebootEnabled      func() bool
+	MigrateLedger          func(*plugin.ArgLedger)
+	PrepareGuestToolsImage func(string, string) error
 }
 
 type ReimsMacOSDriver struct {

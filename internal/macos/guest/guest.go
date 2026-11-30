@@ -146,10 +146,11 @@ func Definition(ver string, cb builtin.HostCallbacks, desired bool) plugin.Plugi
 		Desired: desired,
 		Activate: func(ctx context.Context, sc *plugin.Scope) error {
 			drv := macosdriver.NewReimsMacOSDriver(cb.GetConfig, macosdriver.Options{
-				OwnerID:             ID,
-				WHPXFallbackEnabled: func() bool { return settingOn(cb, SettingWHPXFallback) },
-				ColdRebootEnabled:   func() bool { return settingOn(cb, SettingWin10ColdReboot) },
-				MigrateLedger:       func(l *plugin.ArgLedger) { MigrateLedger(l) },
+				OwnerID:                ID,
+				WHPXFallbackEnabled:    func() bool { return settingOn(cb, SettingWHPXFallback) },
+				ColdRebootEnabled:      func() bool { return settingOn(cb, SettingWin10ColdReboot) },
+				MigrateLedger:          func(l *plugin.ArgLedger) { MigrateLedger(l) },
+				PrepareGuestToolsImage: cb.BuildGuestToolsImage,
 			})
 			sc.Registry().RegisterGuestDriver(sc, IDDriver, drv)
 

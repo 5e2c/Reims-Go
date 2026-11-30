@@ -164,6 +164,7 @@ func (a *App) initPlugins() {
 		GuestToolsImg: func(vmName string) string {
 			return a.guestToolsImagePath(vmName)
 		},
+		BuildGuestToolsImage: a.buildGuestToolsImage,
 		OnInstallGuidesChanged: func() {
 			if a.ctx != nil {
 				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)

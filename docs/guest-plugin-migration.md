@@ -127,7 +127,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - `PluginRecord.VMSettings` 的键改为 `VMRef` 的规范字符串，随版本 v3 迁移：已有键全部归属 `builtin.driver.reims-macos`。
 - 界面进程交接参数增加驱动；只给名称且不重名时仍可用。
 
-**2b. 驱动自有准备与第三方意图分开（启动链路已落地，Guest Tools 拆分待完成）**
+**2b. 驱动自有准备与第三方意图分开（已落地）**
 
 - `Driver.Start` 改为接收启动请求：`VMRef`、第三方插件经 `vm.beforeStart` 给出的意图（参数片段、环境变量、启动后动作），以及日志输出。
 - 启动前检查（WHPX、运行时兼容）与启动准备由驱动自己完成。macOS 的离线辅助盘、恢复启动、引导语言、WHPX 兼容降级、Win10 冷重启、Guest Tools 辅助盘从 `vm.beforeStart` 移入 macOS 驱动的 `Start`，"先准备恢复环境，再写引导语言"的顺序由驱动保证。
@@ -135,11 +135,11 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - `vm.beforeStart` 只留给第三方插件，继续脱敏、限时、限参数族。驱动在完成全部第三方 Hook、无人否决之后才改动磁盘，因此不需要通用回滚：准备步骤保持可重复执行，任一步失败即中止启动并明确报错；用户选择恢复启动而准备失败时，不悄悄转为普通启动。
 - 特权按第 1 节的角色规则判定：驱动对自己的 VM 拥有完整参数控制；宿主内置插件保留现有白名单；其他插件按现有限制。
 
-**2c. 统一入口与职责拆分**
+**2c. 统一入口与职责拆分（入口、Guest Tools 镜像与调优归属已落地，vmstart 拆分待完成）**
 
 - 新增生命周期模块（暂名 `internal/lifecycle`），GUI 的 `StartVM` 与 CLI 的 `startVM` 都调用它，`startInWindow` 交给界面进程后同样进入它。宿主负责按 `VMRef` 解析驱动、串行化同一台 VM 的操作、派发事件（驱动 ID、运行时与能力取自该 VM）、任务与日志、进程退出监视。
 - **拆分 `vmstart`**：提交内存检查、P 核绑核、亲和性配置留在宿主；离线辅助盘、恢复标记与 OpenCore 相关步骤迁入 `internal/macos/`。
-- **拆分 Guest Tools**：传输、剪贴板与共享目录留在宿主（`guest-tools.transport` 服务），macOS 客体代理与辅助盘镜像（`BuildToolsDiskImage` 等）迁入 `internal/macos/`。
+- **拆分 Guest Tools**：传输、剪贴板与共享目录留在宿主（`guest-tools.transport` 服务），macOS 客体代理与辅助盘镜像（`BuildToolsDiskImage` 等）迁入 `internal/macos/`；镜像构建由 macOS 驱动在全部启动 Hook 通过后执行。
 - **拆分调优判定**：宿主只报告探测事实；驱动针对选中的 VM 结合运行时能力给出建议，设置页与实际启动共用同一份判定。`kernel-irqchip`、WHPX 兼容降级与冷重启补偿的策略归 macOS 驱动。
 
 **验收**

@@ -47,6 +47,26 @@ func (a *App) currentDataRoot() string {
 	return a.cfg.DataRoot
 }
 
+func (a *App) evaluateOptimizations(rep host.Report) []host.Optimization {
+	core := host.EvaluateCoreOptimizations(rep)
+	a.mu.Lock()
+	router := a.driverRouter
+	a.mu.Unlock()
+	var extra []host.Optimization
+	if router != nil {
+		for _, drv := range router.Drivers() {
+			if advisor, ok := drv.(driver.OptimizationAdvisor); ok {
+				extra = append(extra, advisor.EvaluateOptimizations(context.Background(), rep)...)
+			}
+		}
+	}
+	if len(core) == 0 {
+		return extra
+	}
+	out := append([]host.Optimization{core[0]}, extra...)
+	return append(out, core[1:]...)
+}
+
 func (a *App) StartVM(name string) error { return a.StartVMWithDriver("", name) }
 
 func (a *App) StartVMWithDriver(driverID, name string) error {

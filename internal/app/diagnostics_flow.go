@@ -130,17 +130,10 @@ func (a *App) ExportDiagnostics(name string) (string, error) {
 	a.mu.Unlock()
 
 	rep := host.Inspect(cfgCopy.DataRoot)
-	var active *rt.Installed
-	var patchNames []string
-	if inst, err := rt.ResolveActive(&cfgCopy); err == nil {
-		active = inst
-		for _, p := range inst.Manifest.Patches {
-			patchNames = append(patchNames, p.Name)
-		}
-	}
+	active, _ := rt.ResolveActive(&cfgCopy)
 	bundle := diagnosticsBundle{
 		HostReport:        rep,
-		Optimizations:     host.EvaluateOptimizations(rep, patchNames),
+		Optimizations:     a.evaluateOptimizations(rep),
 		Runtime:           active,
 		AppLogs:           appLogs,
 		PluginDiagnostics: a.collectPluginDiagnostics(context.Background(), name),

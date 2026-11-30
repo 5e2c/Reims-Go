@@ -97,7 +97,7 @@ flowchart TB
 ### 4.4 宿主机体检与硬件调优
 - **免提权 WHPX 检测**：通过 `WinHvPlatform.dll`（`WHvGetCapability`）与系统功能查询判断状态，仅在缺失且用户确认时通过 `ShellExecuteW(..., "runas", ...)` 触发 UAC 启用。
 - **提交内存预检**：通过 `GlobalMemoryStatusEx` 检查可用提交内存（`AvailPageFile`），因为 QEMU 在 Windows 上会一次性提交整块客体内存；建机时推荐安全档位，启动前余量不足时提前拦截。
-- **GPU 与大小核**：扫描注册表 Vulkan ICD 并过滤虚拟显示适配器；解析 `GetLogicalProcessorInformationEx` 识别 P / E / LP-E 三层混合核心，支持按 VM 实时调整进程亲和性，避免超售卡顿。
+- **GPU 与大小核**：扫描注册表 Vulkan ICD 并过滤虚拟显示适配器；解析 `GetLogicalProcessorInformationEx` 识别 P / E / LP-E 三层混合核心，支持按 VM 实时调整进程亲和性，避免超售卡顿。宿主只评估通用硬件事实；`kernel_irqchip`、冷重启等 macOS/WHPX 建议由所属驱动的 `driver.OptimizationAdvisor` 提供，与启动准备共用运行时判定。
 
 ### 4.5 应用内更新
 - 界面启动后检查一次新版本，之后每 6 小时检查一次（后端缓存 10 分钟），只看 `vX.Y.Z` 正式版，忽略草稿与预发布。有新版本时侧栏顶部显示更新胶囊卡片，关于页提供同样的操作。

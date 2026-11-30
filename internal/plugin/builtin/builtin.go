@@ -51,6 +51,7 @@ type HostCallbacks struct {
 	CancelColdReboot       func(vmName string)
 	VMSharedDir            func(vmName string) string
 	GuestToolsImg          func(vmName string) string
+	BuildGuestToolsImage   func(vmName, vmDir string) error
 	OnInstallGuidesChanged func()
 	SyncInstallGuides      func()
 	// GetSetting returns a saved plugin setting value (empty vmName = app scope).
@@ -177,18 +178,14 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 					}
 					if reims.HasGuestToolsArgs(p.ExtraArgs) && cb.GuestToolsImg != nil && err == nil {
 						imgPath := cb.GuestToolsImg(p.VMName)
-						if bErr := guesttools.BuildToolsDiskImage(imgPath, gtCfg); bErr == nil {
-							tokens := plugin.SplitShellTokens(reims.MergeGuestToolsArgs("", imgPath))
-							intent.Args = append(intent.Args, plugin.ArgFragment{
-								PluginID: IDGuestTools,
-								Key:      "reimstools",
-								Tokens:   tokens,
-								Builtin:  true,
-								Priority: 80,
-							})
-						} else {
-							intent.Warnings = append(intent.Warnings, "guest tools image skipped: "+bErr.Error())
-						}
+						tokens := plugin.SplitShellTokens(reims.MergeGuestToolsArgs("", imgPath))
+						intent.Args = append(intent.Args, plugin.ArgFragment{
+							PluginID: IDGuestTools,
+							Key:      "reimstools",
+							Tokens:   tokens,
+							Builtin:  true,
+							Priority: 80,
+						})
 					} else if !reims.HasGuestToolsArgs(p.ExtraArgs) {
 						intent.ClearKeys = append(intent.ClearKeys, "reimstools")
 					}

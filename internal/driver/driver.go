@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/plugin"
 )
 
@@ -123,6 +124,12 @@ type Driver interface {
 	Start(ctx context.Context, req StartRequest) (StartResult, error)
 	Stop(ctx context.Context, name string, force bool, stdout, stderr io.Writer) error
 	Delete(ctx context.Context, name string, keepFiles bool, stdout, stderr io.Writer) error
+}
+
+// OptimizationAdvisor lets a driver add guest/runtime-specific recommendations
+// to the host's generic facts. Startup preparation remains in the same driver.
+type OptimizationAdvisor interface {
+	EvaluateOptimizations(context.Context, host.Report) []host.Optimization
 }
 
 // ActionDriver is an optional interface for driver-specific commands (snapshots,

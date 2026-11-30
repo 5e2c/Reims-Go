@@ -33,6 +33,20 @@ func (a *App) guestToolsImagePath(name string) string {
 	return filepath.Join(cacheDir, "reims-go", "guest-tools", name+"-tools.img")
 }
 
+// buildGuestToolsImage runs in the macOS driver after all start hooks pass.
+func (a *App) buildGuestToolsImage(vmName, vmDir string) error {
+	_, port, _, err := a.startGuestToolsServer()
+	if err != nil {
+		return err
+	}
+	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, vmName, a.vmSharedDir(vmName), port)
+	if err != nil {
+		return err
+	}
+	cfg = validatedDriveConfig(cfg)
+	return guesttools.BuildToolsDiskImage(a.guestToolsImagePath(vmName), cfg)
+}
+
 // startGuestToolsServer starts the shared localhost HTTP bridge once. Only the
 // Guest Tools plugin and the no-plugin-manager fallback may call it; created
 // reports whether this call made a new server.

@@ -675,13 +675,7 @@ func (a *App) GetState() AppState {
 	// start/stop/delete) instead of another `reims-ctl list` per refresh.
 	vms, _ := a.polledVMs(context.Background())
 
-	var activePatches []string
-	if active != nil {
-		for _, p := range active.Manifest.Patches {
-			activePatches = append(activePatches, p.Name)
-		}
-	}
-	opts := host.EvaluateOptimizations(rep, activePatches)
+	opts := a.evaluateOptimizations(rep)
 
 	a.mu.Lock()
 	mgr := a.pluginMgr
