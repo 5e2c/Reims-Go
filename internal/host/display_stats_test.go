@@ -139,6 +139,32 @@ func TestRecommendDisplayPresets(t *testing.T) {
 	}
 }
 
+func TestShouldUseFixedGuestMode(t *testing.T) {
+	uhd := &DisplayInfo{Width: 3840, Height: 2160, ScalePct: 150, WorkWidth: 3840, WorkHeight: 2088, Primary: true}
+	cases := []struct {
+		name       string
+		borderless bool
+		res        string
+		primary    *DisplayInfo
+		want       bool
+	}{
+		{"fullscreen 4K 1.5x supersampled", true, "5120x2880", uhd, true},
+		{"fullscreen 4K native stays 1:1", true, "3840x2160", uhd, false},
+		{"fullscreen 4K upscaled 1440p", true, "2560x1440", uhd, true},
+		{"windowed fits monitor", false, "3200x1800", uhd, false},
+		{"windowed exceeds monitor supersampled", false, "5120x2880", uhd, true},
+		{"invalid resolution", true, "bad", uhd, false},
+		{"fullscreen unknown display", true, "5120x2880", nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ShouldUseFixedGuestMode(tc.borderless, tc.res, tc.primary); got != tc.want {
+				t.Fatalf("ShouldUseFixedGuestMode(%v, %q) = %v, want %v", tc.borderless, tc.res, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestInspectDiskUsageQCOW2(t *testing.T) {
 	tmp := t.TempDir()
 	qcow := filepath.Join(tmp, "disk.qcow2")

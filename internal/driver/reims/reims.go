@@ -24,6 +24,9 @@ type Client struct {
 	Binary string
 	Env    []string
 	Locale i18n.Locale
+
+	probeGPUs func() []host.GPUInfo
+	statFile  func(string) (os.FileInfo, error)
 }
 
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {

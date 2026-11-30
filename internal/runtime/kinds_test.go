@@ -39,6 +39,10 @@ func TestKindRegistryAndCapabilities(t *testing.T) {
 	if !m.HasCapability("nested-virt-nonfatal") || !m.HasCapability("win10-startup-ipis") {
 		t.Fatalf("expected inferred capabilities, got %v", m.EffectiveCapabilities())
 	}
+	fixedModeM := Manifest{Patches: []Patch{{Name: "reims-vgpu-display-fixed-mode.patch"}}}
+	if !fixedModeM.HasCapability("display-fixed-mode") {
+		t.Fatalf("expected display-fixed-mode capability, got %v", fixedModeM.EffectiveCapabilities())
+	}
 
 	// Buggy p2/p3 win32-unicode-input patch hash (issue #14) and empty hash must
 	// not advertise the win32-unicode-input capability; fixed patch hashes and

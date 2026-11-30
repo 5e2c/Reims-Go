@@ -167,6 +167,8 @@ func (m Manifest) EffectiveCapabilities() []string {
 			if sha := strings.TrimSpace(p.SHA256); sha != "" && !strings.EqualFold(sha, buggyWin32UnicodeInputPatchSHA256) {
 				add("win32-unicode-input")
 			}
+		case strings.Contains(low, "display-fixed-mode"):
+			add("display-fixed-mode")
 		}
 	}
 	return out

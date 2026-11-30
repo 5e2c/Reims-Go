@@ -188,3 +188,60 @@ func RecommendDisplayPresets(primary *DisplayInfo) ([]DisplayPreset, string) {
 	out[rec].Recommended = true
 	return out, out[rec].Resolution
 }
+
+// ParseResolution parses "WxH" or "W×H" (ignoring surrounding spaces).
+func ParseResolution(raw string) (w, h int, ok bool) {
+	var x rune
+	for _, r := range raw {
+		if r == 'x' || r == 'X' || r == '×' {
+			x = r
+			break
+		}
+	}
+	if x == 0 {
+		return 0, 0, false
+	}
+	var rw, rh int
+	n, err := fmt.Sscanf(raw, "%d"+string(x)+"%d", &rw, &rh)
+	if err != nil || n != 2 || rw <= 0 || rh <= 0 {
+		return 0, 0, false
+	}
+	return rw, rh, true
+}
+
+// ShouldUseFixedGuestMode reports whether reims-vgpu should decouple the
+// guest's display mode from the window's physical pixels
+// (REIMS_VGPU_WINDOW_FIXED_MODE=1).
+//
+//   - In borderless fullscreen: enabled whenever the configured resolution
+//     differs from the primary monitor's native pixels (e.g. 5120x2880 HiDPI
+//     1.5x supersampled onto a 3840x2160 monitor, or 2560x1440 1x upscaled).
+//     Matching the native monitor stays on the zero-copy 1:1 path.
+//   - In windowed mode: enabled when the configured resolution exceeds the
+//     monitor's usable work area (e.g. 5120x2880 supersampled in a window).
+func ShouldUseFixedGuestMode(borderless bool, resolution string, primary *DisplayInfo) bool {
+	w, h, ok := ParseResolution(resolution)
+	if !ok {
+		return false
+	}
+	if borderless {
+		if primary == nil || primary.Width <= 0 || primary.Height <= 0 {
+			return true
+		}
+		return w != primary.Width || h != primary.Height
+	}
+	if primary == nil || primary.Width <= 0 || primary.Height <= 0 {
+		return false
+	}
+	scale := primary.ScalePct
+	if scale <= 0 {
+		scale = 100
+	}
+	usableW, usableH := primary.WorkWidth, primary.WorkHeight
+	if usableW <= 0 || usableH <= 0 {
+		usableW = primary.Width
+		usableH = primary.Height - defaultTaskbarPoints*scale/100
+	}
+	usableH -= windowTitleBarPoints * scale / 100
+	return w > usableW || h > usableH
+}

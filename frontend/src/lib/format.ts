@@ -247,6 +247,95 @@ export function recommendedDisplayPresets(host: HostReport): DisplayPreset[] {
   return DEFAULT_DISPLAY_PRESETS
 }
 
+export interface FullscreenDisplayPreset extends DisplayPreset {
+  native?: boolean
+  scaleBadge?: string
+}
+
+/**
+ * Resolution presets for borderless fullscreen mode, decoupled from the host
+ * monitor's physical pixels (requires runtime with display-fixed-mode patch
+ * for non-native sizes). On a 4K screen, 5120x2880 renders 2x HiDPI and
+ * downscales to 3840x2160 for a crisp 1.5x ("looks like 2560x1440") desktop.
+ */
+export function fullscreenDisplayPresets(host: HostReport): FullscreenDisplayPreset[] {
+  const d = host.primary_display
+  if (!d || d.width <= 0 || d.height <= 0) {
+    return [
+      { resolution: '5120x2880', label: '5120 × 2880', hidpi: true, scaleBadge: '1.5×' },
+      { resolution: '3840x2160', label: '3840 × 2160', hidpi: true, native: true, recommended: true },
+      { resolution: '2560x1440', label: '2560 × 1440', hidpi: false },
+    ]
+  }
+  const w = d.width
+  const h = d.height
+  const scalePct = d.scale_pct || 100
+  const align16 = (n: number) => Math.max(16, Math.floor(n / 16) * 16)
+  const align2 = (n: number) => Math.max(2, Math.floor(n / 2) * 2)
+  const out: FullscreenDisplayPreset[] = []
+  const seen = new Set<string>()
+  const push = (p: FullscreenDisplayPreset) => {
+    if (!seen.has(p.resolution)) {
+      seen.add(p.resolution)
+      out.push(p)
+    }
+  }
+
+  // 1.5× HiDPI supersampling for ~4K+ displays (e.g. 3840×2160 -> 5120×2880,
+  // 3840×2400 -> 5120×3200; macOS renders 2× HiDPI = looks like 2560×1440 / 1600).
+  if (w >= 3200) {
+    const sw = align16((w * 4) / 3)
+    const sh = align2((h * 4) / 3)
+    if (sw <= 5120 && sh <= 3200 && (sw !== w || sh !== h)) {
+      push({
+        resolution: `${sw}x${sh}`,
+        label: `${sw} × ${sh}`,
+        hidpi: true,
+        scaleBadge: '1.5×',
+        recommended: scalePct >= 125 && scalePct < 175,
+      })
+    }
+  } else if (w >= 1920) {
+    // Supersampled 2× HiDPI for 1080p / 1440p displays (capped at 5120×3200;
+    // on 2560×1440, 3840×2160 gives crisp "looks like 1920×1080").
+    const factor = w <= 1920 ? 2 : 1.5
+    const sw = Math.min(5120, align16(w * factor))
+    const sh = Math.min(3200, align2((sw * h) / w))
+    if (sw >= 3840 && sh >= 2160 && (sw !== w || sh !== h)) {
+      push({
+        resolution: `${sw}x${sh}`,
+        label: `${sw} × ${sh}`,
+        hidpi: true,
+      })
+    }
+  }
+
+  // Native 1:1 monitor resolution (zero-copy blit path).
+  const nativeRecommended = !out.some((p) => p.recommended)
+  push({
+    resolution: `${w}x${h}`,
+    label: `${w} × ${h}`,
+    hidpi: !!host.fullscreen_hidpi,
+    native: true,
+    recommended: nativeRecommended,
+  })
+
+  // 1× scaled option for 4K+ monitors (e.g. 2560×1440 on 4K = 1.5× logical size without HiDPI).
+  if (w >= 3840) {
+    const lw = align16((w * 2) / 3)
+    const lh = align2((h * 2) / 3)
+    if (lw >= 1920 && lh >= 1080) {
+      push({
+        resolution: `${lw}x${lh}`,
+        label: `${lw} × ${lh}`,
+        hidpi: false,
+      })
+    }
+  }
+
+  return out
+}
+
 export function recommendedResolution(host: HostReport): string {
   if (host.recommended_resolution) return host.recommended_resolution
   const rec = recommendedDisplayPresets(host).find((p) => p.recommended)
