@@ -41,6 +41,7 @@
 - 持续跟进上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 的 Windows 图形与窗口改进（热切全屏、无黑边窗口缩放、原生 Windows Vulkan 后端、首帧延迟优化、自由指针 `Win → Command` 映射），合入后经 `alpha` 冒烟升级至 `stable`（跟踪明细见 [patches/README.md](../patches/README.md)）。
 - 推动当前本地兼容性补丁上游化，并逐步清零 `patches/` 队列。
 - 在真实宿主完成长时间开发负载验证（编译、浏览器、多任务、图文剪贴板、WebDAV 挂载、Windows 盘符只读共享、音频/麦克风与休眠唤醒恢复）。
+- 修复 WebDAV 共享目录可经 Junction 逃逸的路径校验缺陷，并把共享目录与只读盘统一到基于 `os.Root` 的路径安全层；随后按测量结果推进小文件 I/O 优化。
 
 ### 3. 恢复点与磁盘操作可靠性
 - 对停机恢复点（创建/回滚/删除）、CoW 派生启动、大容量 VMDK 转换以及停机扩容/空间回收完成真机中断与边界测试，确保空间不足或中途中断不会破坏原盘与 backing file 链。
