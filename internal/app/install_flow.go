@@ -189,19 +189,15 @@ func (a *App) DownloadAndAttachOnlineRecovery(name, version string) (string, err
 		base = context.Background()
 	}
 	ctx, cancel := context.WithCancel(base)
-	id := tasks.start("recovery-download", name, "", cancel)
+	id := tasks.start("recovery-download", name, name, cancel)
 	a.emitLog(name, "Downloading Apple online recovery image (~1 GB) for "+name+"...")
 	go func() {
 		defer cancel()
-		res, err := ic.DownloadOnline(ctx, v, func(u installer.Update) {
-			switch u.Kind {
-			case installer.KindStep, installer.KindNote:
-				a.emitLog(name, u.Message)
-			}
-			tasks.update(id, u)
+		res, err := a.ensureInstallerForTask(ctx, id, "recovery-download", name, "online", v, func(dlCtx context.Context, onUpdate func(installer.Update)) (*installer.Result, error) {
+			return ic.DownloadOnline(dlCtx, v, onUpdate)
 		})
 		if err != nil {
-			if ctx.Err() != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				a.emitLog(name, "Online recovery download paused; starting again continues where it stopped")
 				tasks.finish(id, "", context.Canceled)
 			} else {

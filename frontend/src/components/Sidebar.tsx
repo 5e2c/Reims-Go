@@ -189,7 +189,7 @@ export const Sidebar: React.FC<Props> = ({
             tr('sidebarInstallers'),
             <Download size={13} />,
             'nav-icon-installers',
-            downloading ? tr('state_starting') : '',
+            downloading ? tr('installersDownloading') : '',
             downloading ? 'busy' : null,
           )}
           {navBtn(

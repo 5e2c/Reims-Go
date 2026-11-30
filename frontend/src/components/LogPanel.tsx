@@ -1,8 +1,8 @@
-import { AlertTriangle, ArrowDown, ChevronDown, ChevronUp, Copy, Eraser, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ChevronDown, ChevronUp, Copy, Eraser, LoaderCircle, Pause, RefreshCw, X } from 'lucide-react'
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { LogLine } from '../lib/logs'
-import { taskDetail, taskTitle } from '../lib/tasks'
+import { taskDetail, taskInstallerPhase, taskStopAction, taskTitle } from '../lib/tasks'
 import { HostReport, Locale, Task } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 
@@ -188,7 +188,13 @@ export const LogPanel: React.FC<Props> = ({
       <div className="logbar rg-p-statusbar">
         {task ? (
           <>
-            <Tip label={[task.step, taskDetail(task)].filter(Boolean).join(' · ') || taskTitle(locale, task)} side="top">
+            <Tip
+              label={[
+                taskInstallerPhase(task) === 'queued' ? tr('installersQueuedDesc') : task.step,
+                taskDetail(task),
+              ].filter(Boolean).join(' · ') || taskTitle(locale, task)}
+              side="top"
+            >
               <span className="task" tabIndex={0}>
                 <LoaderCircle size={14} className="spin" aria-hidden="true" />
                 <span className="task-label">
@@ -204,9 +210,18 @@ export const LogPanel: React.FC<Props> = ({
                 )}
               </span>
             </Tip>
-            {task.cancelable && (
-              <IconButton small tipSide="top" label={tr('pauseDownload')} icon={<Pause size={14} />} onClick={() => onCancelTask(task.id)} />
-            )}
+            {task.cancelable && (() => {
+              const stop = taskStopAction(locale, task)
+              return (
+                <IconButton
+                  small
+                  tipSide="top"
+                  label={stop.label}
+                  icon={stop.kind === 'cancel' ? <X size={14} /> : <Pause size={14} />}
+                  onClick={() => onCancelTask(task.id)}
+                />
+              )
+            })()}
           </>
         ) : host ? (
           // Host at a glance: a problem first (only when there is one), then

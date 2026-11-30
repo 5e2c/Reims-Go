@@ -301,6 +301,9 @@ export namespace app {
 	    kind: string;
 	    subject: string;
 	    vm?: string;
+	    installer_kind?: string;
+	    installer_version?: string;
+	    installer_phase?: string;
 	    step: string;
 	    done: number;
 	    total: number;
@@ -323,6 +326,9 @@ export namespace app {
 	        this.kind = source["kind"];
 	        this.subject = source["subject"];
 	        this.vm = source["vm"];
+	        this.installer_kind = source["installer_kind"];
+	        this.installer_version = source["installer_version"];
+	        this.installer_phase = source["installer_phase"];
 	        this.step = source["step"];
 	        this.done = source["done"];
 	        this.total = source["total"];

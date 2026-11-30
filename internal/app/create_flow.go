@@ -46,6 +46,37 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		a.emitLog(opts.Name, "Removed unfinished directory from an earlier interrupted create: "+removed)
 	}
 
+	// Ensure any requested macOS installer is downloaded via installer.Client
+	// before invoking reims-ctl create, so the Installers page, sidebar, and
+	// concurrent downloads share live byte progress, queueing and deduplication.
+	// reims-ctl create checks the same shared installers directory and reuses
+	// the completed image without downloading again.
+	if dlKind, dlVersion := createInstallerTarget(opts); dlKind != "" {
+		ic := installer.NewClient(&cfgCopy, *active)
+		cached, _ := ic.ListCached()
+		if installerDownloads.hasActive(dlKind, dlVersion) || !hasCompleteCachedInstaller(cached, dlKind, dlVersion) {
+			res, derr := a.ensureInstallerForTask(ctx, taskID, "vm-create", opts.Name, dlKind, dlVersion, func(dlCtx context.Context, onUpdate func(installer.Update)) (*installer.Result, error) {
+				if dlKind == "offline" {
+					return ic.DownloadOffline(dlCtx, dlVersion, onUpdate)
+				}
+				return ic.DownloadOnline(dlCtx, dlVersion, onUpdate)
+			})
+			if derr != nil {
+				if errors.Is(derr, context.Canceled) || ctx.Err() != nil {
+					finishTask(context.Canceled)
+					a.emitLog(opts.Name, "Create canceled.")
+					return context.Canceled
+				}
+				finishTask(derr)
+				a.emitLog(opts.Name, "Create error: "+derr.Error())
+				return derr
+			}
+			if res != nil && res.Image != "" {
+				a.emitLog(opts.Name, "Installer ready: "+res.Image)
+			}
+		}
+	}
+
 	// Pre-fetch OcBinaryData with an idle-read timeout so slow GitHub links do
 	// not trigger reims-util's 180s HTTP-200 truncate-and-restart loop.
 	if installer.ShouldPrefetchOcBinaryData(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
@@ -58,10 +89,10 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 			tasks.update(taskID, u)
 		})
 		if perr != nil {
-			if errors.Is(perr, context.Canceled) {
-				finishTask(perr)
+			if errors.Is(perr, context.Canceled) || ctx.Err() != nil {
+				finishTask(context.Canceled)
 				a.emitLog(opts.Name, "Create canceled.")
-				return perr
+				return context.Canceled
 			}
 			a.emitLog(opts.Name, "Pre-fetch OpenCore resources skipped (reims-ctl will retry): "+perr.Error())
 		}
@@ -75,8 +106,15 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		a.emitLog(opts.Name, fmt.Sprintf("Converting %s to qcow2 via qemu-img...", filepath.Base(opts.Disk)))
 		env := rt.BuildChildEnv(&cfgCopy, *active)
 		if cerr := reims.ConvertDiskToQCOW2(ctx, active.QemuImgPath(), env, opts.Disk, convertedTmp, w, w); cerr != nil {
+			if ctx.Err() != nil {
+				cerr = context.Canceled
+			}
 			finishTask(cerr)
-			a.emitLog(opts.Name, "Disk conversion error: "+cerr.Error())
+			if errors.Is(cerr, context.Canceled) {
+				a.emitLog(opts.Name, "Create canceled.")
+			} else {
+				a.emitLog(opts.Name, "Disk conversion error: "+cerr.Error())
+			}
 			return cerr
 		}
 		opts.Disk = convertedTmp
@@ -85,8 +123,15 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 
 	err = c.Create(ctx, opts, w, w)
 	if err != nil {
+		if ctx.Err() != nil {
+			err = context.Canceled
+		}
 		finishTask(err)
-		a.emitLog(opts.Name, "Create error: "+err.Error())
+		if errors.Is(err, context.Canceled) {
+			a.emitLog(opts.Name, "Create canceled.")
+		} else {
+			a.emitLog(opts.Name, "Create error: "+err.Error())
+		}
 		return err
 	}
 	if postSet, ok := reims.PostCreateSetOpts(opts); ok {
@@ -138,4 +183,21 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		return a.StartVM(opts.Name)
 	}
 	return nil
+}
+
+func createInstallerTarget(opts reims.CreateOpts) (kind, version string) {
+	if strings.TrimSpace(opts.Disk) != "" || strings.TrimSpace(opts.Installer) != "" {
+		return "", ""
+	}
+	if opts.SourceMode == "disk" || opts.SourceMode == "installer" {
+		return "", ""
+	}
+	v := strings.TrimSpace(opts.MacOS)
+	if v == "" {
+		return "", ""
+	}
+	if opts.Offline || opts.SourceMode == "offline" {
+		return "offline", v
+	}
+	return "online", v
 }
