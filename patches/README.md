@@ -34,7 +34,7 @@
 ### 1. `reims-vgpu-win32-unicode-input.patch`
 - **目标**：`steelbrain/reims-vgpu`（`crates/reims-vgpu-window`：`native/windows.rs`、`native/sdl_thread/ui.rs`）
 - **根因**：SDL3 窗口层未启用文本输入且仅转发 `0x04..=0xE7` 物理扫描码，扫描码为 0 的 `VK_PACKET` 及 `WM_CHAR`/`WM_UNICHAR`/`WM_IME_CHAR`（宿主机 IME、中文、语音与远程输入）全部被丢弃。
-- **最小修复**：仅在检测到 `REIMS_GO_INPUT_URL`（限定回环地址）时挂接 `SDL_SetWindowsMessageHook` 异步转发非物理字符，对物理键码路径零影响。
+- **最小修复**：仅在检测到 `REIMS_GO_INPUT_URL`（限定回环地址）时挂接 `SDL_SetWindowsMessageHook` 异步转发非物理字符；对 `WM_CHAR` 按 `lParam` 硬件扫描码（`scan_code == 0`）过滤（不比对 `msg.time`，避免 `TranslateMessage` 写入当前 `GetTickCount()` 导致物理按键被二次转发），对物理键码路径零影响。
 
 ### 2. `reims-ctl-win32-random-bytes.patch`
 - **目标**：`steelbrain/reims-vgpu`（`crates/reims-ctl/src/vm.rs:849-864`）

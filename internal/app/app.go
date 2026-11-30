@@ -1400,8 +1400,10 @@ func (a *App) StartVM(name string) error {
 		}
 	} else {
 		a.syncGuestTools(c, name, &curDetail)
-		if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
-			c.Env = append(c.Env, env...)
+		if prep.Runtime.Manifest.HasCapability("win32-unicode-input") {
+			if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
+				c.Env = append(c.Env, env...)
+			}
 		}
 		prep.Prepare(context.Background(), name, rep, &curDetail)
 		if rep.NeedsColdRebootWorkaround {

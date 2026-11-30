@@ -37,7 +37,7 @@ index cc456c5..4ce46a6 100644
  };
  use windows_sys::Win32::Foundation::{FALSE, HWND, RPC_E_CHANGED_MODE, S_FALSE, S_OK, TRUE};
  use windows_sys::Win32::System::Com::{
-@@ -62,6 +69,198 @@ use crate::capture::HostOs;
+@@ -62,6 +69,203 @@ use crate::capture::HostOs;
  /// The OS whose names the title gives the release chord's keys: Ctrl+Alt+Win (the module doc).
  pub(super) const HOST_OS: HostOs = HostOs::Windows;
  
@@ -51,9 +51,9 @@ index cc456c5..4ce46a6 100644
 +    /// WPARAM.
 +    w_param: usize,
 +    /// LPARAM.
-+    _l_param: isize,
++    l_param: isize,
 +    /// Message timestamp (GetMessageTime).
-+    time: u32,
++    _time: u32,
 +    /// Cursor position (POINT).
 +    _pt: [i32; 2],
 +}
@@ -81,8 +81,6 @@ index cc456c5..4ce46a6 100644
 +thread_local! {
 +    /// Whether the most recent WM_KEYDOWN was unmapped (VK_PACKET or VK_PROCESSKEY).
 +    static LAST_KEY_UNMAPPED: Cell<bool> = const { Cell::new(false) };
-+    /// Timestamp of the most recent normal WM_KEYDOWN that SDL translates to a USB key.
-+    static LAST_MAPPED_KEY_TIME: Cell<u32> = const { Cell::new(0) };
 +}
 +
 +/// Parses a loopback http://127.0.0.1:<port><path> endpoint from REIMS_GO_INPUT_URL.
@@ -148,20 +146,27 @@ index cc456c5..4ce46a6 100644
 +    match msg.message {
 +        WM_KEYDOWN | WM_SYSKEYDOWN => {
 +            let vk = (msg.w_param & 0xFFFF) as u16;
-+            if vk == VK_PACKET || vk == VK_PROCESSKEY {
-+                LAST_KEY_UNMAPPED.set(true);
-+            } else {
-+                LAST_KEY_UNMAPPED.set(false);
-+                LAST_MAPPED_KEY_TIME.set(msg.time);
++            LAST_KEY_UNMAPPED.set(vk == VK_PACKET || vk == VK_PROCESSKEY);
++            true
++        }
++        WM_CHAR => {
++            let unit = (msg.w_param & 0xFFFF) as u16;
++            let scan_code = (msg.l_param.cast_unsigned() >> 16) & 0xFF;
++            // Any WM_CHAR carrying a hardware scan code came from TranslateMessage on
++            // a physical WM_KEYDOWN that SDL already forwarded as a USB HID key.
++            // Never compare msg.time against WM_KEYDOWN.time: TranslateMessage stamps
++            // WM_CHAR with the current GetTickCount(), not the keydown's time.
++            let non_physical = scan_code == 0
++                && (LAST_KEY_UNMAPPED.get() || unit >= 0x80 || msg.l_param == 0);
++            if non_physical && (unit >= 0x20 || unit == 0x0D || unit == 0x09) {
++                enqueue_utf16(unit);
++                return false;
 +            }
 +            true
 +        }
-+        WM_CHAR | WM_IME_CHAR => {
++        WM_IME_CHAR => {
 +            let unit = (msg.w_param & 0xFFFF) as u16;
-+            let non_physical = unit >= 0x80
-+                || LAST_KEY_UNMAPPED.get()
-+                || msg.time != LAST_MAPPED_KEY_TIME.get();
-+            if non_physical && (unit >= 0x20 || unit == 0x0D || unit == 0x09) {
++            if unit >= 0x20 || unit == 0x0D || unit == 0x09 {
 +                enqueue_utf16(unit);
 +                return false;
 +            }
@@ -219,7 +224,7 @@ index cc456c5..4ce46a6 100644
 +    }
 +}
 +
-+/// Sends a minimal HTTP/1.1 POST with UTF-8 	ext to the local host bridge.
++/// Sends a minimal HTTP/1.1 POST with UTF-8 text to the local host bridge.
 +fn post_loopback_text(addr: SocketAddr, path: &str, token: &str, text: &str) {
 +    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
 +        return;

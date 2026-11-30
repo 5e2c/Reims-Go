@@ -1119,7 +1119,7 @@ func (s *Server) handleHostText(w http.ResponseWriter, r *http.Request) {
 	fn := s.onHostText
 	s.mu.RUnlock()
 	if fn != nil {
-		go fn(vmSnap.name, string(body))
+		fn(vmSnap.name, string(body))
 	}
 	w.WriteHeader(http.StatusAccepted)
 }

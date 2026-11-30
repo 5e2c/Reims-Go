@@ -46,6 +46,12 @@ func (a *App) startGuestToolsServer() (srv *guesttools.Server, port int, created
 			srv = guesttools.NewServer(nil)
 		}
 		srv.SetHostTextHandler(func(vmName, text string) {
+			a.mu.Lock()
+			mgr := a.pluginMgr
+			a.mu.Unlock()
+			if mgr != nil && !mgr.Registry().IsActive(builtin.IDInput) {
+				return
+			}
 			a.injectRemoteText(vmName, "", text)
 		})
 		a.guestTools = srv

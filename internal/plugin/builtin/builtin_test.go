@@ -139,3 +139,62 @@ func TestBuiltinInstallGuideLifecycleZeroResidue(t *testing.T) {
 		t.Fatal("expected a fresh ui.install-guide service instance after re-enable")
 	}
 }
+
+func TestGuestToolsInputBridgeEnvGating(t *testing.T) {
+	reg := plugin.NewRegistry(nil)
+	gtSrv := guesttools.NewTransportServer(nil)
+	if _, err := gtSrv.Start(-1); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gtSrv.Close(context.Background()) }()
+
+	cb := HostCallbacks{
+		GetConfig: func() config.Config { return config.Config{DataRoot: t.TempDir()} },
+		EnsureGuestTools: func() (*guesttools.Server, int, error) {
+			return gtSrv, gtSrv.Port(), nil
+		},
+	}
+	if err := RegisterAll(reg, cb, nil); err != nil {
+		t.Fatalf("RegisterAll: %v", err)
+	}
+	reg.Reconcile(context.Background())
+
+	vmDir := t.TempDir()
+	dispatch := func(caps []string) map[string]string {
+		intents, err := reg.Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
+			VMName:      "mac",
+			VMDir:       vmDir,
+			DriverID:    IDDriverReimsMacOS,
+			RuntimeCaps: caps,
+		})
+		if err != nil {
+			t.Fatalf("DispatchBeforeStart: %v", err)
+		}
+		for _, in := range intents {
+			if in.PluginID == IDGuestTools {
+				return in.Env
+			}
+		}
+		return nil
+	}
+
+	// Runtime without safe win32-unicode-input capability (e.g. runtime-3731afd-p3)
+	// must NOT receive REIMS_GO_INPUT_URL / REIMS_GO_INPUT_TOKEN.
+	if env := dispatch(nil); env["REIMS_GO_INPUT_URL"] != "" || env["REIMS_GO_INPUT_TOKEN"] != "" {
+		t.Fatalf("without capability: unexpected input bridge env %v", env)
+	}
+
+	// Fixed runtime + active builtin.input plugin -> env vars injected.
+	env := dispatch([]string{"win32-unicode-input"})
+	if env["REIMS_GO_INPUT_URL"] == "" || env["REIMS_GO_INPUT_TOKEN"] == "" {
+		t.Fatalf("with capability and active input plugin: missing input bridge env %v", env)
+	}
+
+	// Disabling builtin.input stops injecting REIMS_GO_INPUT_URL / TOKEN even on fixed runtime.
+	if err := reg.SetDesired(context.Background(), IDInput, false); err != nil {
+		t.Fatal(err)
+	}
+	if env := dispatch([]string{"win32-unicode-input"}); env["REIMS_GO_INPUT_URL"] != "" || env["REIMS_GO_INPUT_TOKEN"] != "" {
+		t.Fatalf("with input plugin disabled: unexpected input bridge env %v", env)
+	}
+}

@@ -162,8 +162,10 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 							gtCfg = cb.ValidateDriveConfig(gtCfg)
 						}
 						s.RegisterVM(gtCfg)
-						intent.Env["REIMS_GO_INPUT_URL"] = fmt.Sprintf("http://127.0.0.1:%d/v1/host-text", port)
-						intent.Env["REIMS_GO_INPUT_TOKEN"] = gtCfg.Token
+						if sc.Registry().IsActive(IDInput) && hasCap(p.RuntimeCaps, "win32-unicode-input") {
+							intent.Env["REIMS_GO_INPUT_URL"] = fmt.Sprintf("http://127.0.0.1:%d/v1/host-text", port)
+							intent.Env["REIMS_GO_INPUT_TOKEN"] = gtCfg.Token
+						}
 					}
 					if reims.HasGuestToolsArgs(p.ExtraArgs) && cb.GuestToolsImg != nil && err == nil {
 						imgPath := cb.GuestToolsImg(p.VMName)

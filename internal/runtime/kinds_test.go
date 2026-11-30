@@ -39,6 +39,48 @@ func TestKindRegistryAndCapabilities(t *testing.T) {
 	if !m.HasCapability("nested-virt-nonfatal") || !m.HasCapability("win10-startup-ipis") {
 		t.Fatalf("expected inferred capabilities, got %v", m.EffectiveCapabilities())
 	}
+
+	// Buggy p2/p3 win32-unicode-input patch hash (issue #14) and empty hash must
+	// not advertise the win32-unicode-input capability; fixed patch hashes and
+	// explicit capability declarations must advertise it.
+	for _, tc := range []struct {
+		name string
+		m    Manifest
+		want bool
+	}{
+		{
+			name: "buggy-p3-hash",
+			m: Manifest{Patches: []Patch{{
+				Name:   "reims-vgpu-win32-unicode-input.patch",
+				SHA256: buggyWin32UnicodeInputPatchSHA256,
+			}}},
+			want: false,
+		},
+		{
+			name: "missing-hash",
+			m: Manifest{Patches: []Patch{{
+				Name: "reims-vgpu-win32-unicode-input.patch",
+			}}},
+			want: false,
+		},
+		{
+			name: "fixed-patch-hash",
+			m: Manifest{Patches: []Patch{{
+				Name:   "reims-vgpu-win32-unicode-input.patch",
+				SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			}}},
+			want: true,
+		},
+		{
+			name: "explicit-capability",
+			m:    Manifest{Capabilities: []string{"win32-unicode-input"}},
+			want: true,
+		},
+	} {
+		if got := tc.m.HasCapability("win32-unicode-input"); got != tc.want {
+			t.Fatalf("%s: HasCapability(win32-unicode-input) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestMultiKindCoexistenceAndCompatibility(t *testing.T) {

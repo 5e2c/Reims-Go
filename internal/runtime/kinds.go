@@ -130,6 +130,13 @@ func (m Manifest) EffectiveRuntimeAPI() string {
 	return DefaultRuntimeAPI
 }
 
+// buggyWin32UnicodeInputPatchSHA256 is the SHA-256 of the initial
+// reims-vgpu-win32-unicode-input.patch shipped in runtime-3731afd-p2/p3,
+// which compared WM_CHAR.time against WM_KEYDOWN.time and duplicated
+// physical keystrokes (issue #14). Runtimes built with this patch hash must
+// NOT advertise the "win32-unicode-input" capability.
+const buggyWin32UnicodeInputPatchSHA256 = "0b34f7c0ebdf3ca537c7f4523af97967a06924aedba7058dbc978870f561b366"
+
 // EffectiveCapabilities returns declared capabilities plus inferred legacy
 // capabilities derived from Patches so callers no longer match raw patch filenames (§5.2).
 func (m Manifest) EffectiveCapabilities() []string {
@@ -156,6 +163,10 @@ func (m Manifest) EffectiveCapabilities() []string {
 			add("win10-compat")
 		case strings.Contains(low, "coroutine-fiber"):
 			add("win32-coroutine-fiber")
+		case strings.Contains(low, "win32-unicode-input"):
+			if sha := strings.TrimSpace(p.SHA256); sha != "" && !strings.EqualFold(sha, buggyWin32UnicodeInputPatchSHA256) {
+				add("win32-unicode-input")
+			}
 		}
 	}
 	return out
