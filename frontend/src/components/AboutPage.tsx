@@ -1,5 +1,6 @@
 import { Copy, Download, ExternalLink, RotateCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { AppUpdateInfo, Locale, Task } from '../types'

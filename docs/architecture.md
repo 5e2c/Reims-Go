@@ -10,7 +10,7 @@
 2. **包装而非重写引擎**：通过受控子进程调用上游 `reims-ctl`、`reims-util` 与 `qemu-img`，不手写易随上游演进失效的 QEMU 启动参数拼接逻辑。
 3. **GUI 与 CLI 单文件同源**：所有业务逻辑下沉在 `internal/`。无参数启动 Wails 桌面窗口，带子命令（`reims-go <subcommand>`）进入命令行模式，供终端、脚本与自动化工具调用。
 4. **数据目录隔离**：运行时、下载缓存、虚拟机磁盘、快照与临时文件全部落在用户选定的 `<DataRoot>` 下，不污染系统盘。
-5. **原生中英双语**：前后端内置 `zh-CN` / `en-US` 双语字典，自动跟随系统语言并支持运行时切换。
+5. **同构多语言与语言包扩展**：单一事实源分域 JSON 词表（`locales/`）在编译期同时生成 Go 与 TypeScript 类型安全字典，前后端共用轻量 ICU 消息语法与多跳区域回退链；主程序内置 `zh-CN` 与 `en-US`（默认 `auto` 跟随系统并支持热切换），其他语种通过 L1 声明式语言包插件按需扩展并覆盖桌面界面、Win32 原生浮层、系统托盘与命令行。
 6. **跨平台开发友好**：所有 Windows 原生 API（WHPX、注册表、处理器拓扑、进程亲和性、系统代理、托盘）严格隔离在 `*_windows.go`，提供 `*_other.go` 桩实现，确保非 Windows 环境也能执行 `go build` 与 `go test ./...`。
 
 ---
@@ -66,7 +66,8 @@ flowchart TB
 | `internal/guesttools` | 本地回环鉴权 HTTP/WebDAV 服务：图文双向剪贴板、共享目录、Windows 盘符只读共享、防休眠开关与 `REIMSTOOLS` 辅助盘生成 |
 | `internal/opencore` | 改写 OpenCore 镜像中的 `prev-lang:kbd`，实现系统外预设 macOS 语言 |
 | `internal/netproxy` | 统一 HTTP Transport：优先环境变量代理，回退读取 Windows 系统代理配置 |
-| `internal/config`、`internal/i18n` | 应用配置持久化（`reims-go.json`）与 Go 端双语消息/结构化错误码 |
+| `locales/`、`cmd/i18ngen` | 单一事实源分域 JSON 词表（含译者上下文 `$comment` 与 Apple macOS 官方多语种词汇表）及编译期前后端字典代码生成器 |
+| `internal/config`、`internal/i18n` | 应用配置持久化（`reims-go.json`）、轻量 ICU 格式化引擎、多跳语言回退链与带稳定排障码的结构化错误（`CodedError`） |
 | `internal/thumb`、`internal/tray`、`internal/version` | 4K 截屏行级缩放预览、Windows 系统托盘常驻、版本信息与新版本检查 |
 | `frontend/src` | 桌面界面：`components/`（页面与对话框）、`ui/`（Radix 基件封装）、`lib/`（格式化、日志与任务）、`styles/`（设计令牌） |
 | `patches/` | 上游临时补丁队列与 PR 跟踪，见 [`patches/README.md`](../patches/README.md) |

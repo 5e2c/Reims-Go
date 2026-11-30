@@ -130,9 +130,18 @@ func (a *App) CompleteSetup(dir string) error {
 		return err
 	}
 	a.mu.Lock()
+	prevRoot := ""
+	if a.cfg != nil {
+		prevRoot = a.cfg.DataRoot
+	}
 	a.cfg = cfg
 	a.needsSetup = false
 	a.mu.Unlock()
+	if filepath.Clean(prevRoot) != filepath.Clean(dir) {
+		a.resetDataRootCaches()
+		a.reloadPlugins()
+	}
+	a.wakePoll()
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}

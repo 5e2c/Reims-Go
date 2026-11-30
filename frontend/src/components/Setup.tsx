@@ -1,5 +1,7 @@
 import { FolderOpen, HardDrive } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+import '../i18n/domains/wizard.gen'
+import '../i18n/domains/settings.gen'
 import { getLocaleOptions, I18nKey, joinNotices, t } from '../i18n'
 import { AppState, DataRootCheck, DataRootChoice, Locale, ResolvedLocalePack, Task } from '../types'
 import { Button } from '../ui/controls'
@@ -40,7 +42,7 @@ export const Setup: React.FC<Props> = (p) => {
 
 type StepProps = Props & { tr: (k: I18nKey, v?: Record<string, string | number>) => string }
 
-const FolderStep: React.FC<StepProps> = ({ locale, locales, tr, onLocale, onFolderDone, onError }) => {
+const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale, onFolderDone, onError }) => {
   const [choices, setChoices] = useState<DataRootChoice[]>([])
   const [custom, setCustom] = useState('')
   const [customMode, setCustomMode] = useState(false)
@@ -144,9 +146,9 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, tr, onLocale, onFold
       <div className="setup-foot">
         <PopupSelect
           label={tr('language')}
-          value={locale}
+          value={state.config.locale || 'auto'}
           onChange={onLocale}
-          options={getLocaleOptions(locales)}
+          options={getLocaleOptions(locales, locale, state.detected_locale)}
         />
         <Button variant="primary" busy={busy} disabled={!selected || !!check?.error} onClick={next}>{tr('setupContinue')}</Button>
       </div>

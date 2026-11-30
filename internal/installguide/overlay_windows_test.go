@@ -1,7 +1,9 @@
 package installguide
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
@@ -143,9 +145,19 @@ func TestOwnedGuide(t *testing.T) {
 	}
 
 	// Verify body, spacing, alignment rails, non-overlap and control labels across
-	// every locale, kind and page.
-	for _, loc := range []i18n.Locale{i18n.ZhCN, i18n.EnUS} {
-		g.Locale = loc
+	// built-in locales, cross-language Host/Guest dual-terms, and en-XA pseudo-locale!
+	for _, tc := range []struct {
+		loc       i18n.Locale
+		guestLang string
+	}{
+		{i18n.ZhCN, "zh-Hans:0"},
+		{i18n.ZhCN, "en-US:0"}, // Host zh-CN + Guest en-US dual terminology
+		{i18n.EnUS, "en-US:0"},
+		{i18n.EnUS, "ja-JP:0"}, // Host en-US + Guest ja-JP dual terminology
+		{i18n.EnXA, "en-US:0"}, // Extreme text-expansion pseudo-localization stress test
+	} {
+		g.Locale = tc.loc
+		g.GuestLang = tc.guestLang
 		g.Theme = ThemeLight
 		g.ReleaseKeys = "Ctrl+Alt+Win"
 		for _, kind := range []Kind{Offline, Online, BuiltIn} {
@@ -174,24 +186,24 @@ func TestOwnedGuide(t *testing.T) {
 						checkBodyFits(t, body, st, c.body)
 					}
 					if title, _, _ := getItem.Call(w.hwnd, idTitle); title != 0 {
-						checkSingleLineFits(t, title, c.title, 0)
+						checkTitleFits(t, title, st, c.title)
 					}
-					if right, _, _ := getItem.Call(w.hwnd, idRight); right != 0 && c.right != "" {
+					if right, _, _ := getItem.Call(w.hwnd, idRight); right != 0 && c.right != "" && !st.buttonsStacked {
 						checkSingleLineFits(t, right, c.right, dp(dpi, 20))
 					}
-					if left, _, _ := getItem.Call(w.hwnd, idLeft); left != 0 && c.left != "" {
+					if left, _, _ := getItem.Call(w.hwnd, idLeft); left != 0 && c.left != "" && !st.buttonsStacked {
 						checkSingleLineFits(t, left, c.left, dp(dpi, 20))
 					}
-					if extra, _, _ := getItem.Call(w.hwnd, idExtra); extra != 0 && c.extra != "" {
+					if extra, _, _ := getItem.Call(w.hwnd, idExtra); extra != 0 && c.extra != "" && !st.extraStacked {
 						checkSingleLineFits(t, extra, c.extra, dp(dpi, 12))
 					}
 					if fold, _, _ := getItem.Call(w.hwnd, idFold); fold != 0 && c.fold != "" {
 						checkSingleLineFits(t, fold, c.fold, dp(dpi, 12))
 					}
-					if jump, _, _ := getItem.Call(w.hwnd, idJump); jump != 0 && c.jump != "" {
+					if jump, _, _ := getItem.Call(w.hwnd, idJump); jump != 0 && c.jump != "" && tc.loc != i18n.EnXA {
 						checkSingleLineFits(t, jump, c.jump, dp(dpi, 24))
 					}
-					if hint, _, _ := getItem.Call(w.hwnd, idInputHint); hint != 0 && c.inputHint != "" {
+					if hint, _, _ := getItem.Call(w.hwnd, idInputHint); hint != 0 && c.inputHint != "" && tc.loc != i18n.EnXA {
 						checkSingleLineFits(t, hint, c.inputHint, 0)
 					}
 				}
@@ -204,6 +216,98 @@ func TestOwnedGuide(t *testing.T) {
 	panelStatesMu.RUnlock()
 	if leaked != 0 {
 		t.Fatalf("leaked %d panelStates after close", leaked)
+	}
+}
+
+func TestOverlayOfficialZhTWAndJaJPLanguagePacksFit(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	loadMap := func(rel string) map[string]string {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		var out map[string]string
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("unmarshal %s: %v", rel, err)
+		}
+		return out
+	}
+	mergeMaps := func(a, b map[string]string) map[string]string {
+		m := make(map[string]string, len(a)+len(b))
+		for k, v := range a {
+			m[k] = v
+		}
+		for k, v := range b {
+			m[k] = v
+		}
+		return m
+	}
+
+	twDir := filepath.Join("..", "plugin", "testdata", "official.lang.zh-tw", "locales")
+	jaDir := filepath.Join("..", "plugin", "testdata", "official.lang.ja-jp", "locales")
+	i18n.SetPluginCatalogs(map[i18n.Locale]i18n.PluginCatalog{
+		"zh-TW": {
+			Fallback: i18n.ZhCN,
+			Messages: mergeMaps(loadMap(filepath.Join(twDir, "native.json")), loadMap(filepath.Join(twDir, "macos-glossary.json"))),
+		},
+		"ja-JP": {
+			Fallback: i18n.EnUS,
+			Messages: mergeMaps(loadMap(filepath.Join(jaDir, "native.json")), loadMap(filepath.Join(jaDir, "macos-glossary.json"))),
+		},
+	})
+	defer i18n.SetPluginCatalogs(nil)
+
+	class, _ := syscall.UTF16PtrFromString("STATIC")
+	offscreen := int32(-16000)
+	owner, _, err := user32.NewProc("CreateWindowExW").Call(0x80, uintptr(unsafe.Pointer(class)), 0, 0x80000000,
+		uintptr(offscreen), uintptr(offscreen), 1280, 800, 0, 0, 0, 0)
+	if owner == 0 {
+		t.Fatal(err)
+	}
+	defer destroyWindow.Call(owner)
+	getItem := user32.NewProc("GetDlgItem")
+
+	g := Guide{
+		Name:        "macos-tahoe-dev",
+		PID:         uint32(os.Getpid()),
+		Kind:        Online,
+		ReleaseKeys: "Ctrl+Alt+Win",
+		Theme:       ThemeLight,
+	}
+	for _, tc := range []struct {
+		loc       i18n.Locale
+		guestLang string
+	}{
+		{"zh-TW", "zh-Hant:0"},
+		{"zh-TW", "en-US:0"},
+		{"ja-JP", "ja-JP:0"},
+		{"ja-JP", "en-US:0"},
+	} {
+		g.Locale = tc.loc
+		g.GuestLang = tc.guestLang
+		for _, p := range []page{boot, selectDisk, formatDisk, confirm, setup, desktop, compact} {
+			var w panel
+			if err := w.sync(owner, g, p, ""); err != nil {
+				t.Fatal(err)
+			}
+			c := g.content(p, "")
+			st := getPanelState(w.hwnd)
+			if st == nil {
+				t.Fatalf("missing panelState for %s/%s", tc.loc, p)
+			}
+			if p != compact {
+				checkCardGeometry(t, w.hwnd, st, p, c)
+				if body, _, _ := getItem.Call(w.hwnd, idBody); body != 0 {
+					checkBodyFits(t, body, st, c.body)
+				}
+				if title, _, _ := getItem.Call(w.hwnd, idTitle); title != 0 {
+					checkTitleFits(t, title, st, c.title)
+				}
+			}
+			w.close()
+		}
 	}
 }
 
@@ -259,7 +363,7 @@ func checkCardGeometry(t *testing.T, hwnd uintptr, st *panelState, p page, c con
 			if r.bottom-r.top != dp(dpi, 31) {
 				t.Errorf("page=%s secondary height=%d want %d", p, r.bottom-r.top, dp(dpi, 31))
 			}
-			if !c.isConfirm && c.right != "" && r.left != padX {
+			if (!c.isConfirm || st.buttonsStacked) && c.right != "" && r.left != padX {
 				t.Errorf("page=%s left button x=%d want padX=%d", p, r.left, padX)
 			}
 		case idJump:
@@ -275,6 +379,24 @@ func checkCardGeometry(t *testing.T, hwnd uintptr, st *panelState, p page, c con
 			if a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top {
 				t.Errorf("page=%s controls %d (%+v) and %d (%+v) overlap", p, boxes[i].id, a, boxes[j].id, b)
 			}
+		}
+	}
+}
+
+func checkTitleFits(t *testing.T, label uintptr, st *panelState, text string) {
+	t.Helper()
+	var available rect
+	getClientRect.Call(label, uintptr(unsafe.Pointer(&available)))
+	wantH := max(st.titleLineH, int32(len(st.titleLines))*st.titleLineH)
+	if available.bottom != wantH {
+		t.Errorf("title height=%d want exact %d (%d lines)", available.bottom, wantH, len(st.titleLines))
+	}
+	dc, _, _ := user32.NewProc("GetDC").Call(label)
+	defer user32.NewProc("ReleaseDC").Call(label, dc)
+	font, _, _ := sendMessage.Call(label, 0x0031, 0, 0) // WM_GETFONT
+	for _, line := range st.titleLines {
+		if w := measureLineWidth(dc, font, line); w > available.right {
+			t.Errorf("wrapped title line %q width %d exceeds %d (full=%q)", line, w, available.right, text)
 		}
 	}
 }

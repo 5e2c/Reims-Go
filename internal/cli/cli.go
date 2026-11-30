@@ -18,6 +18,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
 	"github.com/Nwflower/reims-go/internal/opencore"
+	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
@@ -30,8 +31,9 @@ import (
 
 // Main runs one command and returns the process exit code.
 func Main(args []string) int {
-	if err := run(args); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	loc, err := run(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %s\n", i18n.FormatCLIError(loc, err))
 		return 1
 	}
 	return 0
@@ -44,12 +46,15 @@ func IsCommand(args []string) bool {
 	return !isWindow
 }
 
-func run(args []string) error {
+func run(args []string) (i18n.Locale, error) {
 	fs := flag.NewFlagSet("reims-go", flag.ContinueOnError)
-	langFlag := fs.String("lang", "", "UI/CLI language: zh-CN | en-US")
+	fs.SetOutput(io.Discard)
+	langFlag := fs.String("lang", "", "UI/CLI language: auto | zh-CN | en-US | <BCP-47> | en-XA")
 	dataRootFlag := fs.String("data-root", "", "Override reims-go data root directory")
+	helpFlag := fs.Bool("help", false, "Show CLI usage")
+	hFlag := fs.Bool("h", false, "Show CLI usage")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return i18n.Detect(), err
 	}
 
 	cfgPath := ""
@@ -58,106 +63,81 @@ func run(args []string) error {
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return err
+		return i18n.Detect(), err
 	}
 	if *dataRootFlag != "" {
 		cfg.DataRoot = *dataRootFlag
 	}
+	// Load enabled static language packs from <DataRoot>/plugins before resolving
+	// effective locale so "auto" and custom --lang tags (e.g. ja-JP, zh-TW) work in CLI.
+	plugin.LoadStaticLocalePacks(cfg.DataRoot)
+
 	if *langFlag != "" {
-		cfg.Locale = i18n.Normalize(*langFlag)
+		cfg.Locale = i18n.ParsePreference(*langFlag)
 	}
-	loc := cfg.Locale
+	loc := i18n.EffectiveLocale(cfg.Locale)
+	cfg.Locale = loc
 
 	rest := fs.Args()
-	if len(rest) == 0 {
+	if len(rest) == 0 || *helpFlag || *hFlag {
 		printUsage(loc)
-		return nil
+		return loc, nil
 	}
 
 	switch rest[0] {
 	case "doctor":
-		return cmdDoctor(cfg, loc, rest[1:])
+		return loc, cmdDoctor(cfg, loc, rest[1:])
 	case "runtime":
-		return cmdRuntime(cfg, loc, rest[1:])
+		return loc, cmdRuntime(cfg, loc, rest[1:])
 	case "vm":
-		return cmdVM(cfg, loc, rest[1:], *dataRootFlag == "")
+		return loc, cmdVM(cfg, loc, rest[1:], *dataRootFlag == "")
 	case "installer":
-		return cmdInstaller(cfg, loc, rest[1:])
+		return loc, cmdInstaller(cfg, loc, rest[1:])
 	case "plugin":
-		return cmdPlugin(cfg, loc, rest[1:])
+		return loc, cmdPlugin(cfg, loc, rest[1:])
 	case "version", "-v", "--version":
 		fmt.Printf("reims-go %s\n", version.Version)
-		return nil
+		return loc, nil
 	case "help", "-h", "--help":
 		printUsage(loc)
-		return nil
+		return loc, nil
 	default:
-		return fmt.Errorf("unknown command %q", rest[0])
+		return loc, fmt.Errorf("unknown command %q", rest[0])
 	}
 }
 
 func printUsage(loc i18n.Locale) {
-	if loc == i18n.ZhCN {
-		fmt.Println("reims-go - Windows 一站式免编译 reims-vgpu 启动器")
-		fmt.Println("\n用法:")
-		fmt.Println("  reims-go                   打开界面（--background：只在托盘运行，不显示窗口）")
-		fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <命令> [参数]")
-		fmt.Println("\n  在交互式 PowerShell / cmd 中提示符会先返回；要等命令结束并拿到退出码，请加 | Out-Host 或用管道。")
-		fmt.Println("\n命令:")
-		fmt.Println("  doctor                     宿主机环境体检（WHPX / 显卡 ICD / P-E 核 / 磁盘 / 运行时）")
-		fmt.Println("  runtime available          列出 GitHub 上发布的运行时（--alpha 含 alpha 版）")
-		fmt.Println("  runtime fetch [commit]     在线下载、校验并安装运行时（默认最新；Ctrl+C 暂停，再次运行续传）")
-		fmt.Println("  runtime install <archive>  导入并校验本地运行时包（.tar.zst 或 .zip）")
-		fmt.Println("  runtime list               查看已安装的便携运行时版本")
-		fmt.Println("  runtime use <commit>       切换当前激活运行时")
-		fmt.Println("  runtime remove <commit>    删除未激活的旧运行时")
-		fmt.Println("  vm list                    列出已创建的虚拟机")
-		fmt.Println("  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）")
-		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
-		fmt.Println("  vm resize <name> <大小>    停机扩容虚拟磁盘（如 256G 或 +64G）")
-		fmt.Println("  vm compact <name>          停机回收 .qcow2 磁盘未用空间")
-		fmt.Println("  vm start <name>            启动虚拟机：交给界面进程（未运行则在托盘拉起），带剪贴板与共享目录；指定 --data-root 时在本进程内启动")
-		fmt.Println("  vm stop|eject <name>       停止 / 弹出安装盘")
-		fmt.Println("  vm type <name> [文本]      把文本按美式键盘敲进运行中的虚拟机（不给文本则读标准输入）")
-		fmt.Println("  installer list             列出 Apple 提供的离线安装包版本（需联网）")
-		fmt.Println("  installer download <版本>  下载离线安装包（如 26.7.1、tahoe、latest；Ctrl+C 暂停，再次运行续传）")
-		fmt.Println("  installer cached           查看已下载的安装包及占用空间")
-		fmt.Println("  installer delete <文件名>  删除已下载的安装包（正在使用或下载中的会被拒绝）")
-		fmt.Println("  plugin list|install|link|enable|disable|remove|info|doctor|run")
-		fmt.Println("                             管理内置扩展与第三方插件（含主题与驱动）")
-		fmt.Println("  version                    查看当前版本")
-		return
+	fmt.Println(i18n.T(loc, "cli.usage.header"))
+	fmt.Println("\n" + i18n.T(loc, "cli.usage.section_usage"))
+	fmt.Println(i18n.T(loc, "cli.usage.line_gui"))
+	fmt.Println(i18n.T(loc, "cli.usage.line_cmd"))
+	fmt.Println("\n" + i18n.T(loc, "cli.usage.ps_hint"))
+	fmt.Println("\n" + i18n.T(loc, "cli.usage.section_commands"))
+	for _, k := range []string{
+		"cli.usage.cmd_doctor",
+		"cli.usage.cmd_rt_avail",
+		"cli.usage.cmd_rt_fetch",
+		"cli.usage.cmd_rt_install",
+		"cli.usage.cmd_rt_list",
+		"cli.usage.cmd_rt_use",
+		"cli.usage.cmd_rt_remove",
+		"cli.usage.cmd_vm_list",
+		"cli.usage.cmd_vm_create",
+		"cli.usage.cmd_vm_set",
+		"cli.usage.cmd_vm_resize",
+		"cli.usage.cmd_vm_compact",
+		"cli.usage.cmd_vm_start",
+		"cli.usage.cmd_vm_stop",
+		"cli.usage.cmd_vm_type",
+		"cli.usage.cmd_inst_list",
+		"cli.usage.cmd_inst_dl",
+		"cli.usage.cmd_inst_cached",
+		"cli.usage.cmd_inst_del",
+		"cli.usage.cmd_plugin",
+		"cli.usage.cmd_version",
+	} {
+		fmt.Println(i18n.T(loc, k))
 	}
-	fmt.Println("reims-go - Portable one-stop reims-vgpu launcher for Windows")
-	fmt.Println("\nUsage:")
-	fmt.Println("  reims-go                   Open the window (--background: tray only, no window)")
-	fmt.Println("  reims-go [--lang zh-CN|en-US] [--data-root DIR] <command> [args]")
-	fmt.Println("\n  Interactive PowerShell / cmd return to the prompt early; pipe the output (e.g. | Out-Host)")
-	fmt.Println("  to wait for the command and get its exit code.")
-	fmt.Println("\nCommands:")
-	fmt.Println("  doctor                     Inspect host (WHPX / Vulkan GPUs / P-E cores / disk / runtime)")
-	fmt.Println("  runtime available          List runtimes published on GitHub (--alpha includes alpha builds)")
-	fmt.Println("  runtime fetch [commit]     Download, verify and install a runtime (newest by default; Ctrl+C pauses)")
-	fmt.Println("  runtime install <archive>  Verify and install a local runtime package (.tar.zst or .zip)")
-	fmt.Println("  runtime list               List installed portable runtimes")
-	fmt.Println("  runtime use <commit>       Activate an installed runtime version")
-	fmt.Println("  runtime remove <commit>    Remove an inactive installed runtime version")
-	fmt.Println("  vm list                    List virtual machines")
-	fmt.Println("  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)")
-	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
-	fmt.Println("  vm resize <name> <size>    Expand stopped VM disk (e.g. 256G or +64G)")
-	fmt.Println("  vm compact <name>          Compact stopped .qcow2 disk to reclaim unused space")
-	fmt.Println("  vm start <name>            Start a VM in the Reims-Go window process (launched in the tray if needed),")
-	fmt.Println("                             with clipboard and shared folders; with --data-root it starts in this process")
-	fmt.Println("  vm stop|eject <name>       Stop / eject installer")
-	fmt.Println("  vm type <name> [text]      Type text into a running VM as US-keyboard keys (stdin if no text)")
-	fmt.Println("  installer list             List offline macOS installers Apple offers (needs network)")
-	fmt.Println("  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)")
-	fmt.Println("  installer cached           List downloaded installers and the space they take")
-	fmt.Println("  installer delete <name>    Delete a downloaded installer (refused if in use or downloading)")
-	fmt.Println("  plugin list|install|link|enable|disable|remove|info|doctor|run")
-	fmt.Println("                             Manage built-in extensions and third-party plugins")
-	fmt.Println("  version                    Show current version")
 }
 
 func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {

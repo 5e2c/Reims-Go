@@ -87,10 +87,20 @@ func (lt LocalizedText) HasAny() bool {
 	return false
 }
 
-// Get returns the best localized string for locale, falling back cleanly.
+// Get returns the best localized string for locale using Reims-Go's multi-hop
+// fallback chain (e.g. zh-HK -> zh-TW -> zh-CN -> en-US) and en-XA pseudo-locale.
 func (lt LocalizedText) Get(locale string) string {
-	if canon, ok := i18n.ParseLocale(locale); ok {
-		switch canon {
+	chain := i18n.FallbackChain(i18n.ResolveLocale(locale))
+	for _, step := range chain {
+		switch step {
+		case i18n.EnXA:
+			base := lt.EnUS
+			if base == "" {
+				base = lt.ZhCN
+			}
+			if base != "" {
+				return i18n.PseudoLocalize(base)
+			}
 		case i18n.ZhCN:
 			if lt.ZhCN != "" {
 				return lt.ZhCN
@@ -100,24 +110,9 @@ func (lt LocalizedText) Get(locale string) string {
 				return lt.EnUS
 			}
 		default:
-			if v := lt.Extra[string(canon)]; v != "" {
+			if v := lt.Extra[string(step)]; v != "" {
 				return v
 			}
-		}
-	}
-	if strings.HasPrefix(strings.ToLower(locale), "zh") {
-		if lt.ZhCN != "" {
-			return lt.ZhCN
-		}
-		if lt.EnUS != "" {
-			return lt.EnUS
-		}
-	} else {
-		if lt.EnUS != "" {
-			return lt.EnUS
-		}
-		if lt.ZhCN != "" {
-			return lt.ZhCN
 		}
 	}
 	for _, v := range lt.Extra {
@@ -126,6 +121,28 @@ func (lt LocalizedText) Get(locale string) string {
 		}
 	}
 	return ""
+}
+
+// Set assigns a localized value for a canonical BCP-47 locale tag.
+func (lt *LocalizedText) Set(locale, val string) {
+	if lt == nil || strings.TrimSpace(val) == "" {
+		return
+	}
+	canon, ok := i18n.ParseLocale(locale)
+	if !ok {
+		return
+	}
+	switch canon {
+	case i18n.ZhCN:
+		lt.ZhCN = val
+	case i18n.EnUS:
+		lt.EnUS = val
+	default:
+		if lt.Extra == nil {
+			lt.Extra = make(map[string]string)
+		}
+		lt.Extra[string(canon)] = val
+	}
 }
 
 // UnmarshalJSON accepts a plain string or an object {"zh-CN": ..., "en-US": ..., "<bcp47>": ...}.
@@ -228,6 +245,7 @@ type Manifest struct {
 	Homepage       string               `json:"homepage,omitempty"`
 	Engines        Engines              `json:"engines,omitempty"`
 	Platforms      []string             `json:"platforms,omitempty"`
+	L10n           string               `json:"l10n,omitempty"` // relative directory holding <locale>.json bundles for plugin:<id>:*
 	Entry          Entry                `json:"entry,omitempty"`
 	Contributes    Contributes          `json:"contributes,omitempty"`
 	Requires       []ServiceRequirement `json:"requires,omitempty"`
@@ -357,26 +375,60 @@ type UIScriptContribution struct {
 	PluginID string `json:"pluginId,omitempty"`
 }
 
-// LocaleContribution registers additional UI and/or backend/CLI translations.
+// PluginManifestOverride translates manifest metadata of a target third-party plugin.
+type PluginManifestOverride struct {
+	Name        string            `json:"name,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Fields      map[string]string `json:"fields,omitempty"` // "settingKey.title", "settingKey.description", "commandId.title", etc.
+}
+
+// PluginLocaleOverride allows an independent Language Pack plugin to localize
+// another plugin's manifest metadata and private message namespace (VS Code style).
+type PluginLocaleOverride struct {
+	Manifest     *PluginManifestOverride `json:"manifest,omitempty"`
+	ManifestFile string                  `json:"manifestFile,omitempty"`
+	Messages     map[string]string       `json:"messages,omitempty"`
+	MessagesFile string                  `json:"messagesFile,omitempty"`
+}
+
+// ResolvedLocaleFont is a ready-to-load @font-face descriptor served via AssetServer.
+type ResolvedLocaleFont struct {
+	Family       string `json:"family"`
+	URL          string `json:"url"`
+	Weight       string `json:"weight,omitempty"`
+	Style        string `json:"style,omitempty"`
+	UnicodeRange string `json:"unicodeRange,omitempty"`
+}
+
+// LocaleContribution registers additional UI and/or backend/CLI translations,
+// optional bundled CJK/regional WebFonts, and cross-plugin translation overrides.
 type LocaleContribution struct {
-	Locale      string            `json:"locale"`
-	Label       string            `json:"label,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
-	File        string            `json:"file,omitempty"`
-	BackendFile string            `json:"backendFile,omitempty"`
-	Messages    map[string]string `json:"messages,omitempty"`
-	Backend     map[string]string `json:"backend,omitempty"`
-	PluginID    string            `json:"pluginId,omitempty"`
+	Locale          string                          `json:"locale"`
+	Label           string                          `json:"label,omitempty"`
+	Fallback        string                          `json:"fallback,omitempty"`
+	Priority        int                             `json:"priority,omitempty"`
+	File            string                          `json:"file,omitempty"`
+	BackendFile     string                          `json:"backendFile,omitempty"`
+	Files           map[string]string               `json:"files,omitempty"` // domain -> relative JSON path (core, vm, wizard, settings, plugins, native, macosGlossary)
+	Messages        map[string]string               `json:"messages,omitempty"`
+	Backend         map[string]string               `json:"backend,omitempty"`
+	Fonts           []ThemeFont                     `json:"fonts,omitempty"`
+	PluginOverrides map[string]PluginLocaleOverride `json:"pluginOverrides,omitempty"`
+	PluginID        string                          `json:"pluginId,omitempty"`
+	TrustRank       int                             `json:"-"`
 }
 
 // ResolvedLocalePack is the merged, ready-to-use UI language pack contributed
 // by one or more active plugins for a single canonical locale tag.
 type ResolvedLocalePack struct {
-	Locale    string            `json:"locale"`
-	Label     string            `json:"label"`
-	Fallback  string            `json:"fallback,omitempty"`
-	Messages  map[string]string `json:"messages,omitempty"`
-	PluginIDs []string          `json:"pluginIds,omitempty"`
+	Locale         string                       `json:"locale"`
+	Label          string                       `json:"label"`
+	Fallback       string                       `json:"fallback,omitempty"`
+	HasUIMessages  bool                         `json:"has_ui_messages,omitempty"`
+	Messages       map[string]string            `json:"messages,omitempty"`
+	PluginMessages map[string]map[string]string `json:"plugin_messages,omitempty"`
+	Fonts          []ResolvedLocaleFont         `json:"fonts,omitempty"`
+	PluginIDs      []string                     `json:"pluginIds,omitempty"`
 }
 
 // InputFilterContribution declares a host-side input filter rule (§5.4).

@@ -54,6 +54,9 @@ type AppState struct {
 	AppVersion          string `json:"app_version"`
 	SafeMode            bool   `json:"safe_mode,omitempty"`
 	PluginCrashDetected bool   `json:"plugin_crash_detected,omitempty"`
+	DetectedLocale      string `json:"detected_locale,omitempty"`
+	EffectiveLocale     string `json:"effective_locale,omitempty"`
+	MissingFontHint     string `json:"missing_font_hint,omitempty"`
 }
 
 type rebootWatcherEntry struct {
@@ -103,6 +106,7 @@ type Lifecycle struct {
 }
 
 func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
+	i18n.SetDetailRedactor(reims.RedactText)
 	cfg, needsSetup, err := config.Resolve()
 	if err != nil {
 		cfg = config.Default()
@@ -373,10 +377,9 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		a.syncInputTargets(imeTargets)
 		if tm != nil {
-			if runningCount == 1 {
-				tm.UpdateTooltip(i18n.T(loc, "tray.running.one"))
-			} else if runningCount > 1 {
-				tm.UpdateTooltip(i18n.T(loc, "tray.running.many", runningCount))
+			effLoc := i18n.EffectiveLocale(loc)
+			if runningCount >= 1 {
+				tm.UpdateTooltip(i18n.M(effLoc, "tray.running", i18n.Vars{"count": runningCount}))
 			} else {
 				tm.UpdateTooltip("Reims-Go")
 			}
@@ -654,6 +657,9 @@ func (a *App) GetState() AppState {
 		AppVersion:          version.Version,
 		SafeMode:            safeMode,
 		PluginCrashDetected: crashDetected,
+		DetectedLocale:      string(i18n.DetectOSLocaleTag()),
+		EffectiveLocale:     string(i18n.EffectiveLocale(cfgCopy.Locale)),
+		MissingFontHint:     host.CheckMissingLocaleFontsForUI(string(i18n.EffectiveLocale(cfgCopy.Locale)), i18n.EffectiveLocale(cfgCopy.Locale)),
 	}
 }
 
@@ -674,9 +680,18 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 
 func (a *App) SetLocale(raw string) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.Locale = i18n.ResolveLocale(raw)
-	return config.Save("", a.cfg)
+	a.cfg.Locale = i18n.ParsePreference(raw)
+	err := config.Save("", a.cfg)
+	eff := i18n.EffectiveLocale(a.cfg.Locale)
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	if mgr != nil {
+		mgr.NotifyLocaleChanged(eff)
+	}
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return err
 }
 
 func (a *App) SetAutoPinPCores(enabled bool) error {
@@ -779,8 +794,10 @@ func (a *App) startTray() {
 				}
 				items = append(items, tray.VMItem{Name: vm.Name, Label: label, State: state})
 			}
+			effLoc := i18n.EffectiveLocale(loc)
 			return tray.Snapshot{
-				LocaleZh: loc == i18n.ZhCN,
+				Locale:   effLoc,
+				LocaleZh: effLoc == i18n.ZhCN,
 				VMs:      items,
 			}
 		},
@@ -799,35 +816,31 @@ func (a *App) startTray() {
 // result) are reported as a Windows notification from the tray icon.
 func (a *App) trayVMAction(name string, act tray.Action) {
 	a.mu.Lock()
-	zh := a.cfg.Locale == i18n.ZhCN
+	rawLoc := a.cfg.Locale
 	tm := a.trayMgr
 	a.mu.Unlock()
-	pick := func(cn, en string) string {
-		if zh {
-			return cn
-		}
-		return en
-	}
+	loc := i18n.EffectiveLocale(rawLoc)
+	vars := i18n.Vars{"name": name}
 	var err error
 	var failTitle string
 	switch act {
 	case tray.ActStart:
-		err, failTitle = a.StartVM(name), pick("无法启动 ", "Couldn't start ")+name
+		err, failTitle = a.StartVM(name), i18n.M(loc, "tray.notify.start_fail", vars)
 	case tray.ActStop:
-		err, failTitle = a.StopVM(name, false), pick("无法关机 ", "Couldn't shut down ")+name
+		err, failTitle = a.StopVM(name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
-		err, failTitle = a.StopVM(name, true), pick("无法强制关机 ", "Couldn't force shut down ")+name
+		err, failTitle = a.StopVM(name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
 	case tray.ActRestart:
-		err, failTitle = a.RestartVM(name), pick("无法重启 ", "Couldn't restart ")+name
+		err, failTitle = a.RestartVM(name), i18n.M(loc, "tray.notify.restart_fail", vars)
 	case tray.ActShowWindow:
-		err, failTitle = a.FocusVMWindow(name), pick("找不到 ", "Couldn't find the window of ")+name+pick(" 的窗口", "")
+		err, failTitle = a.FocusVMWindow(name), i18n.M(loc, "tray.notify.focus_fail", vars)
 	case tray.ActScreenshot:
 		if err = a.CopyVMScreenshot(name); err == nil && tm != nil {
-			tm.Notify(pick("已复制屏幕截图", "Screenshot copied"), name, false)
+			tm.Notify(i18n.T(loc, "tray.notify.screenshot_ok"), name, false)
 		}
-		failTitle = pick("截图失败：", "Screenshot failed: ") + name
+		failTitle = i18n.M(loc, "tray.notify.screenshot_fail", vars)
 	case tray.ActSharedFolder:
-		err, failTitle = a.OpenSharedFolder(name), pick("无法打开共享文件夹", "Couldn't open the shared folder")
+		err, failTitle = a.OpenSharedFolder(name), i18n.T(loc, "tray.notify.shared_fail")
 	case tray.ActOpenInApp:
 		a.ShowMainWindow()
 		if a.ctx != nil {
@@ -842,22 +855,80 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 	}
 }
 
-func (a *App) SetDataRoot(dir string) error {
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		return fmt.Errorf("data root cannot be empty")
-	}
+func (a *App) resetDataRootCaches() {
 	a.mu.Lock()
-	a.cfg.DataRoot = dir
-	err := a.cfg.EnsureDirs()
-	if err == nil {
-		err = config.Save("", a.cfg)
-	}
-	if err == nil {
-		err = config.SaveLocation(dir)
+	a.lastVMs = nil
+	a.lastVMsAt = time.Time{}
+	a.diskPaths = make(map[string]cachedDiskPath)
+	a.procSamples = make(map[string]host.ProcessSample)
+	a.mu.Unlock()
+}
+
+func (a *App) SetDataRoot(dir string) error {
+	a.mu.Lock()
+	loc := i18n.EffectiveLocale(a.cfg.Locale)
+	prev := a.cfg.DataRoot
+	curLocalePref := a.cfg.Locale
+	curAutoPin := a.cfg.AutoPinPCores
+	curRuntimeChannel := a.cfg.RuntimeChannel
+	curMinToTray := a.cfg.MinimizeToTray
+	for _, v := range a.lastVMs {
+		if v.State == "running" {
+			a.mu.Unlock()
+			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
+		}
 	}
 	a.mu.Unlock()
-	return err
+
+	for _, t := range tasks.list() {
+		if t.Status == TaskRunning {
+			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_TASKS", "err.dataroot.busy_tasks", nil, nil)
+		}
+	}
+
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	if err := validateDataRoot(dir, loc); err != nil {
+		return err
+	}
+
+	cfgPath := filepath.Join(dir, "reims-go.json")
+	nextCfg, err := config.Load(cfgPath)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", cfgPath, err)
+	}
+	nextCfg.DataRoot = dir
+	if _, statErr := os.Stat(cfgPath); statErr != nil {
+		nextCfg.Locale = curLocalePref
+		nextCfg.AutoPinPCores = curAutoPin
+		nextCfg.RuntimeChannel = curRuntimeChannel
+		nextCfg.MinimizeToTray = curMinToTray
+	}
+	if err := nextCfg.EnsureDirs(); err != nil {
+		return err
+	}
+	if err := writable(dir); err != nil {
+		return err
+	}
+	if err := config.Save(cfgPath, nextCfg); err != nil {
+		return err
+	}
+	if err := config.SaveLocation(dir); err != nil {
+		return err
+	}
+
+	a.mu.Lock()
+	a.cfg = nextCfg
+	a.mu.Unlock()
+
+	if filepath.Clean(prev) != filepath.Clean(dir) {
+		a.resetDataRootCaches()
+		a.reloadPlugins()
+		a.wakePoll()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		}
+	}
+	return nil
 }
 
 func (a *App) PickDirectory(title string) (string, error) {
@@ -920,7 +991,7 @@ func (a *App) UseRuntime(commit string) error {
 func (a *App) RemoveRuntime(commit string) error {
 	a.mu.Lock()
 	cfg := a.cfg
-	loc := a.cfg.Locale
+	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	ctx := a.ctx
 	a.mu.Unlock()
 
@@ -947,7 +1018,7 @@ func (a *App) RemoveRuntime(commit string) error {
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot
-	loc := a.cfg.Locale
+	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	a.mu.Unlock()
 	issues := reims.ValidateCreateLocalized(opts, host.Inspect(root), loc)
 	// reims-ctl refuses a name already registered; say so before the create runs.

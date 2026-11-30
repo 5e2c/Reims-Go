@@ -4,6 +4,8 @@ import {
   Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
+import '../i18n/domains/plugins.gen'
+import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import {
   ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions,
@@ -583,8 +585,10 @@ export const PluginsPage: React.FC<Props> = ({
           <div className="stack-3" style={{ padding: 'var(--sp-4)' }}>
             {(approveTarget.tier === 'L3' || (approveTarget.permissions ?? []).some((p) => p.name === 'ui:script')) && (
               <div className="notice notice-warn">
-                <ShieldAlert size={15} aria-hidden="true" style={{ marginRight: 6, verticalAlign: '-2px' }} />
-                {tr('pluginApproveL3Warn')}
+                <span className="notice-main">
+                  <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
+                  <span>{tr('pluginApproveL3Warn')}</span>
+                </span>
               </div>
             )}
             <div className="list">
@@ -698,7 +702,7 @@ export const PluginsPage: React.FC<Props> = ({
           closeLabel={tr('close')}
           onClose={() => setLogTarget(null)}
         >
-          <pre className="mono selectable" style={{ padding: 'var(--sp-4)', maxHeight: 360, overflow: 'auto', margin: 0 }}>
+          <pre className="mono selectable" style={{ padding: 'var(--sp-4)', maxHeight: 360, overflow: 'auto', margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
             {logTarget.text}
           </pre>
         </Modal>

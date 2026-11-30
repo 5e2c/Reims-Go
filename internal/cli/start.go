@@ -78,28 +78,19 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 }
 
 func startInWindow(ctx context.Context, cfg *config.Config, name string) error {
-	zh := cfg.Locale == i18n.ZhCN
 	if err := os.MkdirAll(cfg.TempDir(), 0o755); err != nil {
 		return err
 	}
 	result := filepath.Join(cfg.TempDir(), fmt.Sprintf("cli-start-%d.json", time.Now().UnixNano()))
 	w := WindowArgs{StartVM: name, StartResult: result}
 	if hwnd := findWindow(); hwnd != 0 {
-		if zh {
-			fmt.Fprintf(os.Stderr, "交给正在运行的 Reims-Go 启动 %s…\n", name)
-		} else {
-			fmt.Fprintf(os.Stderr, "Handing %s to the running Reims-Go...\n", name)
-		}
+		fmt.Fprintln(os.Stderr, i18n.M(cfg.Locale, "cli.start.handing_to_window", i18n.Vars{"name": name}))
 		if err := sendToWindow(hwnd, w.Args()); err != nil {
 			return err
 		}
 	} else {
 		w.Background = true
-		if zh {
-			fmt.Fprintf(os.Stderr, "在后台拉起 Reims-Go（托盘）来启动 %s…\n", name)
-		} else {
-			fmt.Fprintf(os.Stderr, "Starting Reims-Go in the tray to run %s...\n", name)
-		}
+		fmt.Fprintln(os.Stderr, i18n.M(cfg.Locale, "cli.start.spawning_tray", i18n.Vars{"name": name}))
 		if err := spawnWindow(w.Args()); err != nil {
 			return err
 		}
@@ -110,15 +101,9 @@ func startInWindow(ctx context.Context, cfg *config.Config, name string) error {
 	res, err := waitStartResult(ctx, result, startHandoffTimeout)
 	switch {
 	case errors.Is(err, context.Canceled):
-		if zh {
-			return fmt.Errorf("已停止等待；%s 仍由 Reims-Go 继续启动", name)
-		}
-		return fmt.Errorf("stopped waiting; Reims-Go keeps starting %s", name)
+		return fmt.Errorf("%s", i18n.M(cfg.Locale, "cli.start.canceled", i18n.Vars{"name": name}))
 	case errors.Is(err, context.DeadlineExceeded):
-		if zh {
-			return fmt.Errorf("Reims-Go 在 %v 内没有回报 %s 的启动结果；请看界面的日志面板（若正在运行的是旧版 Reims-Go，请先退出它）", startHandoffTimeout, name)
-		}
-		return fmt.Errorf("Reims-Go did not report starting %s within %v; check its log panel (quit it first if it is an older version)", name, startHandoffTimeout)
+		return fmt.Errorf("%s", i18n.M(cfg.Locale, "cli.start.timeout", i18n.Vars{"name": name, "timeout": startHandoffTimeout}))
 	case err != nil:
 		return err
 	}
@@ -127,11 +112,7 @@ func startInWindow(ctx context.Context, cfg *config.Config, name string) error {
 	}
 	// Guest Tools only connects once macOS is up and its agent runs, so say
 	// what this process can know: who now looks after the VM.
-	if zh {
-		fmt.Printf("%s 已启动，由 Reims-Go 界面进程管理；macOS 启动后，已安装 Guest Tools 的客体会接入剪贴板与共享目录\n", name)
-	} else {
-		fmt.Printf("%s is running, looked after by the Reims-Go window process; once macOS is up, a guest with Guest Tools installed gets clipboard and shared folders\n", name)
-	}
+	fmt.Println(i18n.M(cfg.Locale, "cli.start.managed_ok", i18n.Vars{"name": name}))
 	return nil
 }
 

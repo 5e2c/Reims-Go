@@ -20,7 +20,7 @@ type RuleAction struct {
 	Key     string            `json:"key,omitempty"`     // fragment key for append_args
 	Tokens  []string          `json:"tokens,omitempty"`  // QEMU arg tokens
 	Env     map[string]string `json:"env,omitempty"`     // env overrides
-	Message string            `json:"message,omitempty"` // warning text
+	Message LocalizedText     `json:"message,omitempty"` // localized warning text (accepts string or {"zh-CN":..., "en-US":...})
 	Action  string            `json:"action,omitempty"`  // post_start kind
 	Params  map[string]any    `json:"params,omitempty"`
 }
@@ -110,7 +110,7 @@ func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHoo
 					if !EvaluateRuleConditions(rl.Conditions, facts) {
 						return nil, nil
 					}
-					return buildRuleStartIntent(pluginID, rl), nil
+					return buildRuleStartIntent(pluginID, rl, string(r.currentLocale())), nil
 				},
 			})
 		case EventHostPreflight:
@@ -127,9 +127,12 @@ func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHoo
 						return nil, nil
 					}
 					var res PreflightResult
+					loc := string(r.currentLocale())
 					for _, act := range rl.Actions {
-						if act.Kind == "warn" && act.Message != "" {
-							res.Warnings = append(res.Warnings, act.Message)
+						if act.Kind == "warn" {
+							if msg := act.Message.Get(loc); msg != "" {
+								res.Warnings = append(res.Warnings, msg)
+							}
 						}
 					}
 					return res, nil
@@ -154,7 +157,7 @@ func buildStartFacts(p BeforeStartPayload) map[string]any {
 	return facts
 }
 
-func buildRuleStartIntent(pluginID string, rule RuleHook) StartIntent {
+func buildRuleStartIntent(pluginID string, rule RuleHook, loc string) StartIntent {
 	intent := StartIntent{PluginID: pluginID}
 	for i, act := range rule.Actions {
 		switch act.Kind {
@@ -182,8 +185,8 @@ func buildRuleStartIntent(pluginID string, rule RuleHook) StartIntent {
 				}
 			}
 		case "warn":
-			if act.Message != "" {
-				intent.Warnings = append(intent.Warnings, act.Message)
+			if msg := act.Message.Get(loc); msg != "" {
+				intent.Warnings = append(intent.Warnings, msg)
 			}
 		case "post_start":
 			if act.Action != "" {

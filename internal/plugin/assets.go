@@ -80,14 +80,27 @@ func (a *AssetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := os.ReadFile(fullPath)
-	if err != nil {
-		http.Error(w, "read error", http.StatusInternalServerError)
+	ext := strings.ToLower(filepath.Ext(fullPath))
+	const (
+		maxSanitizedTextBytes = 2 << 20  // 2 MiB for SVG / CSS buffered sanitization
+		maxStaticAssetBytes   = 16 << 20 // 16 MiB cap for WOFF2 / images / HTML / scripts
+	)
+	if (ext == ".svg" || ext == ".css") && info.Size() > maxSanitizedTextBytes {
+		http.Error(w, "asset exceeds size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if info.Size() > maxStaticAssetBytes {
+		http.Error(w, "asset exceeds size limit", http.StatusRequestEntityTooLarge)
 		return
 	}
 
-	ext := strings.ToLower(filepath.Ext(fullPath))
 	ct := mime.TypeByExtension(ext)
+	switch ext {
+	case ".woff2":
+		ct = "font/woff2"
+	case ".woff":
+		ct = "font/woff"
+	}
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
@@ -102,23 +115,39 @@ func (a *AssetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; sandbox")
 	}
 
-	// Strip any embedded script/event handlers from SVG assets (§7.3).
-	if ext == ".svg" {
-		ct = "image/svg+xml; charset=utf-8"
-		data = SanitizeSVG(data)
-	}
-	// Verify CSS files remain safe (including relative asset containment, B5).
-	if ext == ".css" {
-		if err := ValidateThemeCSSSafetyInDir(string(data), filepath.Dir(fullPath)); err != nil {
-			http.Error(w, "unsafe stylesheet blocked", http.StatusForbidden)
+	if ext == ".svg" || ext == ".css" {
+		data, err := os.ReadFile(fullPath)
+		if err != nil {
+			http.Error(w, "read error", http.StatusInternalServerError)
 			return
 		}
+		if ext == ".svg" {
+			ct = "image/svg+xml; charset=utf-8"
+			data = SanitizeSVG(data)
+		} else {
+			if err := ValidateThemeCSSSafetyInDir(string(data), filepath.Dir(fullPath)); err != nil {
+				http.Error(w, "unsafe stylesheet blocked", http.StatusForbidden)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", ct)
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
+		return
 	}
 
+	fh, err := os.Open(fullPath)
+	if err != nil {
+		http.Error(w, "read error", http.StatusInternalServerError)
+		return
+	}
+	defer fh.Close()
 	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
-		_, _ = w.Write(data)
+		_, _ = io.CopyN(w, fh, info.Size())
 	}
 }
 

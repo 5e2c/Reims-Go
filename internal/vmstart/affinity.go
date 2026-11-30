@@ -247,7 +247,6 @@ func ResolveVMAffinity(cfg VMAffinityConfig, globalAutoPin bool, rep host.Report
 func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoPin bool, pid, vcpus int, forceApplyAll bool) (string, error) {
 	cfg := ReadVMAffinity(vmDir)
 	res := ResolveVMAffinity(cfg, globalAutoPin, rep, vcpus)
-	zh := loc == i18n.ZhCN
 
 	ecoDisabled := false
 	if res.DisableEcoQoS {
@@ -258,11 +257,7 @@ func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoP
 
 	var ecoSuffix string
 	if ecoDisabled {
-		if zh {
-			ecoSuffix = "，已禁用 EcoQoS 节流"
-		} else {
-			ecoSuffix = ", EcoQoS disabled"
-		}
+		ecoSuffix = i18n.T(loc, "affinity.eco_suffix")
 	}
 
 	if res.ShouldPin || forceApplyAll {
@@ -273,7 +268,7 @@ func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoP
 			}
 		}
 		if targetMask == 0 {
-			return "", errors.New("no valid CPU affinity mask available")
+			return "", i18n.NewCodedError(loc, "E_AFFINITY_EMPTY_MASK", "err.affinity.empty_mask", nil, nil)
 		}
 		if err := host.SetProcessAffinityMask(uint32(pid), targetMask); err != nil {
 			line := fmt.Sprintf("[CPU] Warning: CPU affinity update failed for PID %d (mask 0x%X): %v", pid, targetMask, err)
@@ -281,41 +276,28 @@ func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoP
 		}
 		count := bits.OnesCount64(targetMask)
 		maskHex := fmt.Sprintf("0x%X", targetMask)
+		vars := i18n.Vars{"pid": pid, "count": count, "mask": maskHex, "eco": ecoSuffix}
 		switch res.EffectiveMode {
 		case AffinityPCores:
-			if zh {
-				return fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 绑定到 P 核（%d 个逻辑处理器，掩码 %s%s）", pid, count, maskHex, ecoSuffix), nil
-			}
-			return fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to P-cores (%d logical CPUs, mask %s%s)", pid, count, maskHex, ecoSuffix), nil
+			return i18n.M(loc, "affinity.applied.pcores", vars), nil
 		case AffinityNonLPE:
-			if zh {
-				return fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 绑定到 P+E 核（%d 个逻辑处理器，排除 LP-E 核，掩码 %s%s）", pid, count, maskHex, ecoSuffix), nil
-			}
-			return fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to P+E cores (%d logical CPUs, LP-E excluded, mask %s%s)", pid, count, maskHex, ecoSuffix), nil
+			return i18n.M(loc, "affinity.applied.non_lpe", vars), nil
 		case AffinityCustom:
-			if zh {
-				return fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 映射到自定义核心（%d 个逻辑处理器，掩码 %s%s）", pid, count, maskHex, ecoSuffix), nil
-			}
-			return fmt.Sprintf("[CPU] Mapped QEMU (PID %d) to custom CPUs (%d logical CPUs, mask %s%s)", pid, count, maskHex, ecoSuffix), nil
+			return i18n.M(loc, "affinity.applied.custom", vars), nil
 		default:
-			if zh {
-				return fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 设为所有处理器（%d 个逻辑处理器，掩码 %s%s）", pid, count, maskHex, ecoSuffix), nil
-			}
-			return fmt.Sprintf("[CPU] Set QEMU (PID %d) affinity to all CPUs (%d logical CPUs, mask %s%s)", pid, count, maskHex, ecoSuffix), nil
+			return i18n.M(loc, "affinity.applied.all", vars), nil
 		}
 	}
 
 	if res.AutoSkipped {
-		if zh {
-			return fmt.Sprintf("[CPU] 跳过自动绑核：虚拟机配置了 %d vCPU，超过可用安全绑定上限（P 核仅 %d 线程），使用全部核心%s", vcpus, res.PThreads, ecoSuffix), nil
-		}
-		return fmt.Sprintf("[CPU] Skipped auto pinning: VM has %d vCPUs, exceeding safe headroom (only %d P-core threads); using all CPUs%s", vcpus, res.PThreads, ecoSuffix), nil
+		return i18n.M(loc, "affinity.skipped", i18n.Vars{
+			"vcpus":    vcpus,
+			"pthreads": res.PThreads,
+			"eco":      ecoSuffix,
+		}), nil
 	}
 	if ecoDisabled {
-		if zh {
-			return fmt.Sprintf("[CPU] 已为 QEMU (PID %d) 禁用 Windows EcoQoS 效率节流（当前使用全部处理器）", pid), nil
-		}
-		return fmt.Sprintf("[CPU] Disabled Windows EcoQoS power throttling for QEMU (PID %d) (using all CPUs)", pid), nil
+		return i18n.M(loc, "affinity.eco_only", i18n.Vars{"pid": pid}), nil
 	}
 	return "", nil
 }
@@ -324,33 +306,17 @@ func ApplyVMAffinity(loc i18n.Locale, rep host.Report, vmDir string, globalAutoP
 func AffinitySummary(loc i18n.Locale, rep host.Report, vmDir string, globalAutoPin bool, vcpus int) string {
 	cfg := ReadVMAffinity(vmDir)
 	res := ResolveVMAffinity(cfg, globalAutoPin, rep, vcpus)
-	zh := loc == i18n.ZhCN
 	switch res.EffectiveMode {
 	case AffinityPCores:
-		if zh {
-			return fmt.Sprintf("P核(%d线程)", len(res.CPUs))
-		}
-		return fmt.Sprintf("P-cores(%dT)", len(res.CPUs))
+		return i18n.M(loc, "affinity.summary.pcores", i18n.Vars{"count": len(res.CPUs)})
 	case AffinityNonLPE:
-		if zh {
-			return fmt.Sprintf("P+E(%d线程,避开LP-E)", len(res.CPUs))
-		}
-		return fmt.Sprintf("P+E(%dT,no-LPE)", len(res.CPUs))
+		return i18n.M(loc, "affinity.summary.non_lpe", i18n.Vars{"count": len(res.CPUs)})
 	case AffinityCustom:
-		if zh {
-			return fmt.Sprintf("自定义(%d线程,%s)", len(res.CPUs), res.MaskHex)
-		}
-		return fmt.Sprintf("custom(%dT,%s)", len(res.CPUs), res.MaskHex)
+		return i18n.M(loc, "affinity.summary.custom", i18n.Vars{"count": len(res.CPUs), "mask": res.MaskHex})
 	default:
 		if res.AutoSkipped {
-			if zh {
-				return fmt.Sprintf("自动跳过(%d核≥%dP线程)", vcpus, res.PThreads)
-			}
-			return fmt.Sprintf("skipped(%dvCPU>=%dPT)", vcpus, res.PThreads)
+			return i18n.M(loc, "affinity.summary.skipped", i18n.Vars{"vcpus": vcpus, "pthreads": res.PThreads})
 		}
-		if zh {
-			return "全部核心"
-		}
-		return "all"
+		return i18n.T(loc, "affinity.summary.all")
 	}
 }

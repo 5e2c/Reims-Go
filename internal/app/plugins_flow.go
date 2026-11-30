@@ -56,6 +56,7 @@ func (a *App) initPlugins() {
 		HostVersion: version.Version,
 		SafeMode:    safeMode,
 		RedactFn:    reims.RedactText,
+		LocaleFn:    a.locale,
 		Logger: func(source, line string) {
 			a.emitLog(source, line)
 		},
@@ -208,6 +209,33 @@ func (a *App) shutdownPlugins() {
 	}
 }
 
+// reloadPlugins tears down the existing Plugin Manager (if running) and
+// re-initializes plugins and language packs against the current a.cfg.DataRoot.
+func (a *App) reloadPlugins() {
+	a.mu.Lock()
+	hadPlugins := a.pluginMgr != nil
+	hasCtx := a.ctx != nil
+	ib := a.imeBridge
+	a.imeBridge = nil
+	a.mu.Unlock()
+	if ib != nil {
+		ib.Close()
+	}
+	if !hadPlugins && !hasCtx {
+		// Headless unit test without initialized app runtime: load static locale packs only.
+		a.mu.Lock()
+		dr := ""
+		if a.cfg != nil {
+			dr = a.cfg.DataRoot
+		}
+		a.mu.Unlock()
+		plugin.LoadStaticLocalePacks(dr)
+		return
+	}
+	a.shutdownPlugins()
+	a.initPlugins()
+}
+
 func (a *App) syncLocales() {
 	a.mu.Lock()
 	mgr := a.pluginMgr
@@ -216,7 +244,23 @@ func (a *App) syncLocales() {
 		i18n.SetPluginCatalogs(nil)
 		return
 	}
-	_, backendPacks := mgr.ResolvedLocalePacks()
+	uiPacks, backendPacks := mgr.ResolvedLocalePacks()
+	if len(uiPacks) > 0 {
+		if backendPacks == nil {
+			backendPacks = make(map[i18n.Locale]i18n.PluginCatalog)
+		}
+		for _, up := range uiPacks {
+			if !up.HasUIMessages {
+				continue
+			}
+			loc := i18n.Locale(up.Locale)
+			if _, exists := backendPacks[loc]; !exists {
+				backendPacks[loc] = i18n.PluginCatalog{
+					Fallback: i18n.Locale(up.Fallback),
+				}
+			}
+		}
+	}
 	i18n.SetPluginCatalogs(backendPacks)
 }
 
@@ -229,6 +273,7 @@ func (a *App) syncRuntimeKinds(kr *rt.KindRegistry, reg *plugin.Registry) {
 		activeKinds[rk.Kind] = true
 		_ = kr.Register(rt.KindSpec{
 			Kind:              rk.Kind,
+			Name:              rk.Name,
 			NameZh:            rk.Name.ZhCN,
 			NameEn:            rk.Name.EnUS,
 			RequiredFiles:     rk.RequiredFiles,
@@ -466,7 +511,7 @@ func (a *App) ListPlugins() []plugin.PluginInfo {
 	if mgr == nil {
 		return nil
 	}
-	return mgr.Registry().List()
+	return mgr.LocalizePluginInfos(mgr.Registry().List())
 }
 
 func (a *App) InstallPluginArchive(archivePath string) (*plugin.PluginInfo, error) {
@@ -571,11 +616,11 @@ func (a *App) GetPluginUIContributions() PluginUIContributions {
 	out := PluginUIContributions{
 		SafeMode:       mgr.SafeMode(),
 		CrashDetected:  mgr.CrashDetected(),
-		Menus:          reg.Menus(""),
-		VMCards:        reg.VMCards(),
-		SettingsPages:  reg.SettingsPages(),
-		StatusItems:    reg.StatusItems(),
-		Panels:         reg.Panels(""),
+		Menus:          mgr.LocalizeMenus(reg.Menus("")),
+		VMCards:        mgr.LocalizeVMCards(reg.VMCards()),
+		SettingsPages:  mgr.LocalizeSettingsPages(reg.SettingsPages()),
+		StatusItems:    mgr.LocalizeStatusItems(reg.StatusItems()),
+		Panels:         mgr.LocalizePanels(reg.Panels("")),
 		VMTemplates:    reg.VMTemplates(),
 		Themes:         reg.Themes(),
 		Locales:        uiLocales,
@@ -800,6 +845,16 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 		return nil, fmt.Errorf("plugin %q has no active panel", pluginID)
 	}
 	switch method {
+	case "i18n.getBundle":
+		if err := mgr.Broker().AllowRate(pluginID); err != nil {
+			return nil, err
+		}
+		eff := mgr.CurrentLocale()
+		return map[string]any{
+			"locale":   string(eff),
+			"dir":      i18n.DirOf(eff),
+			"messages": mgr.PluginL10nBundle(pluginID, eff),
+		}, nil
 	case "vm.list":
 		if err := mgr.Broker().Authorize(pluginID, "vm:read"); err != nil {
 			return nil, err

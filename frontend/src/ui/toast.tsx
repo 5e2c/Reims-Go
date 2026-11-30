@@ -1,5 +1,5 @@
 import * as RToast from '@radix-ui/react-toast'
-import { CircleCheck, CircleX, X } from 'lucide-react'
+import { Check, CircleCheck, CircleX, X } from 'lucide-react'
 import React, { useCallback, useState } from 'react'
 import { IconButton } from './controls'
 
@@ -7,6 +7,10 @@ export interface ToastInput {
   kind: 'ok' | 'error'
   title: string
   description?: string
+  errorCode?: string
+  rawDetail?: string
+  detailsLabel?: string
+  copyDetailsLabel?: string
   action?: { label: string; onClick: () => void }
 }
 
@@ -25,35 +29,109 @@ export function useToasts() {
   return { items, push, remove }
 }
 
-interface ToasterProps {
-  items: ToastItem[]
+interface ToastCardProps {
+  item: ToastItem
   onRemove: (id: number) => void
   closeLabel: string
 }
 
-export const Toaster: React.FC<ToasterProps> = ({ items, onRemove, closeLabel }) => (
-  <RToast.Provider swipeDirection="right">
-    {items.map((item) => (
-      <RToast.Root
-        key={item.id}
-        className={`toast ${item.kind}`}
-        duration={item.kind === 'error' ? 8000 : 3000}
-        onOpenChange={(open) => { if (!open) onRemove(item.id) }}
-      >
-        {item.kind === 'ok' ? <CircleCheck size={16} /> : <CircleX size={16} />}
+const ToastCard: React.FC<ToastCardProps> = ({ item, onRemove, closeLabel }) => {
+  const [expanded, setExpanded] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const copyDiagnostic = () => {
+    const full = [
+      item.errorCode ? `[${item.errorCode}] ${item.title}` : item.title,
+      item.description,
+      item.rawDetail,
+    ]
+      .filter(Boolean)
+      .join('\n')
+    navigator.clipboard
+      ?.writeText(full)
+      .then(() => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 1500)
+      })
+      .catch(() => {})
+  }
+
+  return (
+    <RToast.Root
+      className={`toast ${item.kind}${item.rawDetail || item.action ? ' has-extra' : ''}`}
+      duration={expanded ? 600_000 : item.kind === 'error' ? 10_000 : 3000}
+      onOpenChange={(open) => {
+        if (!open) onRemove(item.id)
+      }}
+    >
+      <div className="toast-main-row">
+        {item.kind === 'ok' ? (
+          <CircleCheck size={16} aria-hidden="true" />
+        ) : (
+          <CircleX size={16} aria-hidden="true" />
+        )}
         <div className="toast-text">
-          <RToast.Title className="toast-title">{item.title}</RToast.Title>
-          {item.description && <RToast.Description className="toast-desc">{item.description}</RToast.Description>}
+          <div className="toast-title-row">
+            <RToast.Title className="toast-title">{item.title}</RToast.Title>
+            {item.errorCode && <span className="toast-code selectable">{item.errorCode}</span>}
+          </div>
+          {item.description && (
+            <RToast.Description className="toast-desc">{item.description}</RToast.Description>
+          )}
         </div>
-        {item.action && (
+        {item.action && !item.rawDetail && (
           <RToast.Action asChild altText={item.action.label}>
-            <button type="button" className="btn" onClick={item.action.onClick}>{item.action.label}</button>
+            <button type="button" className="btn" onClick={item.action.onClick}>
+              {item.action.label}
+            </button>
           </RToast.Action>
         )}
         <RToast.Close asChild>
-          <IconButton small label={closeLabel} icon={<X size={14} />} tipSide="top" />
+          <IconButton small label={closeLabel} icon={<X size={14} aria-hidden="true" />} tipSide="top" />
         </RToast.Close>
-      </RToast.Root>
+      </div>
+      {(item.rawDetail || (item.action && item.rawDetail)) && (
+        <div className="toast-footer">
+          {item.rawDetail && (
+            <details
+              className="toast-details"
+              onClick={(e) => e.stopPropagation()}
+              onToggle={(e) => setExpanded(e.currentTarget.open)}
+            >
+              <summary>{item.detailsLabel}</summary>
+              <div className="toast-details-body selectable">{item.rawDetail}</div>
+              {item.copyDetailsLabel && (
+                <button type="button" className="toast-copy-btn" onClick={copyDiagnostic}>
+                  {copied ? <Check size={12} aria-hidden="true" /> : null}
+                  <span>{item.copyDetailsLabel}</span>
+                </button>
+              )}
+            </details>
+          )}
+          {item.action && (
+            <RToast.Action asChild altText={item.action.label}>
+              <button type="button" className="btn toast-action-btn" onClick={item.action.onClick}>
+                {item.action.label}
+              </button>
+            </RToast.Action>
+          )}
+        </div>
+      )}
+    </RToast.Root>
+  )
+}
+
+interface ToasterProps {
+  items: ToastItem[]
+  onRemove: (id: number) => void
+  closeLabel: string
+  dir?: 'ltr' | 'rtl'
+}
+
+export const Toaster: React.FC<ToasterProps> = ({ items, onRemove, closeLabel, dir = 'ltr' }) => (
+  <RToast.Provider swipeDirection={dir === 'rtl' ? 'left' : 'right'}>
+    {items.map((item) => (
+      <ToastCard key={item.id} item={item} onRemove={onRemove} closeLabel={closeLabel} />
     ))}
     <RToast.Viewport className="toast-viewport" />
   </RToast.Provider>

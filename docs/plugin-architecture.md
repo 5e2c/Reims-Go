@@ -128,7 +128,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | `themes`（令牌、配色方案、字体、图标、背景、提示音、样式表、状态装饰） | Builtin · L1 | 按 id，同一时刻仅一个主题包生效 | 回退内置默认主题 |
 | `uiScripts`（交互主题脚本） | 主窗口受信任脚本 | 随所属主题包 | 单个功能出错只停用该功能；整体失败回退到无脚本的主题 |
-| `locales`（多语种语言包：`locale` / `label` / `fallback` / `file` / `backendFile` / `messages` / `backend`） | Builtin · L1（纯 JSON，免高危权限） | 按 BCP-47 语种合并，自动出现在设置语言下拉框 | 缺失词条回退 `fallback` / 内置英语；停用插件后自动回退内置语言 |
+| `locales`（声明式语言包：分域 `files`、可选包内 `.woff2` 字体、`pluginOverrides` 跨插件翻译覆盖） | Builtin · L1（纯 JSON + WOFF2，免高危权限） | 按 BCP-47 语种与信任等级合并，覆盖 GUI、Win32 浮层、托盘与 CLI | 缺失词条沿有界多跳 `fallback` 链回退至内置语种；单条坏模板自动回退不崩宿主 |
 | `inputFilters` | Builtin · L1（仅声明式规则） | 有序列表 | 规则非法即忽略；宿主输入服务异常时卸载钩子、放行原始输入 |
 | `vmTemplates` | Builtin · L1 | 列表 | 跳过非法项 |
 | `runtimeSources` | Builtin · L1 | 列表 | 跳过该源，回退其他源 |
@@ -302,7 +302,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | :--- | :--- |
 | `schema` | 清单格式版本 |
 | `id` / `version` | 反向域名 id；SemVer |
-| `name` / `description` | `zh-CN` / `en-US` 本地化文本，**无需执行插件代码即可读取** |
+| `name` / `description` | 多语种本地化文本（内置 `zh-CN` / `en-US` 及任意 BCP-47 扩展键），**无需执行插件代码即可读取** |
+| `l10n` | 可选的包内私有词表目录（如 `"locales"`），存放 `<locale>.json` 供插件自身 UI、iframe 面板与 Sidecar 使用；独立语言包可通过 `pluginOverrides` 在外部补充或覆盖任意第三方插件的清单字段与私有词条 |
 | `publisher` / `license` / `homepage` | 来源与许可，市场审核依据 |
 | `engines` | `reims-go` 版本范围与 `pluginApi` 范围，**下载前预检** |
 | `platforms` | 如 `windows-x64` |
@@ -344,7 +345,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 ## 8. 进程监管与通信协议
 
-- **协议**：stdin/stdout 双向 JSON-RPC 2.0，采用 `Content-Length` 分帧（LSP 风格）；握手交换 `pluginApi` 版本与能力；stdout 只走协议帧，日志一律走 stderr 并由宿主采集。截图、磁盘镜像等大对象不进 JSON，经插件数据目录内的文件路径传递。
+- **协议**：stdin/stdout 双向 JSON-RPC 2.0，采用 `Content-Length` 分帧（LSP 风格）；握手交换 `pluginApi` 版本、能力、当前生效语种（`locale` / `fallbackChain`）及合并后的插件私有词表（`l10nBundle`），运行期切换界面语言时向已运行 Sidecar 广播 `plugin/localeChanged` 通知（不唤醒休眠进程）；stdout 只走协议帧，日志一律走 stderr 并由宿主采集。截图、磁盘镜像等大对象不进 JSON，经插件数据目录内的文件路径传递。
 - **进程模型**：每个 L3 插件独立进程；全部放入设置 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object，宿主退出或崩溃时进程树一并回收；L2 脚本宿主额外设置进程内存与 CPU 时间上限。
 - **健壮性**：单写协程 + 有界队列提供背压；所有请求可取消；回收依据进程句柄而非管道 EOF；子进程不继承协议管道，工作目录固定为 `data/<id>/`；崩溃后指数退避重启，连续失败熔断为 `failed`；升级与配置变更采用「先起新进程、旧进程处理完在途请求再退出」。
 - **惰性与回收**：按 `activation` 惰性拉起；空闲超时回收；托盘常驻模式下只保留有活动 VM 或后台服务的 Sidecar。
@@ -389,7 +390,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 | 入口 | 内容 |
 | :--- | :--- |
-| CLI | `reims-go plugin list / install / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor / run <id> <command>`；`vm create --driver <id>` |
+| CLI | `reims-go plugin list / install / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
 | 应用设置 → 插件 | 分组展示内置插件与第三方插件：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、启用开关、故障状态与日志入口；本地包导入 |
 | 插件设置页 | 由 `settings` Schema 渲染，复用现有设置控件，标注生效时机 |
 | VM 页面 | 按能力位显隐操作；`vm.toolbar` 菜单项支持 `when` 条件；`vm.card` 展示驱动或插件提供的键值信息 |

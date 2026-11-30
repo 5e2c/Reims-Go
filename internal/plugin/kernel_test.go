@@ -383,7 +383,7 @@ func TestL1RuleHooks(t *testing.T) {
 					},
 					Actions: []RuleAction{
 						{Kind: "append_args", Key: "rtc", Tokens: []string{"-rtc", "base=localtime"}},
-						{Kind: "warn", Message: "applied rtc rule"},
+						{Kind: "warn", Message: LocalizedText{ZhCN: "已应用 RTC 规则", EnUS: "applied rtc rule"}},
 					},
 				}},
 			},

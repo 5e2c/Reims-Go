@@ -41,8 +41,8 @@ import {
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, locText, t } from '../i18n'
 import {
-  controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel, guestLangLabel,
-  parseMemoryGB, pendingChangeText, splitLangLabel, sshCommand,
+  controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel,
+  parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
 } from '../lib/format'
 import { useVMStats } from '../lib/vmStats'
 import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, VMDetail, VMThumbnail } from '../types'
@@ -296,7 +296,8 @@ export const VMPage: React.FC<Props> = ({
   const formatSnapTime = (sec: number) => {
     if (!sec) return ''
     try {
-      return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(sec * 1000))
+      const loc = locale === 'en-XA' ? 'en-US' : locale
+      return new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(sec * 1000))
     } catch {
       return ''
     }
@@ -448,7 +449,7 @@ export const VMPage: React.FC<Props> = ({
     const memPct = memGB > 0 && rss > 0 ? clampPct((rss / (memGB * 1024 ** 3)) * 100) : 0
     const diskKnown = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
     const diskPct = diskKnown ? clampPct((stats!.disk_actual_bytes / stats!.disk_virtual_bytes) * 100) : 0
-    const mem = formatMemory(detail.memory)
+    const mem = formatMemory(detail.memory, locale)
 
     specs.push(
       {
@@ -458,14 +459,14 @@ export const VMPage: React.FC<Props> = ({
       },
       {
         key: 'mem', label: tr('factMemory'), icon: <MemoryStick size={15} aria-hidden="true" />, value: mem,
-        tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss) }) : tr('specMemTip', { mem }),
+        tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss, locale) }) : tr('specMemTip', { mem }),
         meter: { pct: memPct, tone: '', idle: !live },
       },
       {
         key: 'disk', label: tr('factDisk'), icon: <HardDrive size={15} aria-hidden="true" />,
-        value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes) : controllerLabel(detail.disk_controller),
+        value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes, locale) : controllerLabel(detail.disk_controller),
         tip: diskKnown
-          ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats!.disk_actual_bytes), max: formatBytes(stats!.disk_virtual_bytes) })
+          ? tr('specDiskUsage', { ctl: controllerLabel(detail.disk_controller), used: formatBytes(stats!.disk_actual_bytes, locale), max: formatBytes(stats!.disk_virtual_bytes, locale) })
           : tr('specDiskTip', { ctl: controllerLabel(detail.disk_controller) }),
         meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
       },
@@ -481,7 +482,7 @@ export const VMPage: React.FC<Props> = ({
       },
     )
     if (detail.guest_lang) {
-      const lang = splitLangLabel('', guestLangLabel(locale, detail.guest_lang))
+      const lang = resolveGuestLang(locale, detail.guest_lang)
       specs.push({
         key: 'lang', label: tr('specLang'), icon: <Globe size={15} aria-hidden="true" />, value: lang.label,
         tip: lang.detail
@@ -588,7 +589,7 @@ export const VMPage: React.FC<Props> = ({
         <div className={`vm-spec-card rg-p-vm-summary${running ? ' is-live' : ''}`} role="list" data-rg-slot="vm.card">
           {specs.map((s) => (
             <Tip key={s.key} label={s.tip}>
-              <div className="vm-spec-cell" role="listitem" tabIndex={-1}>
+              <div className="vm-spec-cell" role="listitem" tabIndex={0}>
                 <span className="vm-spec-icon">{s.icon}</span>
                 <span className="vm-spec-label">{s.label}</span>
                 <span className="vm-spec-val">{s.value}</span>

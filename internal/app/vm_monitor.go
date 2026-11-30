@@ -67,10 +67,6 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 	}{id: myID, cancel: cancel}
 	vmMonitors.mu.Unlock()
 
-	a.mu.Lock()
-	loc := a.cfg.Locale
-	a.mu.Unlock()
-
 	go func() {
 		defer func() {
 			cancel()
@@ -107,6 +103,7 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 			case <-ctx.Done():
 				return
 			case <-logTicker.C:
+				loc := a.locale()
 				for _, line := range serial.read(serialPath) {
 					a.emitPluginLogLine(name, "serial", line)
 					if key, msg := parseSerialMilestone(loc, line); msg != "" && !seenEvents[key] {
@@ -127,13 +124,10 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 					}
 				}
 			case <-hbTicker.C:
+				loc := a.locale()
 				pid, running := a.currentVMPID(ctx, name)
 				if !running {
-					if loc == i18n.ZhCN {
-						a.emitLog(name, "[状态] 虚拟机进程已退出")
-					} else {
-						a.emitLog(name, "[state] VM process exited")
-					}
+					a.emitLog(name, i18n.T(loc, "monitor.exited"))
 					return
 				}
 				now := time.Now()
@@ -177,11 +171,7 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 				}
 				if idleStreak >= 3 && !stallWarned {
 					stallWarned = true
-					if loc == i18n.ZhCN {
-						a.emitLog(name, "[警告] 连续 90 秒几乎无 CPU 与磁盘写入，虚拟机可能停在启动或重启阶段；可切到「QEMU」页签排查，或下次引导时按住 Win+V 查看内核输出")
-					} else {
-						a.emitLog(name, "[warn] Almost no CPU or disk activity for 90s; VM may be stalled during boot/reboot. Check the QEMU log tab or hold Win+V on next boot for verbose output")
-					}
+					a.emitLog(name, i18n.T(loc, "monitor.stall_warn"))
 				}
 			}
 		}
@@ -272,15 +262,9 @@ func (t *logTail) read(path string) []string {
 func parseSerialMilestone(loc i18n.Locale, line string) (key, msg string) {
 	switch {
 	case strings.Contains(line, "BdsDxe: starting Boot"):
-		if loc == i18n.ZhCN {
-			return "serial:boot", "[引导] UEFI 正在启动 OpenCore 引导程序"
-		}
-		return "serial:boot", "[boot] UEFI starting OpenCore bootloader"
+		return "serial:boot", i18n.T(loc, "monitor.serial.boot")
 	case strings.Contains(line, "#[EB|LOG:HANDOFF TO XNU]"), strings.Contains(line, "End of efiboot serial output"):
-		if loc == i18n.ZhCN {
-			return "serial:xnu", "[引导] OpenCore 已交接 macOS 内核（XNU 正在加载系统与驱动）"
-		}
-		return "serial:xnu", "[boot] OpenCore handed off to macOS kernel (XNU loading)"
+		return "serial:xnu", i18n.T(loc, "monitor.serial.xnu")
 	default:
 		return "", ""
 	}
@@ -296,28 +280,16 @@ func parseQemuMilestone(loc i18n.Locale, line string) (key, msg string) {
 		if semi := strings.IndexByte(rest, ';'); semi >= 0 {
 			rest = rest[:semi]
 		}
-		if loc == i18n.ZhCN {
-			return "qemu:gpu", "[图形] vGPU 已初始化：" + strings.TrimSpace(rest)
-		}
-		return "qemu:gpu", "[gpu] vGPU initialized: " + strings.TrimSpace(rest)
+		return "qemu:gpu", i18n.M(loc, "monitor.qemu.gpu", i18n.Vars{"device": strings.TrimSpace(rest)})
 	}
 	if strings.Contains(line, "windows open through SDL") {
-		if loc == i18n.ZhCN {
-			return "qemu:window", "[窗口] 虚拟机显示窗口已打开"
-		}
-		return "qemu:window", "[window] VM display window opened"
+		return "qemu:window", i18n.T(loc, "monitor.qemu.window")
 	}
 	if strings.Contains(line, "the device was reset") {
-		if loc == i18n.ZhCN {
-			return "qemu:reset", "[图形] vGPU 设备已重置"
-		}
-		return "qemu:reset", "[gpu] vGPU device reset"
+		return "qemu:reset", i18n.T(loc, "monitor.qemu.reset")
 	}
 	if strings.Contains(line, "the control completion ring is full") {
-		if loc == i18n.ZhCN {
-			return "qemu:ring-full", "[图形] 图形事件环短暂阻塞（常见于抹除硬盘或大块磁盘写入期间），请稍候 10–30 秒等待自动恢复，无需强制关闭"
-		}
-		return "qemu:ring-full", "[gpu] Graphics completion ring briefly stalled (typical during disk erase or heavy disk I/O); wait 10–30s for it to recover automatically"
+		return "qemu:ring-full", i18n.T(loc, "monitor.qemu.ring_full")
 	}
 	// Known benign WHPX advisories: keep out of the activity log so they don't look like errors.
 	if strings.Contains(line, "no pre-fault of the pool") ||
@@ -337,21 +309,24 @@ func parseQemuMilestone(loc i18n.Locale, line string) (key, msg string) {
 
 func formatBootHeartbeat(loc i18n.Locale, elapsed time.Duration, diskBytes, diskDelta int64, cpuPct float64) string {
 	dur := fmt.Sprintf("%dm%02ds", int(elapsed.Minutes()), int(elapsed.Seconds())%60)
-	diskStr := fmt.Sprintf("%.2f GB", float64(diskBytes)/(1024*1024*1024))
+	diskStr := i18n.FormatNumber(loc, float64(diskBytes)/(1024*1024*1024), 2) + " GB"
 	deltaStr := ""
 	if diskDelta >= 1024*1024 {
-		deltaStr = fmt.Sprintf(" (+%.1f MB)", float64(diskDelta)/(1024*1024))
-	}
-	if loc == i18n.ZhCN {
-		if cpuPct >= 0 {
-			return fmt.Sprintf("[状态] 运行中（%s）· 磁盘占用 %s%s · QEMU CPU %.0f%%", dur, diskStr, deltaStr, cpuPct)
-		}
-		return fmt.Sprintf("[状态] 运行中（%s）· 磁盘占用 %s%s", dur, diskStr, deltaStr)
+		deltaStr = " (+" + i18n.FormatNumber(loc, float64(diskDelta)/(1024*1024), 1) + " MB)"
 	}
 	if cpuPct >= 0 {
-		return fmt.Sprintf("[state] Running (%s) · disk %s%s · QEMU CPU %.0f%%", dur, diskStr, deltaStr, cpuPct)
+		return i18n.M(loc, "monitor.heartbeat.cpu", i18n.Vars{
+			"dur":   dur,
+			"disk":  diskStr,
+			"delta": deltaStr,
+			"cpu":   cpuPct,
+		})
 	}
-	return fmt.Sprintf("[state] Running (%s) · disk %s%s", dur, diskStr, deltaStr)
+	return i18n.M(loc, "monitor.heartbeat.nocpu", i18n.Vars{
+		"dur":   dur,
+		"disk":  diskStr,
+		"delta": deltaStr,
+	})
 }
 
 func fileSizeBytes(path string) int64 {
@@ -364,10 +339,11 @@ func fileSizeBytes(path string) int64 {
 
 func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Report, qmpAddr string) {
 	a.mu.Lock()
-	loc := a.cfg.Locale
+	rawLoc := a.cfg.Locale
 	rtCommit := a.cfg.ActiveRuntime
 	pinPCores := a.cfg.AutoPinPCores
 	a.mu.Unlock()
+	loc := i18n.EffectiveLocale(rawLoc)
 	if rtCommit == "" {
 		rtCommit = "auto"
 	}
@@ -380,19 +356,19 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 		irqMode = "on"
 	}
 	pinStr := vmstart.AffinitySummary(loc, rep, detail.Directory, pinPCores, detail.CPUs)
-	if loc == i18n.ZhCN {
-		coldStr := "关闭"
-		if qmpAddr != "" {
-			coldStr = "开启"
-		}
-		a.emitLog(name, fmt.Sprintf("[启动] 运行时 %s · %d 核 / %s（可用提交内存 %.1f GB）· 图形 %s · 磁盘 %s · irqchip=%s · 核心映射=%s · Win10冷重启=%s",
-			rtCommit, detail.CPUs, detail.Memory, rep.CommitAvailGB, detail.Graphics, strings.ToUpper(detail.DiskController), irqMode, pinStr, coldStr))
-		return
-	}
-	coldStr := "off"
+	coldStr := i18n.T(loc, "monitor.start.off")
 	if qmpAddr != "" {
-		coldStr = "on"
+		coldStr = i18n.T(loc, "monitor.start.on")
 	}
-	a.emitLog(name, fmt.Sprintf("[start] runtime %s · %d vCPU / %s (commit free %.1f GB) · graphics %s · disk %s · irqchip=%s · affinity=%s · Win10-cold-reboot=%s",
-		rtCommit, detail.CPUs, detail.Memory, rep.CommitAvailGB, detail.Graphics, strings.ToUpper(detail.DiskController), irqMode, pinStr, coldStr))
+	a.emitLog(name, i18n.M(loc, "monitor.start.summary", i18n.Vars{
+		"rt":    rtCommit,
+		"cpus":  detail.CPUs,
+		"mem":   detail.Memory,
+		"avail": rep.CommitAvailGB,
+		"gfx":   detail.Graphics,
+		"disk":  strings.ToUpper(detail.DiskController),
+		"irq":   irqMode,
+		"pin":   pinStr,
+		"cold":  coldStr,
+	}))
 }

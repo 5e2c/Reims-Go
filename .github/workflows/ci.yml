@@ -39,10 +39,11 @@ jobs:
           & ./scripts/build-release-notes.ps1 -Tag $ver -OutFile $tmp
           Write-Host "PASS  CHANGELOG.md contains valid release notes for $ver ($((Get-Item -LiteralPath $tmp).Length) bytes)"
 
-      - name: Frontend build
+      - name: Frontend test & build
         shell: pwsh
         run: |
           pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend test
           pnpm --dir frontend build
 
       - name: Debug workspace hygiene check & self-test

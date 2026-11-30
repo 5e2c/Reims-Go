@@ -129,7 +129,19 @@ export type ThemeDecorationState = plugin.ThemeDecorationState
 export type ThemeContribution = plugin.ThemeContribution
 export type CustomThemeScheme = plugin.CustomThemeScheme
 export type ActiveThemePayload = plugin.ActiveThemePayload
-export type ResolvedLocalePack = plugin.ResolvedLocalePack
+export interface ResolvedLocaleFont {
+  family: string
+  url: string
+  weight?: string
+  style?: string
+  unicodeRange?: string
+}
+
+export type ResolvedLocalePack = Model<plugin.ResolvedLocalePack> & {
+  has_ui_messages?: boolean
+  plugin_messages?: Record<string, Record<string, string>>
+  fonts?: ResolvedLocaleFont[]
+}
 export type MenuContribution = plugin.MenuContribution
 export type VMCardContribution = plugin.VMCardContribution
 export type PanelContribution = plugin.PanelContribution

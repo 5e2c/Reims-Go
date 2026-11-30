@@ -8,6 +8,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/installer"
 	"github.com/Nwflower/reims-go/internal/opencore"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -15,6 +16,14 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
+
+func coreLocale(cb HostCallbacks) i18n.Locale {
+	if cb.GetConfig != nil {
+		cfg := cb.GetConfig()
+		return i18n.EffectiveLocale(cfg.Locale)
+	}
+	return i18n.Detect()
+}
 
 // IDCore is the always-on builtin that holds everything Reims-Go needs to run
 // macOS VMs: the reims driver, the default theme, start preparation and the
@@ -183,7 +192,7 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 					caps, _ := p.HostFacts["runtime.capabilities"].([]string)
 					if whpxFallbackNeeded(p.HostFacts) && !hasCap(caps, "nested-virt-nonfatal") {
 						return plugin.PreflightResult{
-							Advices: []string{"Host lacks nested-virt property and runtime lacks nested-virt-nonfatal capability; kernel-irqchip=off will be auto-applied"},
+							Advices: []string{i18n.T(coreLocale(cb), "core.preflight.whpx_irqchip_advice")},
 						}, nil
 					}
 					return nil, nil
@@ -253,7 +262,7 @@ func stepOfflineHelper(cb HostCallbacks, p plugin.BeforeStartPayload, in *plugin
 	cfg := cb.GetConfig()
 	helperPath, err := installer.EnsureOfflineHelperImage(cfg.XDGCacheDir(), p.InstallerPath)
 	if err != nil {
-		in.Warnings = append(in.Warnings, "offline install helper disk skipped: "+err.Error())
+		in.Warnings = append(in.Warnings, i18n.M(coreLocale(cb), "core.start.warn.offline_helper_skipped", map[string]any{"err": err.Error()}))
 		return
 	}
 	in.Args = append(in.Args, plugin.ArgFragment{
@@ -291,7 +300,7 @@ func stepRecoveryBoot(ctx context.Context, cb HostCallbacks, p plugin.BeforeStar
 		}
 	})
 	if err := reims.NewClient(&cfg, *active).UpdateOpenCore(ctx, p.VMName, show, w, w); err != nil {
-		in.Warnings = append(in.Warnings, "could not update OpenCore boot picker: "+err.Error())
+		in.Warnings = append(in.Warnings, i18n.M(coreLocale(cb), "core.start.warn.opencore_picker_failed", map[string]any{"err": err.Error()}))
 		return
 	}
 	vmstart.WriteRecoveryMarker(p.VMDir, next)
@@ -318,7 +327,7 @@ func stepGuestLang(ctx context.Context, cb HostCallbacks, p plugin.BeforeStartPa
 	}
 	env := rt.BuildChildEnv(&cfg, *active)
 	if _, err := opencore.PatchImagePrevLang(ctx, ocPath, saved, active.QemuImgPath(), env); err != nil {
-		in.Warnings = append(in.Warnings, "could not apply macOS language to OpenCore: "+err.Error())
+		in.Warnings = append(in.Warnings, i18n.M(coreLocale(cb), "core.start.warn.opencore_lang_failed", map[string]any{"err": err.Error()}))
 	}
 }
 
@@ -357,7 +366,7 @@ func stepWHPXFallback(cb HostCallbacks, p plugin.BeforeStartPayload, in *plugin.
 		Builtin:  true,
 		Priority: 90,
 	})
-	in.Warnings = append(in.Warnings, "Host rejects nested-virtualization property; enabled kernel-irqchip=off automatically")
+	in.Warnings = append(in.Warnings, i18n.T(coreLocale(cb), "core.start.warn.whpx_irqchip_applied"))
 }
 
 // stepWin10ColdReboot adds -no-reboot with a private QMP socket on Windows 10

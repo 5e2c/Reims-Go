@@ -9,7 +9,9 @@ import (
 
 // Inspect returns basic host facts on non-Windows dev machines (e.g., macOS).
 func Inspect(dataRoot string) Report {
-	presets, rec := RecommendDisplayPresets(nil)
+	displays := probeDisplays()
+	primary := PrimaryDisplayOf(displays)
+	presets, rec := RecommendDisplayPresets(primary)
 	return Report{
 		OS:                    runtime.GOOS,
 		Arch:                  runtime.GOARCH,
@@ -17,8 +19,11 @@ func Inspect(dataRoot string) Report {
 		CPUTopology:           DefaultCPUTopology(runtime.NumCPU()),
 		DataRoot:              dataRoot,
 		WHPX:                  WHPXUnsupported,
+		Displays:              displays,
+		PrimaryDisplay:        primary,
 		RecommendedResolution: rec,
 		DisplayPresets:        presets,
+		ProcessorScheduling:   probeProcessorScheduling(),
 		Audio:                 ProbeAudio(),
 	}
 }

@@ -40,11 +40,7 @@ func dialogTemplate(p page, c content, locale i18n.Locale) []uint16 {
 	}
 	addString(c.title)
 	data = append(data, 9)
-	if locale == i18n.ZhCN {
-		addString("Microsoft YaHei UI")
-	} else {
-		addString("Segoe UI")
-	}
+	addString(dialogBaseFontFace(locale))
 	item := func(class, id uint16, caption string) {
 		if len(data)%2 != 0 {
 			data = append(data, 0)
@@ -121,7 +117,7 @@ var dialogProc = syscall.NewCallback(func(hwnd, msg, wp, lp uintptr) uintptr {
 			return 1
 		}
 	case 0x0136, 0x0138: // WM_CTLCOLORDLG, WM_CTLCOLORSTATIC
-		return panelBrush(hwnd, wp, lp)
+		return panelBrush(hwnd, wp)
 	case 0x002b: // WM_DRAWITEM
 		if lp != 0 {
 			var it drawItem

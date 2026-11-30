@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, Cpu } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
-import { I18nKey, t } from '../i18n'
+import '../i18n/domains/settings.gen'
+import { I18nKey, parseAppError, t } from '../i18n'
 import { HostReport, Locale, LogicalCPUInfo, VMAffinityMode, VMAffinityStatus } from '../types'
 import { Button } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -110,7 +111,7 @@ export const AffinityDialog: React.FC<Props> = ({
         setDisableEcoQoS(st.disable_eco_qos)
       })
       .catch((e) => {
-        if (live) setErr(String(e).replace(/^Error:\s*/, ''))
+        if (live) setErr(parseAppError(e).summary)
       })
       .finally(() => {
         if (live) setLoading(false)
@@ -211,7 +212,7 @@ export const AffinityDialog: React.FC<Props> = ({
       })
       onApplied(updated)
     } catch (e) {
-      setErr(String(e).replace(/^Error:\s*/, ''))
+      setErr(parseAppError(e).summary)
     } finally {
       setSaving(false)
     }

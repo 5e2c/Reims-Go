@@ -1,5 +1,6 @@
 import { Download, LoaderCircle, Pause, RefreshCw } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { InstalledRuntime, Locale, RemoteRuntime, Task } from '../types'

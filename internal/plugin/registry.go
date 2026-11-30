@@ -89,6 +89,7 @@ type Registry struct {
 	inUseChecker InUseChecker
 	onChange     []func()
 	logger       func(source, line string)
+	localeFn     func() i18n.Locale
 
 	// Extension point tables (§4.2).
 	themes         map[string]ThemeContribution
@@ -172,6 +173,23 @@ func (r *Registry) logf(source, format string, args ...any) {
 	if r.logger != nil {
 		r.logger(source, fmt.Sprintf(format, args...))
 	}
+}
+
+// SetLocaleProvider configures how Registry resolves the active host locale.
+func (r *Registry) SetLocaleProvider(fn func() i18n.Locale) {
+	r.mu.Lock()
+	r.localeFn = fn
+	r.mu.Unlock()
+}
+
+func (r *Registry) currentLocale() i18n.Locale {
+	r.mu.RLock()
+	fn := r.localeFn
+	r.mu.RUnlock()
+	if fn != nil {
+		return i18n.EffectiveLocale(fn())
+	}
+	return i18n.Detect()
 }
 
 // Register adds or updates a plugin definition. Call Reconcile to apply activation changes.
@@ -785,6 +803,9 @@ func (r *Registry) RegisterLocale(sc *Scope, lc LocaleContribution) {
 	}
 	lc.PluginID = sc.PluginID()
 	r.mu.Lock()
+	if ent := r.entries[lc.PluginID]; ent != nil {
+		lc.TrustRank = localeTrustRank(ent.def.Source, ent.def.Trust)
+	}
 	r.locales[lc.Locale] = append(r.locales[lc.Locale], lc)
 	r.mu.Unlock()
 	sc.OnDispose(func() {
@@ -817,9 +838,26 @@ func (r *Registry) Locales() []LocaleContribution {
 		if out[i].Locale != out[j].Locale {
 			return out[i].Locale < out[j].Locale
 		}
+		if out[i].TrustRank != out[j].TrustRank {
+			return out[i].TrustRank < out[j].TrustRank
+		}
+		if out[i].Priority != out[j].Priority {
+			return out[i].Priority < out[j].Priority
+		}
 		return out[i].PluginID < out[j].PluginID
 	})
 	return out
+}
+
+// ManifestOf returns the parsed Manifest of a registered plugin if present.
+func (r *Registry) ManifestOf(id string) (Manifest, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ent, ok := r.entries[id]
+	if !ok || ent == nil {
+		return Manifest{}, false
+	}
+	return ent.def.Manifest, true
 }
 
 func (r *Registry) RegisterInputFilter(sc *Scope, flt InputFilterContribution) {
@@ -1256,7 +1294,7 @@ func (r *Registry) CollectDiagnostics(ctx context.Context, vmName string, redact
 		}
 		entry.PluginID = item.Contribution.PluginID
 		if entry.Title == "" {
-			entry.Title = item.Contribution.Title.Get("en-US")
+			entry.Title = item.Contribution.Title.Get(string(r.currentLocale()))
 		}
 		entry.Text = redactFn(entry.Text)
 		if len(entry.Data) > 0 {

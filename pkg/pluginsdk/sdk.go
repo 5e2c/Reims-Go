@@ -26,9 +26,20 @@ type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 // InitInfo contains initialization data received from the host during handshake.
 type InitInfo struct {
-	PluginID  string `json:"pluginId"`
-	PluginAPI string `json:"pluginApi"`
-	DataDir   string `json:"dataDir"`
+	PluginID      string            `json:"pluginId"`
+	PluginAPI     string            `json:"pluginApi"`
+	DataDir       string            `json:"dataDir"`
+	Locale        string            `json:"locale,omitempty"`
+	FallbackChain []string          `json:"fallbackChain,omitempty"`
+	L10nBundle    map[string]string `json:"l10nBundle,omitempty"`
+}
+
+// LocaleChangedEvent is delivered via the `plugin/localeChanged` notification
+// whenever the user changes the Reims-Go interface language at runtime.
+type LocaleChangedEvent struct {
+	Locale        string            `json:"locale"`
+	FallbackChain []string          `json:"fallbackChain,omitempty"`
+	L10nBundle    map[string]string `json:"l10nBundle,omitempty"`
 }
 
 type rpcError struct {
@@ -51,13 +62,14 @@ type Server struct {
 	in  *bufio.Reader
 	out io.Writer
 
-	mu       sync.Mutex
-	handlers map[string]Handler
-	pending  map[string]chan envelope
-	writeMu  sync.Mutex
-	nextID   atomic.Uint64
-	initInfo InitInfo
-	caps     map[string]any
+	mu              sync.Mutex
+	handlers        map[string]Handler
+	pending         map[string]chan envelope
+	writeMu         sync.Mutex
+	nextID          atomic.Uint64
+	initInfo        InitInfo
+	caps            map[string]any
+	onLocaleChanged func(LocaleChangedEvent)
 }
 
 // New creates a Sidecar SDK server bound to os.Stdin / os.Stdout.
@@ -80,6 +92,9 @@ func NewWithIO(r io.Reader, w io.Writer) *Server {
 			return nil, err
 		}
 		s.mu.Lock()
+		if info.Locale == "" {
+			info.Locale = "en-US"
+		}
 		s.initInfo = info
 		caps := s.caps
 		s.mu.Unlock()
@@ -88,7 +103,105 @@ func NewWithIO(r io.Reader, w io.Writer) *Server {
 			"capabilities": caps,
 		}, nil
 	})
+	s.Handle("plugin/localeChanged", func(_ context.Context, raw json.RawMessage) (any, error) {
+		var ev LocaleChangedEvent
+		if err := json.Unmarshal(raw, &ev); err != nil {
+			return nil, nil
+		}
+		s.mu.Lock()
+		if ev.Locale != "" {
+			s.initInfo.Locale = ev.Locale
+		}
+		if len(ev.FallbackChain) > 0 {
+			s.initInfo.FallbackChain = append([]string(nil), ev.FallbackChain...)
+		}
+		s.initInfo.L10nBundle = ev.L10nBundle
+		cb := s.onLocaleChanged
+		s.mu.Unlock()
+		if cb != nil {
+			cb(ev)
+		}
+		return nil, nil
+	})
 	return s
+}
+
+// OnLocaleChanged registers an optional callback invoked when the host broadcasts
+// `plugin/localeChanged` at runtime.
+func (s *Server) OnLocaleChanged(fn func(LocaleChangedEvent)) {
+	s.mu.Lock()
+	s.onLocaleChanged = fn
+	s.mu.Unlock()
+}
+
+// Locale returns the active effective BCP-47 locale negotiated with the host.
+func (s *Server) Locale() string {
+	s.mu.Lock()
+	loc := s.initInfo.Locale
+	s.mu.Unlock()
+	if loc == "" {
+		return "en-US"
+	}
+	return loc
+}
+
+// FallbackChain returns the active locale fallback chain negotiated with the host.
+func (s *Server) FallbackChain() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.initInfo.FallbackChain...)
+}
+
+// T formats a plugin-private localization key using the merged L10nBundle pushed
+// by Reims-Go (combining the plugin's own `<l10n>/<tag>.json` with any active
+// Language Pack `pluginOverrides`), substituting `{var}` placeholders from vars.
+func (s *Server) T(key string, vars map[string]any) string {
+	s.mu.Lock()
+	tpl := ""
+	if s.initInfo.L10nBundle != nil {
+		tpl = s.initInfo.L10nBundle[key]
+	}
+	s.mu.Unlock()
+	if tpl == "" {
+		tpl = key
+	}
+	if len(vars) == 0 || !strings.ContainsRune(tpl, '{') {
+		return tpl
+	}
+	var b strings.Builder
+	b.Grow(len(tpl) + 16)
+	for i := 0; i < len(tpl); {
+		if tpl[i] == '\'' {
+			if i+1 < len(tpl) && tpl[i+1] == '\'' {
+				b.WriteByte('\'')
+				i += 2
+				continue
+			}
+			end := strings.IndexByte(tpl[i+1:], '\'')
+			if end >= 0 {
+				b.WriteString(tpl[i+1 : i+1+end])
+				i += 1 + end + 1
+				continue
+			}
+		}
+		if tpl[i] == '{' {
+			end := strings.IndexByte(tpl[i+1:], '}')
+			if end > 0 {
+				token := strings.TrimSpace(tpl[i+1 : i+1+end])
+				if comma := strings.IndexByte(token, ','); comma > 0 {
+					token = strings.TrimSpace(token[:comma])
+				}
+				if val, ok := vars[token]; ok && val != nil {
+					b.WriteString(fmt.Sprint(val))
+					i += 1 + end + 1
+					continue
+				}
+			}
+		}
+		b.WriteByte(tpl[i])
+		i++
+	}
+	return b.String()
 }
 
 // SetCapability advertises a capability in the handshake response.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -55,6 +56,18 @@ func (a *App) DeleteSnapshot(name, snapName string) error {
 }
 
 func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
+	loc := a.locale()
+	cleanSnap := strings.TrimSpace(snapName)
+	if cleanSnap == "" {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_EMPTY", "err.snapshot.name_empty", nil, nil)
+	}
+	if len([]rune(cleanSnap)) > 64 {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_TOO_LONG", "err.snapshot.name_too_long", nil, nil)
+	}
+	if _, err := reims.ValidateSnapshotName(cleanSnap); err != nil {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NAME_INVALID", "err.snapshot.name_invalid", nil, err)
+	}
+
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
@@ -70,20 +83,20 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 		return err
 	}
 	if a.isVMRunning(ctx, c, name, d) {
-		return fmt.Errorf("stop %s before managing restore points", name)
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_VM_RUNNING", "err.snapshot.vm_running", i18n.Vars{"name": name}, nil)
 	}
 	diskPath := resolveVMDiskPath(d)
 	if diskPath == "" {
-		return fmt.Errorf("VM %s has no disk path", name)
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": name}, nil)
 	}
 	if !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
-		return fmt.Errorf("restore points are only supported on .qcow2 disks")
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_QCOW2_ONLY", "err.snapshot.qcow2_only", nil, nil)
 	}
 	env := rt.BuildChildEnv(&cfgCopy, *active)
-	if err := reims.RunDiskSnapshot(ctx, active.QemuImgPath(), env, flag, snapName, diskPath); err != nil {
-		return err
+	if err := reims.RunDiskSnapshot(ctx, active.QemuImgPath(), env, flag, cleanSnap, diskPath); err != nil {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_QEMU_IMG", "err.snapshot.qemu_img_failed", i18n.Vars{"snap": cleanSnap}, err)
 	}
-	a.emitLog(name, fmt.Sprintf("%s %q", verb, strings.TrimSpace(snapName)))
+	a.emitLog(name, fmt.Sprintf("%s %q", verb, cleanSnap))
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
