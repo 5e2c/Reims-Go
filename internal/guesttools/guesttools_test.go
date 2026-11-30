@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -278,21 +281,204 @@ func TestServerAuthClipboardAndSharedFiles(t *testing.T) {
 
 func TestUnregisterVMReleasesVMState(t *testing.T) {
 	srv := NewServer(&memClipboard{})
-	cfg := VMConfig{VMName: "deleted-vm", Token: strings.Repeat("a", 64), SharedDir: t.TempDir()}
-	srv.RegisterVM(cfg)
-	if _, err := srv.getOrCreateDAVHandler(cfg.VMName, cfg.SharedDir); err != nil {
-		t.Fatal(err)
+	cfg := VMConfig{
+		VMName: "deleted-vm", Token: strings.Repeat("a", 64), SharedDir: t.TempDir(),
+		DriveSharingEnabled: true, SharedDrives: []string{"C"}, DriveRoots: map[string]string{"C": t.TempDir()},
 	}
-	srv.mu.Lock()
-	srv.davHandlers[cfg.VMName+"/drives/C"] = srv.davHandlers[cfg.VMName]
-	srv.davRoots[cfg.VMName+"/drives/C"] = `C:\`
-	srv.mu.Unlock()
+	srv.RegisterVM(cfg)
+	for _, drive := range []string{"", "C"} {
+		if _, err := srv.getOrCreateDAVHandler(srv.vms[cfg.VMName], drive); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	srv.UnregisterVM(cfg.VMName)
 	srv.mu.RLock()
 	defer srv.mu.RUnlock()
-	if len(srv.vms) != 0 || len(srv.davHandlers) != 0 || len(srv.davRoots) != 0 {
-		t.Fatalf("VM state remains: vms=%d davHandlers=%d davRoots=%d", len(srv.vms), len(srv.davHandlers), len(srv.davRoots))
+	if len(srv.vms) != 0 || len(srv.davCache) != 0 {
+		t.Fatalf("VM state remains: vms=%d davCache=%d", len(srv.vms), len(srv.davCache))
+	}
+}
+
+func TestRegisterVMCleansChangedDAVCacheEntries(t *testing.T) {
+	srv := NewServer(&memClipboard{})
+	cfg := VMConfig{
+		VMName: "mac", Token: "token", SharedDir: t.TempDir(), DriveSharingEnabled: true,
+		SharedDrives: []string{"C", "D"}, DriveRoots: map[string]string{"C": t.TempDir(), "D": t.TempDir()},
+	}
+	srv.RegisterVM(cfg)
+	r := httptest.NewRequest(http.MethodOptions, "/dav/mac/", nil)
+	r.Header.Set("Authorization", "Bearer token")
+	oldVM := srv.authenticate(r)
+	for _, drive := range []string{"", "C", "D"} {
+		if _, err := srv.getOrCreateDAVHandler(oldVM, drive); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldC := srv.davCache["mac/drives/C"]
+	cfg.SharedDir = t.TempDir()
+	cfg.SharedDrives = []string{"C"}
+	srv.RegisterVM(cfg)
+	if len(srv.davCache) != 1 || srv.davCache["mac/drives/C"] != oldC || !oldC.readOnly {
+		t.Fatalf("cache after directory change and drive removal: %v", srv.davCache)
+	}
+	for _, drive := range []string{"", "D"} {
+		if _, err := srv.getOrCreateDAVHandler(oldVM, drive); err == nil {
+			t.Errorf("stale registration recreated cache for drive %q", drive)
+		}
+	}
+	if len(srv.davCache) != 1 {
+		t.Fatalf("stale registration changed cache: %v", srv.davCache)
+	}
+	cfg.DriveRoots["C"] = t.TempDir()
+	srv.RegisterVM(cfg)
+	if len(srv.davCache) != 0 {
+		t.Fatalf("cache after drive root replacement: %v", srv.davCache)
+	}
+	if _, err := srv.getOrCreateDAVHandler(srv.authenticate(r), "C"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DriveSharingEnabled = false
+	srv.RegisterVM(cfg)
+	if len(srv.davCache) != 0 {
+		t.Fatalf("cache after disabling drive sharing: %v", srv.davCache)
+	}
+}
+
+func TestServerWebDAVTransferBoundaries(t *testing.T) {
+	root, driveC, driveD := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{filepath.Join(root, "a", "original.txt"), filepath.Join(driveC, "drive.txt")} {
+		if err := os.WriteFile(file, []byte("original"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := NewServer(&memClipboard{})
+	srv.RegisterVM(VMConfig{
+		VMName: "mac", Token: "token", SharedDir: root, DriveSharingEnabled: true,
+		SharedDrives: []string{"C", "D"}, DriveRoots: map[string]string{"C": driveC, "D": driveD},
+	})
+	transfer := func(method, src, dst string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(method, src, nil)
+		r.Header.Set("Authorization", "Bearer token")
+		r.Header.Set("Destination", dst)
+		w := httptest.NewRecorder()
+		srv.handleWebDAV(w, r)
+		if w.Code != want {
+			t.Errorf("%s %q to %q: status=%d, want %d", method, src, dst, w.Code, want)
+		}
+	}
+	for _, method := range []string{"COPY", "MOVE"} {
+		for _, dst := range []string{
+			"/dav/mac/drives/C/copied", "/dav/mac/drives/", "/dav/mac/tmp/../%64rives/C/copied",
+			"/dav/macos/copied", "/dav/mac/../other/copied", "http://example.com/dav/other/copied",
+			"/dav/mac/a/", "/dav/mac/%61", "/dav/mac/a/sub", "/dav/mac/tmp/../a/sub",
+		} {
+			transfer(method, "/dav/mac/a/", dst, http.StatusForbidden)
+		}
+		if runtime.GOOS == "windows" {
+			transfer(method, "/dav/mac/a", "/dav/mac/A/sub", http.StatusForbidden)
+		}
+		for _, dst := range []string{"/dav/mac/copied", "/dav/mac/drives/D/copied", "/dav/other/drives/C/copied"} {
+			transfer(method, "/dav/mac/drives/C/drive.txt", dst, http.StatusForbidden)
+		}
+		transfer(method, "/dav/mac/drives/C/drive.txt", "/dav/mac/drives/C/copied", http.StatusMethodNotAllowed)
+	}
+	for dir, count := range map[string]int{root: 1, filepath.Join(root, "a"): 1, driveC: 1, driveD: 0} {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != count {
+			t.Errorf("unexpected contents in %q: %v, %v", dir, entries, err)
+		}
+	}
+	transfer("COPY", "/dav/mac/a/", "http://example.com/dav/mac/ab/", http.StatusCreated)
+	transfer("MOVE", "/dav/mac/ab/", "/dav/mac/renamed/", http.StatusCreated)
+	for _, dir := range []string{"a", "renamed"} {
+		if data, err := os.ReadFile(filepath.Join(root, dir, "original.txt")); err != nil || string(data) != "original" {
+			t.Errorf("content of %q: %q, %v", dir, data, err)
+		}
+	}
+}
+
+func TestDefaultWebDAVPreflightsOverwrite(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "parent")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "source.txt")
+	if err := os.WriteFile(file, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(&memClipboard{})
+	srv.RegisterVM(VMConfig{VMName: "mac", Token: "token", SharedDir: root})
+	for _, tc := range []struct {
+		method, src, dst string
+		status           int
+	}{
+		{"MOVE", "missing.txt", "parent/source.txt", http.StatusNotFound},
+		{"COPY", "missing.txt", "parent/source.txt", http.StatusNotFound},
+		{"MOVE", "parent/source.txt", "parent", http.StatusForbidden},
+		{"COPY", "parent/source.txt", "parent", http.StatusForbidden},
+		{"MOVE", "parent/source.txt", "parent/../parent", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(tc.method, "/dav/mac/"+tc.src, nil)
+		req.Header.Set("Authorization", "Bearer token")
+		req.Header.Set("Destination", "/dav/mac/"+tc.dst)
+		req.Header.Set("Overwrite", "T")
+		w := httptest.NewRecorder()
+		srv.handleWebDAV(w, req)
+		if w.Code != tc.status {
+			t.Errorf("%s %s to %s: status=%d, want %d", tc.method, tc.src, tc.dst, w.Code, tc.status)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "original" {
+			t.Fatalf("%s %s to %s changed existing file: %q, %v", tc.method, tc.src, tc.dst, data, err)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		fs, err := newRootWebDAVFS(configureSharedRoot(root), false, true, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(fs.checkTransfer("parent/source.txt", "PARENT"), os.ErrPermission) {
+			t.Error("ancestor identity did not recognize a differently cased path")
+		}
+	}
+}
+
+func TestDefaultWebDAVPropfindDepth(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "child"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "child", "grandchild.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(&memClipboard{})
+	srv.RegisterVM(VMConfig{VMName: "mac", Token: "token", SharedDir: root})
+	for _, tc := range []struct {
+		depth     string
+		status    int
+		wantChild bool
+	}{
+		{"", http.StatusMultiStatus, true},
+		{"0", http.StatusMultiStatus, false},
+		{"1", http.StatusMultiStatus, true},
+		{"infinity", http.StatusBadRequest, false},
+		{"2", http.StatusBadRequest, false},
+	} {
+		r := httptest.NewRequest("PROPFIND", "/dav/mac/", nil)
+		r.Header.Set("Authorization", "Bearer token")
+		if tc.depth != "" {
+			r.Header.Set("Depth", tc.depth)
+		}
+		w := httptest.NewRecorder()
+		srv.handleWebDAV(w, r)
+		body := w.Body.String()
+		if w.Code != tc.status || strings.Contains(body, "/child/") != tc.wantChild || strings.Contains(body, "grandchild.txt") {
+			t.Errorf("Depth %q: status=%d, body=%s", tc.depth, w.Code, body)
+		}
 	}
 }
 

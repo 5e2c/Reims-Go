@@ -24,8 +24,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/net/webdav"
 )
 
 const (
@@ -177,6 +175,7 @@ type registeredVM struct {
 	name                string
 	token               string
 	sharedDir           string
+	sharedRoot          sharedRoot
 	preventSleep        bool
 	driveSharingEnabled bool
 	sharedDriveRoots    map[string]string
@@ -202,8 +201,7 @@ type Server struct {
 	clipWriteMu      sync.Mutex
 	clip             Clipboard
 	vms              map[string]*registeredVM // keyed by VM name
-	davHandlers      map[string]*webdav.Handler
-	davRoots         map[string]string
+	davCache         map[string]davCacheEntry
 	dynamicRoutes    map[string]http.HandlerFunc
 	clipboardActive  bool
 	globalClipPolicy ClipboardPolicy
@@ -229,8 +227,7 @@ func NewServer(clip Clipboard) *Server {
 	s := &Server{
 		clip:             clip,
 		vms:              make(map[string]*registeredVM),
-		davHandlers:      make(map[string]*webdav.Handler),
-		davRoots:         make(map[string]string),
+		davCache:         make(map[string]davCacheEntry),
 		dynamicRoutes:    make(map[string]http.HandlerFunc),
 		clipboardActive:  true,
 		globalClipPolicy: DefaultClipboardPolicy(),
@@ -391,31 +388,50 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	if cfg.VMName == "" || cfg.Token == "" {
 		return
 	}
-	if cfg.SharedDir != "" {
-		_ = os.MkdirAll(cfg.SharedDir, 0o755)
-	}
 	driveRoots := configuredDriveRoots(cfg)
 	s.mu.Lock()
-	if cur := s.vms[cfg.VMName]; cur != nil {
+	defer s.mu.Unlock()
+	cur := s.vms[cfg.VMName]
+	var root sharedRoot
+	if cfg.SharedDir != "" {
+		if cur != nil && cur.sharedDir == cfg.SharedDir && cur.sharedRoot.err == nil {
+			root = cur.sharedRoot
+		} else {
+			root = configureSharedRoot(cfg.SharedDir)
+		}
+		if opened, err := openSharedRoot(root, true); err == nil {
+			opened.Close()
+		}
+	}
+	if entry, ok := s.davCache[cfg.VMName]; ok && entry.root != cfg.SharedDir {
+		delete(s.davCache, cfg.VMName)
+	}
+	for key, entry := range s.davCache {
+		if drive, ok := strings.CutPrefix(key, cfg.VMName+"/drives/"); ok &&
+			(!cfg.DriveSharingEnabled || driveRoots[drive] != entry.root) {
+			delete(s.davCache, key)
+		}
+	}
+	if cur != nil {
 		cur.token = cfg.Token
 		cur.sharedDir = cfg.SharedDir
+		cur.sharedRoot = root
 		cur.preventSleep = cfg.PreventSleep
 		cur.driveSharingEnabled = cfg.DriveSharingEnabled
 		cur.sharedDriveRoots = driveRoots
-		s.mu.Unlock()
 		return
 	}
 	s.vms[cfg.VMName] = &registeredVM{
 		name:                cfg.VMName,
 		token:               cfg.Token,
 		sharedDir:           cfg.SharedDir,
+		sharedRoot:          root,
 		preventSleep:        cfg.PreventSleep,
 		driveSharingEnabled: cfg.DriveSharingEnabled,
 		sharedDriveRoots:    driveRoots,
 		textActive:          make(map[string]*pendingTextInput),
 		textNotify:          make(chan struct{}),
 	}
-	s.mu.Unlock()
 }
 
 // UnregisterVM releases all host-side state owned by a deleted VM. In-flight
@@ -423,12 +439,10 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 func (s *Server) UnregisterVM(vmName string) {
 	s.mu.Lock()
 	delete(s.vms, vmName)
-	delete(s.davHandlers, vmName)
-	delete(s.davRoots, vmName)
-	for key := range s.davHandlers {
-		if strings.HasPrefix(key, vmName+"/") {
-			delete(s.davHandlers, key)
-			delete(s.davRoots, key)
+	delete(s.davCache, vmName)
+	for key := range s.davCache {
+		if strings.HasPrefix(key, vmName+"/drives/") {
+			delete(s.davCache, key)
 		}
 	}
 	s.mu.Unlock()
@@ -644,6 +658,7 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 				name:                vm.name,
 				token:               vm.token,
 				sharedDir:           vm.sharedDir,
+				sharedRoot:          vm.sharedRoot,
 				preventSleep:        vm.preventSleep,
 				driveSharingEnabled: vm.driveSharingEnabled,
 				sharedDriveRoots:    cloneStringMap(vm.sharedDriveRoots),
@@ -1168,13 +1183,8 @@ func isIgnoredSharedName(name string) bool {
 	return name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "._")
 }
 
-// resolveSharedPath validates a relative slash path and ensures the resulting
-// path stays strictly inside rootDir (no .., absolute paths, drive letters, or
-// symlink escapes).
-func resolveSharedPath(rootDir, rel string) (string, error) {
-	if rootDir == "" {
-		return "", errors.New("shared directory not configured")
-	}
+// sharedFilePath validates a relative slash path used by the legacy sync API.
+func sharedFilePath(rel string) (string, error) {
 	if strings.ContainsRune(rel, 0) || strings.Contains(rel, `\`) {
 		return "", errors.New("invalid path")
 	}
@@ -1187,8 +1197,7 @@ func resolveSharedPath(rootDir, rel string) (string, error) {
 			return "", errors.New("path traversal not allowed")
 		}
 	}
-	clean := path.Clean("/" + trimmed)
-	clean = strings.TrimPrefix(clean, "/")
+	clean := path.Clean(trimmed)
 	if clean == "" || clean == "." || strings.HasPrefix(clean, "..") {
 		return "", errors.New("invalid relative path")
 	}
@@ -1201,16 +1210,7 @@ func resolveSharedPath(rootDir, rel string) (string, error) {
 			return "", errors.New("invalid path segment")
 		}
 	}
-	rootAbs, err := filepath.Abs(rootDir)
-	if err != nil {
-		return "", err
-	}
-	full := filepath.Join(append([]string{rootAbs}, parts...)...)
-	relBack, err := filepath.Rel(rootAbs, full)
-	if err != nil || relBack == "." || strings.HasPrefix(relBack, "..") || filepath.IsAbs(relBack) {
-		return "", errors.New("path escapes shared root")
-	}
-	return full, nil
+	return clean, nil
 }
 
 func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
@@ -1227,70 +1227,77 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if err := os.MkdirAll(vm.sharedDir, 0o755); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	rootAbs, err := filepath.Abs(vm.sharedDir)
+	root, err := openSharedRoot(vm.sharedRoot, true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	type entry struct {
-		mtime int64
-		size  int64
-		rel   string
-	}
-	var list []entry
-	_ = filepath.WalkDir(rootAbs, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if p == rootAbs {
-			return nil
-		}
-		name := d.Name()
-		if isIgnoredSharedName(name) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(rootAbs, p)
-		if err != nil {
-			return nil
-		}
-		slash := filepath.ToSlash(rel)
-		if strings.Count(slash, "/")+1 > MaxSharedDepth {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > MaxUploadBytes {
-			return nil
-		}
-		if len(list) >= MaxSharedFiles {
-			return fs.SkipAll
-		}
-		list = append(list, entry{mtime: info.ModTime().Unix(), size: info.Size(), rel: slash})
-		return nil
+	defer root.Close()
+	list, err := listSharedFiles(root.FS(), func(name string) (os.FileInfo, error) {
+		return statDAVEntry(root, name)
 	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	sort.Slice(list, func(i, j int) bool { return list[i].rel < list[j].rel })
 	w.Header().Set("Content-Type", "text/tab-separated-values; charset=utf-8")
 	for _, e := range list {
 		_, _ = fmt.Fprintf(w, "%d\t%d\t%s\n", e.mtime, e.size, e.rel)
 	}
+}
+
+type sharedFileEntry struct {
+	mtime int64
+	size  int64
+	rel   string
+}
+
+func listSharedFiles(fsys fs.FS, stat func(string) (os.FileInfo, error)) ([]sharedFileEntry, error) {
+	var list []sharedFileEntry
+	err := fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if rel == "." {
+				return err
+			}
+			return fs.SkipDir
+		}
+		if rel == "." {
+			return nil
+		}
+		name := d.Name()
+		if isIgnoredSharedName(name) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if strings.Count(rel, "/")+1 > MaxSharedDepth {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Type() == os.ModeDir {
+			return nil
+		}
+		info, err := stat(rel)
+		if err != nil {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !isSharedRegularFile(info.Mode()) || info.Size() > MaxUploadBytes {
+			return nil
+		}
+		if len(list) >= MaxSharedFiles {
+			return fs.SkipAll
+		}
+		list = append(list, sharedFileEntry{mtime: info.ModTime().Unix(), size: info.Size(), rel: rel})
+		return nil
+	})
+	return list, err
 }
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
@@ -1299,52 +1306,94 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	rel := r.URL.Query().Get("path")
-	full, err := resolveSharedPath(vm.sharedDir, rel)
+	if vm.sharedDir == "" {
+		http.Error(w, "shared directory not configured", http.StatusBadRequest)
+		return
+	}
+	rel, err := sharedFilePath(r.URL.Query().Get("path"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodPut && r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	root, err := openSharedRoot(vm.sharedRoot, r.Method != http.MethodGet)
+	if err != nil {
+		if r.Method == http.MethodGet && os.IsNotExist(err) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer root.Close()
 	switch r.Method {
 	case http.MethodGet:
-		info, err := os.Lstat(full)
+		info, err := statDAVEntry(root, rel)
 		if err != nil {
 			if os.IsNotExist(err) {
 				http.NotFound(w, r)
 				return
 			}
+			if err == os.ErrPermission {
+				http.Error(w, "not a regular file", http.StatusBadRequest)
+				return
+			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if !info.Mode().IsRegular() {
+		if !isSharedRegularFile(info.Mode()) {
 			http.Error(w, "not a regular file", http.StatusBadRequest)
 			return
 		}
-		f, err := os.Open(full)
+		f, err := root.Open(rel)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		defer f.Close()
+		info, err = f.Stat()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !isSharedRegularFile(info.Mode()) {
+			http.Error(w, "not a regular file", http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("X-File-Mtime", strconv.FormatInt(info.ModTime().Unix(), 10))
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		_, _ = io.Copy(w, f)
 	case http.MethodPut, http.MethodPost:
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		dir := path.Dir(rel)
+		if err := root.MkdirAll(dir, 0o755); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		tmp, err := os.CreateTemp(filepath.Dir(full), ".reims-upload-*")
+		parent, err := root.OpenRoot(dir)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		tmpName := tmp.Name()
+		defer parent.Close()
+		tmpName := ".reims-upload-" + rand.Text()
+		tmp, err := parent.OpenFile(tmpName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		saved := false
+		defer func() {
+			if !saved {
+				_ = parent.Remove(tmpName)
+			}
+		}()
 		n, copyErr := io.Copy(tmp, io.LimitReader(r.Body, MaxUploadBytes+1))
 		closeErr := tmp.Close()
 		if copyErr != nil || closeErr != nil || n > MaxUploadBytes {
-			_ = os.Remove(tmpName)
 			if n > MaxUploadBytes {
 				http.Error(w, "file exceeds 256 MiB limit", http.StatusRequestEntityTooLarge)
 				return
@@ -1355,16 +1404,17 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		if mtimeStr := r.URL.Query().Get("mtime"); mtimeStr != "" {
 			if ts, perr := strconv.ParseInt(mtimeStr, 10, 64); perr == nil && ts > 0 {
 				t := time.Unix(ts, 0)
-				_ = os.Chtimes(tmpName, t, t)
+				if err := parent.Chtimes(tmpName, t, t); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
 			}
 		}
-		if err := os.Rename(tmpName, full); err != nil {
-			_ = os.Remove(tmpName)
+		if err := parent.Rename(tmpName, path.Base(rel)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		saved = true
 		w.WriteHeader(http.StatusOK)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }

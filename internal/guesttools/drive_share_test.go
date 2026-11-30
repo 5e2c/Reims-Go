@@ -3,6 +3,7 @@ package guesttools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -87,6 +88,10 @@ func TestReadOnlyDriveSharesEnforceSelectionAndIsolation(t *testing.T) {
 		return resp.StatusCode, string(b), resp.Header
 	}
 	readC := "/dav/mac/drives/C/hello.txt"
+	if code, _, headers := do(http.MethodOptions, "/dav/mac/drives/C/", cfg.Token, nil); code != http.StatusOK ||
+		headers.Get("Allow") != "OPTIONS, GET, HEAD, PROPFIND" || headers.Get("DAV") != "1" {
+		t.Fatalf("OPTIONS shared C: code=%d headers=%v", code, headers)
+	}
 	if code, body, _ := do(http.MethodGet, readC, cfg.Token, nil); code != http.StatusOK || body != "from-c" {
 		t.Fatalf("read shared C: code=%d body=%q", code, body)
 	}
@@ -215,30 +220,28 @@ func TestReadOnlyDriveFSRejectsWritesAndEscapingSymlink(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("safe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fsys, err := newReadOnlyDriveFS(root)
+	fsys, err := newRootWebDAVFS(sharedRoot{path: root}, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, flag := range []int{os.O_WRONLY, os.O_RDWR, os.O_APPEND, os.O_CREATE, os.O_EXCL, os.O_TRUNC} {
-		if _, err := fsys.OpenFile(context.Background(), "victim.txt", flag, 0); err == nil {
-			t.Fatalf("write OpenFile flag %d unexpectedly succeeded", flag)
+		if _, err := fsys.OpenFile(context.Background(), "victim.txt", flag, 0); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("write OpenFile flag %d: %v, want permission error", flag, err)
 		}
 	}
-	if err := fsys.Mkdir(context.Background(), "new-dir", 0o755); err == nil {
-		t.Fatal("Mkdir unexpectedly succeeded")
+	if err := fsys.Mkdir(context.Background(), "new-dir", 0o755); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Mkdir: %v, want permission error", err)
 	}
-	if err := fsys.RemoveAll(context.Background(), "victim.txt"); err == nil {
-		t.Fatal("RemoveAll unexpectedly succeeded")
+	if err := fsys.RemoveAll(context.Background(), "victim.txt"); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("RemoveAll: %v, want permission error", err)
 	}
-	if err := fsys.Rename(context.Background(), "victim.txt", "renamed.txt"); err == nil {
-		t.Fatal("Rename unexpectedly succeeded")
+	if err := fsys.Rename(context.Background(), "victim.txt", "renamed.txt"); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Rename: %v, want permission error", err)
 	}
 	if body, err := os.ReadFile(victim); err != nil || string(body) != "safe" {
 		t.Fatalf("write attempt changed file: %q, %v", body, err)
 	}
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Skipf("symlink creation unavailable on this host: %v", err)
-	}
+	makeSharedTestLink(t, outside, filepath.Join(root, "escape"))
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
