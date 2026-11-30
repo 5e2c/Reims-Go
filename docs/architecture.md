@@ -82,7 +82,7 @@ flowchart TB
 
 ### 4.1 启动编排与单实例交接
 - `internal/vmstart` 承载 GUI 与 CLI 共用的启动步骤；只有常驻进程才能维持的能力（Guest Tools 桥接、Win10 冷重启监视）由界面进程托管。
-- CLI 执行 `vm start` 时，默认交由桌面进程启动：界面已在运行时通过 Wails 单实例锁（`WM_COPYDATA`）发消息不弹窗拉起；未运行时以 `--background` 启动隐藏到托盘的后台界面进程，结果经 `<DataRoot>\tmp\cli-start-*.json` 回传并带退出码返回。
+- CLI 执行 `vm start` 时，默认交由桌面进程启动：界面已在运行时通过 Wails 单实例锁（`WM_COPYDATA`）发消息不弹窗拉起；未运行时以 `--background` 启动隐藏到托盘的后台界面进程，结果经 `<DataRoot>\tmp\cli-start-*.json` 回传并带退出码返回。交接同时携带 `--start-driver=`，裸名称不再作为跨驱动的完整身份。
 - 仅在 CLI 显式指定 `--data-root` 时由命令进程直接启动，此时不包含 Guest Tools 桥接与 Win10 冷重启监视。
 - `reims-go.exe` 编译为 Windows GUI 子系统程序，命令行模式下保留调用方管道/文件句柄，缺失时通过 `AttachConsole` 挂载父控制台；在交互式 PowerShell/cmd 中加 `| Out-Host` 可等待命令执行完毕。
 
@@ -107,7 +107,7 @@ flowchart TB
 - 开发构建（`wails dev`，`dev` 标签）与非 Windows 平台不支持应用内更新；程序所在目录不可写（如未提权的 `Program Files`）时提示改为手动更新。
 
 ### 4.6 资源回收与内存约束
-- 按 VM 生命周期分配的状态（缩略图锁、Guest Tools 注册与 WebDAV handler、进程采样、绑核记录、文本队列与 worker）在删除 VM 或轮询发现外部删除时立即回收。
+- 按 VM 生命周期分配的状态（过渡态、待生效设置、冷重启监视、磁盘路径缓存、进程采样、缩略图与键入锁、文本队列与 worker）以 `driver.VMRef.Key()` 隔离，并在删除 VM 或轮询发现外部删除时立即回收；VM 日志来源也使用规范键。
 - 日志监视器对单行无换行输出设 **64 KiB** 内存上限（原始日志文件完整保留）；已结束任务在 10 分钟后从前后端状态中清理。
 - 4K 屏幕预览采用按行流式缩放降低单帧分配；手动复制截图仍保留全分辨率。不在热路径中人为调用 `debug.FreeOSMemory`。
 

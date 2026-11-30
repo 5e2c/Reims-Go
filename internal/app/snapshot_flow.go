@@ -96,7 +96,7 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	if err := reims.RunDiskSnapshot(ctx, active.QemuImgPath(), env, flag, cleanSnap, diskPath); err != nil {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_QEMU_IMG", "err.snapshot.qemu_img_failed", i18n.Vars{"snap": cleanSnap}, err)
 	}
-	a.emitLog(name, fmt.Sprintf("%s %q", verb, cleanSnap))
+	a.emitVMLog(name, fmt.Sprintf("%s %q", verb, cleanSnap))
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}

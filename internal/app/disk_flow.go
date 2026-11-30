@@ -39,17 +39,17 @@ func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error)
 	taskCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	_, w, finishTask := a.ctlTaskWriterWithCancel("vm-disk-resize", name, cancel)
-	a.emitLog(name, fmt.Sprintf("Resizing disk for %s (%s)...", name, strings.TrimSpace(newSize)))
+	a.emitVMLog(name, fmt.Sprintf("Resizing disk for %s (%s)...", name, strings.TrimSpace(newSize)))
 
 	env := rt.BuildChildEnv(&cfgCopy, *active)
 	res, err := reims.ResizeDisk(taskCtx, active.QemuImgPath(), env, diskPath, newSize, w, w)
 	if err != nil {
 		finishTask(err)
-		a.emitLog(name, "Disk resize error: "+err.Error())
+		a.emitVMLog(name, "Disk resize error: "+err.Error())
 		return reims.DiskResizeResult{}, err
 	}
 	finishTask(nil)
-	a.emitLog(name, fmt.Sprintf("Expanded disk for %s: %.0f GB -> %.0f GB (run diskutil inside macOS to expand APFS)",
+	a.emitVMLog(name, fmt.Sprintf("Expanded disk for %s: %.0f GB -> %.0f GB (run diskutil inside macOS to expand APFS)",
 		name, float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30)))
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
@@ -85,17 +85,17 @@ func (a *App) CompactVMDisk(name string) (reims.DiskCompactResult, error) {
 	taskCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	_, w, finishTask := a.ctlTaskWriterWithCancel("vm-disk-compact", name, cancel)
-	a.emitLog(name, fmt.Sprintf("Compacting qcow2 disk for %s to reclaim unused space...", name))
+	a.emitVMLog(name, fmt.Sprintf("Compacting qcow2 disk for %s to reclaim unused space...", name))
 
 	env := rt.BuildChildEnv(&cfgCopy, *active)
 	res, err := reims.CompactDisk(taskCtx, active.QemuImgPath(), env, diskPath, w, w)
 	if err != nil {
 		finishTask(err)
-		a.emitLog(name, "Disk compact error: "+err.Error())
+		a.emitVMLog(name, "Disk compact error: "+err.Error())
 		return reims.DiskCompactResult{}, err
 	}
 	finishTask(nil)
-	a.emitLog(name, fmt.Sprintf("Compacted disk for %s: %.2f GB -> %.2f GB (reclaimed %.2f GB)",
+	a.emitVMLog(name, fmt.Sprintf("Compacted disk for %s: %.2f GB -> %.2f GB (reclaimed %.2f GB)",
 		name,
 		float64(res.BeforeBytes)/float64(1<<30),
 		float64(res.AfterBytes)/float64(1<<30),

@@ -108,7 +108,7 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 					a.emitPluginLogLine(name, "serial", line)
 					if key, msg := parseSerialMilestone(loc, line); msg != "" && !seenEvents[key] {
 						seenEvents[key] = true
-						a.emitLog(name, msg)
+						a.emitVMLog(name, msg)
 					}
 				}
 				for _, line := range qemu.read(qemuPath) {
@@ -120,14 +120,14 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 						if key != "" {
 							seenEvents[key] = true
 						}
-						a.emitLog(name, msg)
+						a.emitVMLog(name, msg)
 					}
 				}
 			case <-hbTicker.C:
 				loc := a.locale()
 				pid, running := a.currentVMPID(ctx, name)
 				if !running {
-					a.emitLog(name, i18n.T(loc, "monitor.exited"))
+					a.emitVMLog(name, i18n.T(loc, "monitor.exited"))
 					return
 				}
 				now := time.Now()
@@ -167,11 +167,11 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 				}
 
 				if msg := formatBootHeartbeat(loc, elapsed, diskNow, diskDelta, cpuPct); msg != "" {
-					a.emitLog(name, msg)
+					a.emitVMLog(name, msg)
 				}
 				if idleStreak >= 3 && !stallWarned {
 					stallWarned = true
-					a.emitLog(name, i18n.T(loc, "monitor.stall_warn"))
+					a.emitVMLog(name, i18n.T(loc, "monitor.stall_warn"))
 				}
 			}
 		}
@@ -360,7 +360,7 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 	if qmpAddr != "" {
 		coldStr = i18n.T(loc, "monitor.start.on")
 	}
-	a.emitLog(name, i18n.M(loc, "monitor.start.summary", i18n.Vars{
+	a.emitVMLog(name, i18n.M(loc, "monitor.start.summary", i18n.Vars{
 		"rt":    rtCommit,
 		"cpus":  detail.CPUs,
 		"mem":   detail.Memory,

@@ -19,6 +19,7 @@ import { macOSMajor } from './macos/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
+import { vmRefKey } from './lib/vmRef'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { Modal } from './ui/dialog'
@@ -264,7 +265,7 @@ export const App: React.FC = () => {
   }, [refresh])
 
   const vms = state?.vms ?? []
-  const runningVMCount = vms.filter((v) => (state?.transitions[v.name] ?? v.state) === 'running').length
+  const runningVMCount = vms.filter((v) => (state?.transitions[vmRefKey(v)] ?? v.state) === 'running').length
   const selectedVM = !PAGE_IDS.includes(selected)
     ? vms.find((v) => v.name === selected)
     : undefined
@@ -272,7 +273,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!selectedVM) { setDetail(null); return }
     api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
-  }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM?.name ?? ''], detailRevision])
+  }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM ? vmRefKey(selectedVM) : ''], detailRevision])
 
   // Display names (the VM's note, .reims-go-note): shown in place of the VM's
   // name in the sidebar and page title; the name itself stays the identifier.
@@ -329,8 +330,8 @@ export const App: React.FC = () => {
 
   useEffect(() => () => { disposeActiveThemeAndLocaleFonts() }, [])
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
-  const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
+  const effectiveState = selectedVM ? (state?.transitions[vmRefKey(selectedVM)] ?? selectedVM.state) : ''
+  const pending = selectedVM ? (state?.pending_changes[vmRefKey(selectedVM)] ?? []) : []
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
 
   onTaskRef.current = (task: Task) => {
@@ -467,7 +468,7 @@ export const App: React.FC = () => {
     hasError: hasAnyError,
     sidebarCollapsed: !sidebarOpen,
     safeMode: !!state?.safe_mode,
-    vms: vms.map((v) => ({ name: v.name, state: state?.transitions[v.name] ?? v.state })),
+    vms: vms.map((v) => ({ name: v.name, state: state?.transitions[vmRefKey(v)] ?? v.state })),
   })
   uiStateRef.current = {
     appearance: theme,
@@ -481,7 +482,7 @@ export const App: React.FC = () => {
     hasError: hasAnyError,
     sidebarCollapsed: !sidebarOpen,
     safeMode: !!state?.safe_mode,
-    vms: vms.map((v) => ({ name: v.name, state: state?.transitions[v.name] ?? v.state })),
+    vms: vms.map((v) => ({ name: v.name, state: state?.transitions[vmRefKey(v)] ?? v.state })),
   }
   useEffect(() => {
     const el = document.documentElement
@@ -715,7 +716,7 @@ export const App: React.FC = () => {
       return
     }
     const vm = vms.find((v) => v.name === name)
-    const st = state?.transitions[name] ?? vm?.state ?? 'stopped'
+    const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm?.state ?? 'stopped'
     onVMActionFor(name, action, st === 'running')
   }
 
@@ -724,7 +725,7 @@ export const App: React.FC = () => {
   const primaryAction = (name: string) => {
     const vm = vms.find((v) => v.name === name)
     if (!vm || activeVMBusy(name)) return
-    const st = state?.transitions[name] ?? vm.state
+    const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm.state
     if (st === 'stopped') onVMActionFor(name, 'start', false)
     else if (st === 'running') onVMActionFor(name, 'focus', true)
   }

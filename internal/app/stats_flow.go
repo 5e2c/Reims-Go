@@ -89,8 +89,8 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 		stats.WindowFullscreen = host.IsProcessWindowFullscreen(uint32(pid))
 		if sample, err := host.SampleProcessStats(pid); err == nil {
 			a.mu.Lock()
-			prev := a.procSamples[name]
-			a.procSamples[name] = sample
+			prev := a.procSamples[vmKey(name)]
+			a.procSamples[vmKey(name)] = sample
 			a.mu.Unlock()
 			stats.CPUPercent = host.ComputeCPUPercent(prev, sample, runtime.NumCPU())
 			stats.MemoryRSSBytes = sample.WorkingSet
@@ -103,7 +103,7 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 		}
 	} else {
 		a.mu.Lock()
-		delete(a.procSamples, name)
+		delete(a.procSamples, vmKey(name))
 		a.mu.Unlock()
 	}
 

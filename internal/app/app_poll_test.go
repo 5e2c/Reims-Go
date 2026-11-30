@@ -82,11 +82,11 @@ func TestReleaseVMTypingDrainsAndRemovesQueue(t *testing.T) {
 	a := &App{}
 	typing.mu.Lock()
 	ch := make(chan remoteTextItem)
-	typing.remoteQueues[name] = ch
-	typing.lastHintAt[name] = time.Now()
+	typing.remoteQueues[vmKey(name)] = ch
+	typing.lastHintAt[vmKey(name)] = time.Now()
 	typing.mu.Unlock()
 	go func() {
-		a.runRemoteTextQueue(name, ch)
+		a.runRemoteTextQueue(vmKey(name), name, ch)
 		close(done)
 	}()
 	releaseVMTyping(name)

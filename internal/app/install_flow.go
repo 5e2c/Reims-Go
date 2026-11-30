@@ -84,7 +84,7 @@ func (a *App) EnterRecovery(name string) error {
 	if err != nil {
 		return err
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 
 	if a.isVMRunning(ctx, c, name, d) {
@@ -92,16 +92,16 @@ func (a *App) EnterRecovery(name string) error {
 		if marker != "on" {
 			vmstart.WriteRecoveryMarker(d.Directory, "want")
 			a.mu.Lock()
-			a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
+			a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{
 				Field: "recovery",
 				From:  "off",
 				To:    "on",
 			})
 			a.mu.Unlock()
 		}
-		a.emitLog(name, "Recovery mode scheduled for "+name+": OpenCore boot picker will open on next start")
+		a.emitVMLog(name, "Recovery mode scheduled for "+name+": OpenCore boot picker will open on next start")
 	} else {
-		a.emitLog(name, "Enabling OpenCore boot picker for recovery mode...")
+		a.emitVMLog(name, "Enabling OpenCore boot picker for recovery mode...")
 		if err := c.UpdateOpenCore(ctx, name, true, w, w); err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func (a *App) EnterRecovery(name string) error {
 		if prep, err := a.prep(name); err == nil {
 			prep.ReplayGuestLang(ctx, d.Directory)
 		}
-		a.emitLog(name, "Recovery mode enabled for "+name+" (pick Recovery in OpenCore boot menu)")
+		a.emitVMLog(name, "Recovery mode enabled for "+name+" (pick Recovery in OpenCore boot menu)")
 	}
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
@@ -140,17 +140,17 @@ func (a *App) AttachInstaller(name, installerPath string) (string, error) {
 			return "", errors.New("no cached installer image found")
 		}
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 
 	base := filepath.Base(path)
-	a.emitLog(name, "Attaching installer image to "+name+": "+base)
+	a.emitVMLog(name, "Attaching installer image to "+name+": "+base)
 	if err := c.Insert(ctx, name, path, w, w); err != nil {
 		return "", err
 	}
 	if a.isVMRunning(ctx, c, name, d) {
 		a.mu.Lock()
-		a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
+		a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{
 			Field: "installer",
 			From:  "ejected",
 			To:    "attached",
@@ -190,7 +190,7 @@ func (a *App) DownloadAndAttachOnlineRecovery(name, version string) (string, err
 	}
 	ctx, cancel := context.WithCancel(base)
 	id := tasks.start("recovery-download", name, name, cancel)
-	a.emitLog(name, "Downloading Apple online recovery image (~1 GB) for "+name+"...")
+	a.emitVMLog(name, "Downloading Apple online recovery image (~1 GB) for "+name+"...")
 	go func() {
 		defer cancel()
 		res, err := a.ensureInstallerForTask(ctx, id, "recovery-download", name, "online", v, func(dlCtx context.Context, onUpdate func(installer.Update)) (*installer.Result, error) {
@@ -198,10 +198,10 @@ func (a *App) DownloadAndAttachOnlineRecovery(name, version string) (string, err
 		})
 		if err != nil {
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-				a.emitLog(name, "Online recovery download paused; starting again continues where it stopped")
+				a.emitVMLog(name, "Online recovery download paused; starting again continues where it stopped")
 				tasks.finish(id, "", context.Canceled)
 			} else {
-				a.emitLog(name, "Online recovery download error: "+err.Error())
+				a.emitVMLog(name, "Online recovery download error: "+err.Error())
 				tasks.finish(id, "", err)
 			}
 			return
@@ -214,11 +214,11 @@ func (a *App) DownloadAndAttachOnlineRecovery(name, version string) (string, err
 		})
 		attached, err := a.AttachInstaller(name, res.Image)
 		if err != nil {
-			a.emitLog(name, "Failed to attach online recovery image: "+err.Error())
+			a.emitVMLog(name, "Failed to attach online recovery image: "+err.Error())
 			tasks.finish(id, "", err)
 			return
 		}
-		a.emitLog(name, "Online recovery image attached: "+attached)
+		a.emitVMLog(name, "Online recovery image attached: "+attached)
 		tasks.finish(id, attached, nil)
 	}()
 	return id, nil
@@ -236,11 +236,11 @@ func (a *App) FinishInstall(name string) error {
 	if err != nil {
 		return err
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 
 	if d.HasInstaller {
-		a.emitLog(name, "Ejecting installer from "+name+"...")
+		a.emitVMLog(name, "Ejecting installer from "+name+"...")
 		if err := c.Eject(ctx, name, w, w); err != nil {
 			return err
 		}
@@ -253,13 +253,13 @@ func (a *App) FinishInstall(name string) error {
 		on := true
 		setOpts.Network = &on
 		needSet = true
-		a.emitLog(name, "Turning the network on for "+name+"...")
+		a.emitVMLog(name, "Turning the network on for "+name+"...")
 	}
 	if d.HasInstaller && strings.EqualFold(d.DiskController, "ahci") {
 		setOpts.DiskController = "nvme"
 		needSet = true
 		upgradedNVMe = true
-		a.emitLog(name, "Upgrading disk controller for "+name+" from SATA/AHCI to NVMe...")
+		a.emitVMLog(name, "Upgrading disk controller for "+name+" from SATA/AHCI to NVMe...")
 	}
 	if stripped != d.ExtraArgs {
 		setOpts.ExtraArgs = &stripped
@@ -293,14 +293,14 @@ func (a *App) FinishInstall(name string) error {
 		}
 		if len(diffs) > 0 {
 			a.mu.Lock()
-			a.pendingChanges[name] = append(a.pendingChanges[name], diffs...)
+			a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], diffs...)
 			a.mu.Unlock()
 		}
 	} else {
 		if marker == "on" || marker == "restore" {
-			a.emitLog(name, "Restoring OpenCore direct boot after exiting recovery mode...")
+			a.emitVMLog(name, "Restoring OpenCore direct boot after exiting recovery mode...")
 			if err := c.UpdateOpenCore(ctx, name, false, w, w); err != nil {
-				a.emitLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
+				a.emitVMLog(name, "Warning: could not disable OpenCore boot picker: "+err.Error())
 			} else {
 				vmstart.WriteRecoveryMarker(d.Directory, "")
 				if prep, err := a.prep(name); err == nil {
@@ -311,7 +311,7 @@ func (a *App) FinishInstall(name string) error {
 			vmstart.WriteRecoveryMarker(d.Directory, "")
 		}
 	}
-	a.emitLog(name, "Exited recovery mode")
+	a.emitVMLog(name, "Exited recovery mode")
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
@@ -335,15 +335,15 @@ func (a *App) UpgradeDiskToNVMe(name string) error {
 	if strings.EqualFold(d.DiskController, "nvme") {
 		return nil
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
-	a.emitLog(name, "Upgrading disk controller for "+name+" to NVMe...")
+	a.emitVMLog(name, "Upgrading disk controller for "+name+" to NVMe...")
 	if err := c.Set(ctx, reims.SetOpts{Name: name, DiskController: "nvme"}, w, w); err != nil {
 		return err
 	}
 	if a.isVMRunning(ctx, c, name, d) {
 		a.mu.Lock()
-		a.pendingChanges[name] = append(a.pendingChanges[name], PendingChange{
+		a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{
 			Field: "disk_controller",
 			From:  d.DiskController,
 			To:    "nvme",

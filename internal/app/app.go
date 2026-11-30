@@ -71,6 +71,17 @@ type rebootWatcherEntry struct {
 	cancel context.CancelFunc
 }
 
+func vmKey(name string) string { return driver.NewVMRef("", name).Key() }
+
+func vmKeyForDriver(driverID, name string) string { return driver.NewVMRef(driverID, name).Key() }
+
+func vmNameFromKey(key string) string {
+	if ref, ok := driver.ParseVMRef(key); ok {
+		return ref.Name
+	}
+	return key
+}
+
 type App struct {
 	ctx            context.Context
 	mu             sync.Mutex
@@ -212,7 +223,7 @@ func (a *App) shutdown(ctx context.Context) {
 	a.mu.Lock()
 	for name, entry := range a.rebootWatchers {
 		entry.cancel()
-		delete(a.rebootWatchers, name)
+		delete(a.rebootWatchers, vmKey(name))
 	}
 	gt := a.guestTools
 	ib := a.imeBridge
@@ -303,6 +314,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		var b strings.Builder
 		var imeTargets []host.IMETarget
 		for _, vm := range vms {
+			key := vmKeyForDriver(vm.DriverID, vm.Name)
 			if vm.State == "running" {
 				runningCount++
 				if vm.PID != nil && *vm.PID > 0 {
@@ -313,11 +325,11 @@ func (a *App) pollVMs(ctx context.Context) {
 					})
 				}
 			}
-			if tr, ok := a.transitions[vm.Name]; ok {
+			if tr, ok := a.transitions[key]; ok {
 				if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
-					delete(a.transitions, vm.Name)
+					delete(a.transitions, key)
 					if vm.State == "stopped" {
-						delete(a.pendingChanges, vm.Name)
+						delete(a.pendingChanges, key)
 					}
 				}
 			}
@@ -325,18 +337,19 @@ func (a *App) pollVMs(ctx context.Context) {
 				pinnedPIDs[*vm.PID] = true
 				toPin = append(toPin, pinCandidate{name: vm.Name, dir: vm.Dir, pid: *vm.PID})
 			}
-			fmt.Fprintf(&b, "%s:%s:%s;", vm.Name, vm.State, a.transitions[vm.Name])
+			fmt.Fprintf(&b, "%s:%s:%s;", key, vm.State, a.transitions[key])
 		}
 		sig := b.String()
 		ib := a.imeBridge
 		liveVMs := make(map[string]struct{}, len(vms))
 		for _, vm := range vms {
-			liveVMs[vm.Name] = struct{}{}
+			liveVMs[vmKeyForDriver(vm.DriverID, vm.Name)] = struct{}{}
 		}
 		removedVMs := make(map[string]struct{})
 		for _, vm := range a.lastVMs {
-			if _, ok := liveVMs[vm.Name]; !ok {
-				removedVMs[vm.Name] = struct{}{}
+			key := vmKeyForDriver(vm.DriverID, vm.Name)
+			if _, ok := liveVMs[key]; !ok {
+				removedVMs[key] = struct{}{}
 			}
 		}
 		for name := range a.rebootWatchers {
@@ -383,13 +396,14 @@ func (a *App) pollVMs(ctx context.Context) {
 		if guideMgr != nil {
 			guidesChanged = guideMgr.CancelStopped(runningPIDs)
 		}
-		for name := range removedVMs {
+		for key := range removedVMs {
+			name := vmNameFromKey(key)
 			a.mu.Lock()
-			delete(a.transitions, name)
-			delete(a.pendingChanges, name)
+			delete(a.transitions, key)
+			delete(a.pendingChanges, key)
 			a.mu.Unlock()
 			stopVMMonitor(name)
-			a.cancelRebootWatcher(name)
+			a.cancelRebootWatcherKey(key)
 			releaseVMTyping(name)
 			releaseVMThumbnail(name)
 			if gt != nil {
@@ -585,7 +599,7 @@ const diskPathTTL = time.Minute
 // figure follows such a change a minute late.
 func (a *App) vmDiskPath(ctx context.Context, c *reims.Client, name string) string {
 	a.mu.Lock()
-	cur, ok := a.diskPaths[name]
+	cur, ok := a.diskPaths[vmKey(name)]
 	a.mu.Unlock()
 	if ok && time.Since(cur.at) < diskPathTTL {
 		return cur.path
@@ -596,10 +610,12 @@ func (a *App) vmDiskPath(ctx context.Context, c *reims.Client, name string) stri
 	}
 	path := resolveVMDiskPath(d)
 	a.mu.Lock()
-	a.diskPaths[name] = cachedDiskPath{path: path, at: time.Now()}
+	a.diskPaths[vmKey(name)] = cachedDiskPath{path: path, at: time.Now()}
 	a.mu.Unlock()
 	return path
 }
+
+func (a *App) emitVMLog(name, line string) { a.emitLog(vmKey(name), line) }
 
 func (a *App) emitLog(source, line string) {
 	redacted := reims.RedactLogLine(line)
@@ -882,7 +898,7 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 		}
 	}
 	if err != nil {
-		a.emitLog(name, failTitle+": "+err.Error())
+		a.emitVMLog(name, failTitle+": "+err.Error())
 		if tm != nil {
 			tm.Notify(failTitle, err.Error(), true)
 		}
@@ -1122,10 +1138,10 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	if err != nil {
 		return err
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(opts.Name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(opts.Name, line) })
 	if reims.HasCtlSetChanges(opts) {
 		if err := c.Set(context.Background(), opts, w, w); err != nil {
-			a.emitLog(opts.Name, "Set error: "+err.Error())
+			a.emitVMLog(opts.Name, "Set error: "+err.Error())
 			return err
 		}
 	}
@@ -1136,7 +1152,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 			err = prep.ApplyGuestLang(context.Background(), cur.Directory, opts.GuestLang, cur.State == "running")
 		}
 		if err != nil {
-			a.emitLog(opts.Name, "Guest language error: "+err.Error())
+			a.emitVMLog(opts.Name, "Guest language error: "+err.Error())
 			return err
 		}
 	} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
@@ -1184,11 +1200,11 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		}
 		if len(diffs) > 0 {
 			a.mu.Lock()
-			a.pendingChanges[opts.Name] = append(a.pendingChanges[opts.Name], diffs...)
+			a.pendingChanges[vmKey(opts.Name)] = append(a.pendingChanges[vmKey(opts.Name)], diffs...)
 			a.mu.Unlock()
 		}
 	}
-	a.emitLog(opts.Name, "Updated VM settings for "+opts.Name)
+	a.emitVMLog(opts.Name, "Updated VM settings for "+opts.Name)
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }
@@ -1227,15 +1243,17 @@ func (a *App) waitForCommitMemoryReclaim(ctx context.Context, c *reims.Client, n
 		return
 	}
 	vmstart.WaitForCommitMemory(ctx, detail.Memory, vmMemoryReclaimWaitTimeout, func(availGB, neededGB float64) {
-		a.emitLog(name, fmt.Sprintf("%s: waiting for Windows to release VM memory (available %.1f GB, need %.1f GB)...", logPrefix, availGB, neededGB))
+		a.emitVMLog(name, fmt.Sprintf("%s: waiting for Windows to release VM memory (available %.1f GB, need %.1f GB)...", logPrefix, availGB, neededGB))
 	})
 }
 
-func (a *App) cancelRebootWatcher(name string) {
+func (a *App) cancelRebootWatcher(name string) { a.cancelRebootWatcherKey(vmKey(name)) }
+
+func (a *App) cancelRebootWatcherKey(key string) {
 	a.mu.Lock()
-	if entry, ok := a.rebootWatchers[name]; ok {
+	if entry, ok := a.rebootWatchers[key]; ok {
 		entry.cancel()
-		delete(a.rebootWatchers, name)
+		delete(a.rebootWatchers, key)
 	}
 	a.mu.Unlock()
 }
@@ -1250,15 +1268,15 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 	a.mu.Lock()
 	a.nextWatcherID++
 	myID := a.nextWatcherID
-	a.rebootWatchers[name] = rebootWatcherEntry{id: myID, cancel: cancel}
+	a.rebootWatchers[vmKey(name)] = rebootWatcherEntry{id: myID, cancel: cancel}
 	a.mu.Unlock()
 
 	go func() {
 		defer func() {
 			cancel()
 			a.mu.Lock()
-			if cur, ok := a.rebootWatchers[name]; ok && cur.id == myID {
-				delete(a.rebootWatchers, name)
+			if cur, ok := a.rebootWatchers[vmKey(name)]; ok && cur.id == myID {
+				delete(a.rebootWatchers, vmKey(name))
 			}
 			a.mu.Unlock()
 		}()
@@ -1266,28 +1284,28 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		reason, err := qmp.WatchShutdownReason(watchCtx, qmpAddr)
 		if err != nil {
 			if watchCtx.Err() == nil {
-				a.emitLog(name, "Win10 WHPX cold-reboot monitor disconnected: "+err.Error())
+				a.emitVMLog(name, "Win10 WHPX cold-reboot monitor disconnected: "+err.Error())
 			}
 			return
 		}
 		if reason != "guest-reset" {
 			if reason != "" {
-				a.emitLog(name, "Win10 WHPX cold-reboot: VM exited ("+reason+"), not restarting")
+				a.emitVMLog(name, "Win10 WHPX cold-reboot: VM exited ("+reason+"), not restarting")
 			}
 			return
 		}
 		a.mu.Lock()
-		tr := a.transitions[name]
+		tr := a.transitions[vmKey(name)]
 		a.mu.Unlock()
 		if tr == "stopping" {
 			return
 		}
 
-		a.emitLog(name, "Win10 WHPX cold-reboot: guest requested reboot (guest-reset), restarting in a fresh Hyper-V partition...")
+		a.emitVMLog(name, "Win10 WHPX cold-reboot: guest requested reboot (guest-reset), restarting in a fresh Hyper-V partition...")
 		oldPID := a.cachedVMPID(name)
 		c, err := a.client()
 		if err != nil {
-			a.emitLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
+			a.emitVMLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
 			return
 		}
 		// Wait for QEMU to finish exiting cleanly under -no-reboot. Wait on the
@@ -1344,7 +1362,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 			return
 		}
 		if err := a.StartVM(name); err != nil {
-			a.emitLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
+			a.emitVMLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
 		}
 	}()
 }
@@ -1375,12 +1393,12 @@ func (a *App) StartVM(name string) error {
 	a.mu.Unlock()
 	rep := host.Inspect(root)
 	if err := prep.CheckWHPX(rep); err != nil {
-		a.emitLog(name, "Start refused: "+err.Error())
+		a.emitVMLog(name, "Start refused: "+err.Error())
 		return err
 	}
 	curDetail, _ := c.Show(context.Background(), name)
 	if err := prep.CheckMemory(curDetail.Memory, rep); err != nil {
-		a.emitLog(name, "Start refused: "+err.Error())
+		a.emitVMLog(name, "Start refused: "+err.Error())
 		return err
 	}
 	a.cancelRebootWatcher(name)
@@ -1408,12 +1426,12 @@ func (a *App) StartVM(name string) error {
 			State:         curDetail.State,
 		})
 		if blockErr != nil {
-			a.emitLog(name, "Start blocked: "+blockErr.Error())
+			a.emitVMLog(name, "Start blocked: "+blockErr.Error())
 			return blockErr
 		}
 		ledger, ledgerErr := plugin.LoadArgLedger(curDetail.Directory)
 		if ledgerErr != nil {
-			a.emitLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
+			a.emitVMLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
 			ledger = &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
 		}
 		// Fragments written before the builtins were merged into the core
@@ -1426,14 +1444,14 @@ func (a *App) StartVM(name string) error {
 		reconciled := plugin.ReconcileStartIntents(baseExtraArgs, ledger, mgr.Registry().ActivePluginIDs(), intents)
 		reconciled.Changed = strings.TrimSpace(curDetail.ExtraArgs) != reconciled.ExtraArgs
 		for _, warn := range reconciled.Warnings {
-			a.emitLog(name, "[plugin] "+warn)
+			a.emitVMLog(name, "[plugin] "+warn)
 		}
 		if len(reconciled.Env) > 0 {
 			c.Env = append(c.Env, reconciled.Env...)
 		}
 		if reconciled.Changed {
 			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &reconciled.ExtraArgs}, io.Discard, io.Discard); err != nil {
-				a.emitLog(name, "Warning: could not apply reconciled start extra-args: "+err.Error())
+				a.emitVMLog(name, "Warning: could not apply reconciled start extra-args: "+err.Error())
 			} else {
 				curDetail.ExtraArgs = reconciled.ExtraArgs
 				_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
@@ -1462,7 +1480,7 @@ func (a *App) StartVM(name string) error {
 			_ = os.Remove(sockPath)
 			merged := qmp.MergeWin10RebootUnixArgs(curDetail.ExtraArgs, sockPath)
 			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
-				a.emitLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
+				a.emitVMLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
 			} else {
 				qmpAddr = "unix:" + sockPath
 				curDetail.ExtraArgs = merged
@@ -1476,22 +1494,22 @@ func (a *App) StartVM(name string) error {
 	}
 
 	a.mu.Lock()
-	a.transitions[name] = "starting"
-	delete(a.pendingChanges, name)
+	a.transitions[vmKey(name)] = "starting"
+	delete(a.pendingChanges, vmKey(name))
 	a.mu.Unlock()
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 
 	startAt := time.Now()
 	a.emitStartSummary(name, curDetail, rep, qmpAddr)
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
-	a.emitLog(name, "Starting "+name+"...")
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
+	a.emitVMLog(name, "Starting "+name+"...")
 	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
-		a.emitLog(name, msg)
+		a.emitVMLog(name, msg)
 	}); err != nil {
 		a.mu.Lock()
-		delete(a.transitions, name)
+		delete(a.transitions, vmKey(name))
 		a.mu.Unlock()
-		a.emitLog(name, "Start error: "+err.Error())
+		a.emitVMLog(name, "Start error: "+err.Error())
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		return err
 	}
@@ -1521,7 +1539,7 @@ func (a *App) StopVM(name string, force bool) error {
 	stopVMMonitor(name)
 	a.mu.Lock()
 	mgr := a.pluginMgr
-	a.transitions[name] = "stopping"
+	a.transitions[vmKey(name)] = "stopping"
 	a.mu.Unlock()
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMBeforeStop, plugin.VMEventPayload{
@@ -1531,8 +1549,8 @@ func (a *App) StopVM(name string, force bool) error {
 	}
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
-	a.emitLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
+	a.emitVMLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
 	if force {
 		err = c.StopForce(context.Background(), name, w, w)
 	} else {
@@ -1540,13 +1558,13 @@ func (a *App) StopVM(name string, force bool) error {
 	}
 	if err != nil {
 		a.mu.Lock()
-		delete(a.transitions, name)
+		delete(a.transitions, vmKey(name))
 		a.mu.Unlock()
-		a.emitLog(name, "Stop error: "+err.Error())
+		a.emitVMLog(name, "Stop error: "+err.Error())
 		return err
 	}
 	a.mu.Lock()
-	delete(a.pendingChanges, name)
+	delete(a.pendingChanges, vmKey(name))
 	a.mu.Unlock()
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStop, plugin.VMEventPayload{
@@ -1585,13 +1603,13 @@ func (a *App) EjectInstaller(name string) error {
 	if err != nil {
 		return err
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
-	a.emitLog(name, "Ejecting installer from "+name+"...")
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
+	a.emitVMLog(name, "Ejecting installer from "+name+"...")
 	if err := c.Eject(context.Background(), name, w, w); err != nil {
-		a.emitLog(name, "Eject error: "+err.Error())
+		a.emitVMLog(name, "Eject error: "+err.Error())
 		return err
 	}
-	a.emitLog(name, "Installer ejected.")
+	a.emitVMLog(name, "Installer ejected.")
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	return nil
 }
@@ -1603,17 +1621,17 @@ func (a *App) DeleteVM(name string, keepFiles bool) error {
 	}
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
-	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
-	a.emitLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
+	a.emitVMLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
 	if err := c.Delete(context.Background(), name, keepFiles, w, w); err != nil {
-		a.emitLog(name, "Delete error: "+err.Error())
+		a.emitVMLog(name, "Delete error: "+err.Error())
 		return err
 	}
 	a.mu.Lock()
-	delete(a.pendingChanges, name)
-	delete(a.transitions, name)
-	delete(a.diskPaths, name)
-	delete(a.procSamples, name)
+	delete(a.pendingChanges, vmKey(name))
+	delete(a.transitions, vmKey(name))
+	delete(a.diskPaths, vmKey(name))
+	delete(a.procSamples, vmKey(name))
 	gt := a.guestTools
 	a.mu.Unlock()
 	releaseVMTyping(name)

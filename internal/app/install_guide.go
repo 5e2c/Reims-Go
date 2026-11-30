@@ -137,7 +137,7 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 		_, err := a.AttachInstaller(name, path)
 		return err
 	}
-	g.LogError = func(err error) { a.emitLog(name, "Installation guide: "+err.Error()) }
+	g.LogError = func(err error) { a.emitVMLog(name, "Installation guide: "+err.Error()) }
 	g.AttachTools = func() error {
 		if err := checkBoot(); err != nil {
 			return err
@@ -153,7 +153,7 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 			// The guest window has closed, so report start failures via the tray.
 			loc, _ := a.guidePreferences()
 			title := i18n.M(loc, "guide.err.restart_failed", i18n.Vars{"name": name})
-			a.emitLog(name, title+": "+err.Error())
+			a.emitVMLog(name, title+": "+err.Error())
 			a.mu.Lock()
 			tm := a.trayMgr
 			a.mu.Unlock()

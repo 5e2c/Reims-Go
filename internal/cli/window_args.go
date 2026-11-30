@@ -13,6 +13,7 @@ const (
 	flagBackground  = "--background"
 	flagSafeMode    = "--safe-mode"
 	flagStartVM     = "--start-vm="
+	flagStartDriver = "--start-driver="
 	flagStartResult = "--start-result="
 	flagWaitPID     = "--wait-pid="
 )
@@ -27,6 +28,8 @@ type WindowArgs struct {
 	// StartVM is a VM to start as the GUI's StartVM would (Guest Tools and
 	// the Win10 cold-reboot watcher included).
 	StartVM string
+	// StartDriver identifies the VM's owning driver when names are ambiguous.
+	StartDriver string
 	// StartResult is a file the window writes a StartResult to once StartVM
 	// has returned, so the command that asked can report it.
 	StartResult string
@@ -48,6 +51,8 @@ func ParseWindowArgs(args []string) (w WindowArgs, ok bool) {
 			w.SafeMode = true
 		case strings.HasPrefix(a, flagStartVM):
 			w.StartVM = strings.TrimPrefix(a, flagStartVM)
+		case strings.HasPrefix(a, flagStartDriver):
+			w.StartDriver = strings.TrimPrefix(a, flagStartDriver)
 		case strings.HasPrefix(a, flagStartResult):
 			w.StartResult = strings.TrimPrefix(a, flagStartResult)
 		case strings.HasPrefix(a, flagWaitPID):
@@ -74,6 +79,9 @@ func (w WindowArgs) Args() []string {
 	}
 	if w.StartVM != "" {
 		out = append(out, flagStartVM+w.StartVM)
+	}
+	if w.StartDriver != "" {
+		out = append(out, flagStartDriver+w.StartDriver)
 	}
 	if w.StartResult != "" {
 		out = append(out, flagStartResult+w.StartResult)

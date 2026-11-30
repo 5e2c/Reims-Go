@@ -95,7 +95,7 @@ func (a *App) OpenSSHTerminal(name, user string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open SSH terminal: %w", err)
 	}
-	a.emitLog(name, fmt.Sprintf("Opened SSH terminal (%s -p %s)", target, portStr))
+	a.emitVMLog(name, fmt.Sprintf("Opened SSH terminal (%s -p %s)", target, portStr))
 	return nil
 }
 
@@ -130,7 +130,7 @@ func (a *App) WriteSSHConfig(name, user string) (string, error) {
 	if err := upsertSSHConfigBlock(cfgPath, name, alias, d.SSHPort, user); err != nil {
 		return "", err
 	}
-	a.emitLog(name, fmt.Sprintf("Updated ~/.ssh/config with Host %s (127.0.0.1:%d)", alias, d.SSHPort))
+	a.emitVMLog(name, fmt.Sprintf("Updated ~/.ssh/config with Host %s (127.0.0.1:%d)", alias, d.SSHPort))
 	return alias, nil
 }
 
@@ -155,7 +155,7 @@ func (a *App) OpenVSCodeSSH(name, user string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("launch editor Remote-SSH: %w", err)
 	}
-	a.emitLog(name, fmt.Sprintf("Launched %s Remote-SSH for %s", filepath.Base(bin), alias))
+	a.emitVMLog(name, fmt.Sprintf("Launched %s Remote-SSH for %s", filepath.Base(bin), alias))
 	return nil
 }
 

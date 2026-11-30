@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/cli"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
@@ -50,13 +51,13 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 	name := w.StartVM
 	result := a.startResultPath(w.StartResult)
 	if w.StartResult != "" && result == "" {
-		a.emitLog(name, "Ignored a start result path outside the Reims-Go temp folder: "+w.StartResult)
+		a.emitVMLog(name, "Ignored a start result path outside the Reims-Go temp folder: "+w.StartResult)
 	}
-	a.emitLog(name, "Start requested from the command line")
+	a.emitVMLog(name, "Start requested from the command line")
 	go func() {
-		capture := a.captureLogs(name)
-		err := a.StartVM(name)
-		lines := a.releaseLogs(name, capture)
+		capture := a.captureLogs(vmKey(name))
+		err := a.startHandedVM(w.StartDriver, name)
+		lines := a.releaseLogs(vmKey(name), capture)
 		if err != nil && len(lines) > 0 {
 			// StartVM's own error is often just "exit status 1"; the reason is
 			// in what it logged. The command line has no log panel to look at.
@@ -64,10 +65,18 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 		}
 		if result != "" {
 			if werr := cli.WriteStartResult(result, err); werr != nil {
-				a.emitLog(name, "Could not report the start result to the command line: "+werr.Error())
+				a.emitVMLog(name, "Could not report the start result to the command line: "+werr.Error())
 			}
 		}
 	}()
+}
+
+func (a *App) startHandedVM(driverID, name string) error {
+	ref := driver.NewVMRef(driverID, name)
+	if ref.DriverID != driver.BuiltinReimsMacOSDriverID {
+		return fmt.Errorf("VM %q belongs to driver %q; its lifecycle is not available in the legacy window starter", name, ref.DriverID)
+	}
+	return a.StartVM(name)
 }
 
 // logCapture keeps the last few log lines one source emits while it is

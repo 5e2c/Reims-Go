@@ -30,5 +30,5 @@ func (a *App) prep(name string) (*vmstart.Prep, error) {
 	a.mu.Lock()
 	cfg := *a.cfg
 	a.mu.Unlock()
-	return vmstart.New(cfg, func(line string) { a.emitLog(name, line) })
+	return vmstart.New(cfg, func(line string) { a.emitVMLog(name, line) })
 }

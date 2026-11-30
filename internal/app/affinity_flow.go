@@ -147,7 +147,7 @@ func (a *App) SetVMAffinity(name string, req VMAffinityUpdate) (VMAffinityStatus
 	if pid > 0 {
 		line, applyErr := vmstart.ApplyVMAffinity(loc, rep, detail.Directory, globalAutoPin, pid, detail.CPUs, true)
 		if line != "" {
-			a.emitLog(name, line)
+			a.emitVMLog(name, line)
 		}
 		if applyErr != nil {
 			return buildVMAffinityStatus(detail, rep, globalAutoPin, pid), applyErr

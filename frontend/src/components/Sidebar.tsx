@@ -3,6 +3,7 @@ import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Maximize2
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
+import { vmRefKey } from '../lib/vmRef'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { VersionArt } from '../macos/VersionArt'
 import { VMAction } from './VMPage'
@@ -115,7 +116,7 @@ export const Sidebar: React.FC<Props> = ({
           <div className="nav-group nav-vms" role="group" aria-label={tr('sidebarVMs')}>
           {vms.length === 0 && <div className="nav-empty rg-p-empty" data-rg-slot="empty.state">{tr('emptyVMs')}</div>}
           {vms.map((vm) => {
-            const st = transitions[vm.name] ?? vm.state
+            const st = transitions[vmRefKey(vm)] ?? vm.state
             const running = st === 'running'
             const stopped = st === 'stopped'
             const transitioning = st === 'starting' || st === 'stopping'

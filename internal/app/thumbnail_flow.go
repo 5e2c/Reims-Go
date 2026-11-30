@@ -50,12 +50,13 @@ func (a *App) thumbPath(name string) string {
 }
 
 func vmThumbLock(name string) *sync.Mutex {
+	key := vmKey(name)
 	thumbLocks.mu.Lock()
 	defer thumbLocks.mu.Unlock()
-	mu := thumbLocks.locks[name]
+	mu := thumbLocks.locks[key]
 	if mu == nil {
 		mu = &sync.Mutex{}
-		thumbLocks.locks[name] = mu
+		thumbLocks.locks[key] = mu
 	}
 	return mu
 }
@@ -63,11 +64,12 @@ func vmThumbLock(name string) *sync.Mutex {
 // releaseVMThumbnail waits for an in-flight capture before releasing its lock,
 // so an old request cannot install a new lock after the VM has been deleted.
 func releaseVMThumbnail(name string) {
+	key := vmKey(name)
 	mu := vmThumbLock(name)
 	mu.Lock()
 	thumbLocks.mu.Lock()
-	if thumbLocks.locks[name] == mu {
-		delete(thumbLocks.locks, name)
+	if thumbLocks.locks[key] == mu {
+		delete(thumbLocks.locks, key)
 	}
 	thumbLocks.mu.Unlock()
 	mu.Unlock()
@@ -115,7 +117,7 @@ func (a *App) ToggleVMFullscreen(name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	a.emitLog(name, fmt.Sprintf("VM window full screen: %t", fullscreen))
+	a.emitVMLog(name, fmt.Sprintf("VM window full screen: %t", fullscreen))
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
@@ -211,13 +213,13 @@ func (a *App) CopyVMScreenshot(name string) error {
 	if err := (&guesttools.OSClipboard{}).WritePNG(buf.Bytes()); err != nil {
 		return fmt.Errorf("copy image to clipboard: %w", err)
 	}
-	a.emitLog(name, "Copied VM screenshot to clipboard")
+	a.emitVMLog(name, "Copied VM screenshot to clipboard")
 	return nil
 }
 
 func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 	typing.mu.Lock()
-	busy := typing.busy[name]
+	busy := typing.busy[vmKey(name)]
 	typing.mu.Unlock()
 	if busy {
 		return VMThumbnail{}, false

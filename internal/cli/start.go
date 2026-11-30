@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
@@ -47,7 +48,7 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 		return err
 	}
 	if viaWindow && windowHandoffWorks {
-		return startInWindow(ctx, cfg, name)
+		return startInWindow(ctx, cfg, driver.BuiltinReimsMacOSDriverID, name)
 	}
 
 	// Honour the core plugin's WHPX setting, as the window does.
@@ -77,12 +78,12 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	return nil
 }
 
-func startInWindow(ctx context.Context, cfg *config.Config, name string) error {
+func startInWindow(ctx context.Context, cfg *config.Config, driverID, name string) error {
 	if err := os.MkdirAll(cfg.TempDir(), 0o755); err != nil {
 		return err
 	}
 	result := filepath.Join(cfg.TempDir(), fmt.Sprintf("cli-start-%d.json", time.Now().UnixNano()))
-	w := WindowArgs{StartVM: name, StartResult: result}
+	w := WindowArgs{StartVM: name, StartDriver: driverID, StartResult: result}
 	if hwnd := findWindow(); hwnd != 0 {
 		fmt.Fprintln(os.Stderr, i18n.M(cfg.Locale, "cli.start.handing_to_window", i18n.Vars{"name": name}))
 		if err := sendToWindow(hwnd, w.Args()); err != nil {
