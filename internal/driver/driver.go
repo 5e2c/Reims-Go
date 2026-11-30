@@ -57,7 +57,10 @@ type VMInfo struct {
 	CPUs              int            `json:"cpus,omitempty"`
 	Memory            string         `json:"memory,omitempty"`
 	DiskSummary       string         `json:"disk_summary,omitempty"`
+	DiskPath          string         `json:"disk_path,omitempty"`
 	Directory         string         `json:"directory,omitempty"`
+	Network           bool           `json:"network,omitempty"`
+	SSHPort           int            `json:"ssh_port,omitempty"`
 	Capabilities      []string       `json:"capabilities,omitempty"`
 	DriverData        map[string]any `json:"driver_data,omitempty"`
 	DriverUnavailable bool           `json:"driver_unavailable,omitempty"`

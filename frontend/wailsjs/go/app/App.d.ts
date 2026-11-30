@@ -38,6 +38,8 @@ export function CompleteSetup(arg1:string):Promise<void>;
 
 export function CopyVMScreenshot(arg1:string):Promise<void>;
 
+export function CopyVMScreenshotWithDriver(arg1:string,arg2:string):Promise<void>;
+
 export function CreateSnapshot(arg1:string,arg2:string):Promise<void>;
 
 export function CreateSnapshotWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -88,9 +90,13 @@ export function EnterRecovery(arg1:string):Promise<void>;
 
 export function ExportDiagnostics(arg1:string):Promise<string>;
 
+export function ExportDiagnosticsWithDriver(arg1:string,arg2:string):Promise<string>;
+
 export function FinishInstall(arg1:string):Promise<void>;
 
 export function FocusVMWindow(arg1:string):Promise<void>;
+
+export function FocusVMWindowWithDriver(arg1:string,arg2:string):Promise<void>;
 
 export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 
@@ -108,6 +114,8 @@ export function GetTasks():Promise<Array<app.Task>>;
 
 export function GetVMAffinity(arg1:string):Promise<app.VMAffinityStatus>;
 
+export function GetVMAffinityWithDriver(arg1:string,arg2:string):Promise<app.VMAffinityStatus>;
+
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
@@ -122,9 +130,15 @@ export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<s
 
 export function GetVMSSHUser(arg1:string):Promise<string>;
 
+export function GetVMSSHUserWithDriver(arg1:string,arg2:string):Promise<string>;
+
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
+export function GetVMStatsWithDriver(arg1:string,arg2:string):Promise<app.VMStats>;
+
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
+
+export function GetVMThumbnailWithDriver(arg1:string,arg2:string):Promise<app.VMThumbnail>;
 
 export function InspectPluginArchive(arg1:string):Promise<plugin.ScanReport>;
 
@@ -164,6 +178,8 @@ export function OpenQQGroup():Promise<void>;
 
 export function OpenSSHTerminal(arg1:string,arg2:string):Promise<void>;
 
+export function OpenSSHTerminalWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function OpenSharedFolder(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;
@@ -171,6 +187,8 @@ export function OpenURL(arg1:string):Promise<void>;
 export function OpenVMFolder(arg1:string):Promise<void>;
 
 export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
+
+export function OpenVSCodeSSHWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function PanelBridgeCall(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
@@ -236,11 +254,15 @@ export function SetRuntimeChannel(arg1:string):Promise<void>;
 
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
+export function SetVMAffinityWithDriver(arg1:string,arg2:string,arg3:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
+
 export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<app.DriveShareSettings>;
 
 export function SetVMNote(arg1:string,arg2:string):Promise<void>;
 
 export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
+
+export function SetVMSSHUserWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ShowMainWindow():Promise<void>;
 
@@ -260,6 +282,8 @@ export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 
 export function ToggleVMFullscreen(arg1:string):Promise<boolean>;
 
+export function ToggleVMFullscreenWithDriver(arg1:string,arg2:string):Promise<boolean>;
+
 export function TypeClipboard(arg1:string):Promise<number>;
 
 export function TypeText(arg1:string,arg2:string):Promise<number>;
@@ -273,3 +297,5 @@ export function ValidateCreate(arg1:reims.CreateOpts):Promise<Array<reims.Valida
 export function ValidateSet(arg1:reims.SetOpts):Promise<Array<reims.ValidationIssue>>;
 
 export function WriteSSHConfig(arg1:string,arg2:string):Promise<string>;
+
+export function WriteSSHConfigWithDriver(arg1:string,arg2:string,arg3:string):Promise<string>;

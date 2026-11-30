@@ -277,7 +277,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
   useEffect(() => {
     let active = true
-    api.GetVMAffinity(detail.name)
+    api.GetVMAffinityWithDriver(driverID, detail.name)
       .then((st) => { if (active) setAffinityStatus(st) })
       .catch(() => {})
     return () => { active = false }

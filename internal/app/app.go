@@ -587,6 +587,23 @@ func (a *App) polledVM(name string) (reims.VMListItem, bool) {
 	return reims.VMListItem{}, false
 }
 
+func (a *App) polledVMForDriver(driverID, name string) (reims.VMListItem, bool) {
+	vms, err := a.polledVMs(context.Background())
+	if err != nil {
+		return reims.VMListItem{}, false
+	}
+	driverID = driver.CanonicalDriverID(driverID)
+	if driverID == "" {
+		driverID = driver.BuiltinReimsMacOSDriverID
+	}
+	for _, vm := range vms {
+		if vm.Name == name && driver.CanonicalDriverID(vm.DriverID) == driverID {
+			return vm, true
+		}
+	}
+	return reims.VMListItem{}, false
+}
+
 // wakePoll marks the polled list stale and runs pollVMs now. Call it after
 // anything that changes which VMs exist or run.
 func (a *App) wakePoll() {

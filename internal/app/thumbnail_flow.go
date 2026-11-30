@@ -14,9 +14,11 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -42,15 +44,26 @@ var thumbLocks = struct {
 	locks map[string]*sync.Mutex
 }{locks: make(map[string]*sync.Mutex)}
 
-func (a *App) thumbPath(name string) string {
+func (a *App) thumbPath(name string) string { return a.thumbPathForDriver("", name) }
+func (a *App) thumbPathForDriver(driverID, name string) string {
 	a.mu.Lock()
 	dir := a.cfg.XDGCacheDir()
 	a.mu.Unlock()
-	return filepath.Join(dir, "thumbs", name+".jpg")
+	prefix := ""
+	if id := driver.CanonicalDriverID(driverID); id != "" && id != driver.BuiltinReimsMacOSDriverID {
+		prefix = strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+				return r
+			}
+			return '_'
+		}, id) + "__"
+	}
+	return filepath.Join(dir, "thumbs", prefix+name+".jpg")
 }
 
-func vmThumbLock(name string) *sync.Mutex {
-	key := vmKey(name)
+func vmThumbLock(name string) *sync.Mutex { return vmThumbLockForDriver("", name) }
+func vmThumbLockForDriver(driverID, name string) *sync.Mutex {
+	key := vmKeyForDriver(driverID, name)
 	thumbLocks.mu.Lock()
 	defer thumbLocks.mu.Unlock()
 	mu := thumbLocks.locks[key]
@@ -78,11 +91,14 @@ func releaseVMThumbnail(name string) {
 // GetVMThumbnail returns the VM's screen: a fresh frame while it runs, else
 // the last one saved. An empty DataURL means there is no frame to show.
 func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
-	path := a.thumbPath(name)
-	mu := vmThumbLock(name)
+	return a.GetVMThumbnailWithDriver("", name)
+}
+func (a *App) GetVMThumbnailWithDriver(driverID, name string) (VMThumbnail, error) {
+	path := a.thumbPathForDriver(driverID, name)
+	mu := vmThumbLockForDriver(driverID, name)
 	if mu.TryLock() {
 		defer mu.Unlock()
-		if t, ok := a.captureThumb(name, path); ok {
+		if t, ok := a.captureThumbWithDriver(driverID, name, path); ok {
 			return t, nil
 		}
 	}
@@ -91,8 +107,13 @@ func (a *App) GetVMThumbnail(name string) (VMThumbnail, error) {
 
 // FocusVMWindow brings a running VM's QEMU display window to the foreground,
 // restoring it first if minimized.
-func (a *App) FocusVMWindow(name string) error {
-	vm, ok := a.polledVM(name)
+func (a *App) FocusVMWindow(name string) error { return a.FocusVMWindowWithDriver("", name) }
+func (a *App) FocusVMWindowWithDriver(driverID, name string) error {
+	info, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return err
+	}
+	vm, ok := a.polledVMForDriver(info.DriverID, name)
 	if !ok || vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
 		return fmt.Errorf("VM %s is not running", name)
 	}
@@ -103,8 +124,48 @@ func (a *App) FocusVMWindow(name string) error {
 	return nil
 }
 
-// ToggleVMFullscreen switches the running VM's display between full screen and windowed mode.
+// ToggleVMFullscreen switches the running VM's display through its owning driver.
 func (a *App) ToggleVMFullscreen(name string) (bool, error) {
+	return a.ToggleVMFullscreenWithDriver("", name)
+}
+func (a *App) ToggleVMFullscreenWithDriver(driverID, name string) (bool, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	preference := a.cfg.Locale
+	a.mu.Unlock()
+	if svc == nil {
+		return a.toggleVMFullscreenLegacy(name)
+	}
+	loc := i18n.EffectiveLocale(preference)
+	vars := i18n.Vars{"name": name}
+	vm, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return false, i18n.NewCodedError(loc, "E_FULLSCREEN_FAILED", "err.fullscreen_failed", vars, err)
+	}
+	if vm.State != "running" {
+		return false, i18n.NewCodedError(loc, "E_VM_NOT_RUNNING", "err.vm_not_running", vars, nil)
+	}
+	if graphics, _ := vm.DriverData["graphics"].(string); graphics == "vmware-svga" {
+		return false, i18n.NewCodedError(loc, "E_FULLSCREEN_VMWARE_SVGA", "err.fullscreen_vmware_svga", vars, nil)
+	}
+	listed, ok := a.polledVMForDriver(vm.DriverID, name)
+	if !ok || listed.PID == nil || *listed.PID <= 0 {
+		return false, i18n.NewCodedError(loc, "E_VM_NOT_RUNNING", "err.vm_not_running", vars, nil)
+	}
+	fullscreen, err := host.ToggleProcessWindowFullscreen(uint32(*listed.PID))
+	if errors.Is(err, host.ErrDisplayWindowNotFound) {
+		return false, i18n.NewCodedError(loc, "E_VM_WINDOW_NOT_FOUND", "err.vm_window_not_found", vars, err)
+	}
+	if err != nil {
+		return false, i18n.NewCodedError(loc, "E_FULLSCREEN_FAILED", "err.fullscreen_failed", vars, err)
+	}
+	a.emitVMLogForDriver(vm.DriverID, name, fmt.Sprintf("VM window full screen: %t", fullscreen))
+	a.emitLifecycleStateChanged()
+	return fullscreen, nil
+}
+
+// ToggleVMFullscreen switches the running VM's display between full screen and windowed mode.
+func (a *App) toggleVMFullscreenLegacy(name string) (bool, error) {
 	a.mu.Lock()
 	preference := a.cfg.Locale
 	a.mu.Unlock()
@@ -178,12 +239,17 @@ func toggleVMFullscreen(ctx context.Context, name string, loc i18n.Locale, c ful
 
 // CopyVMScreenshot captures a full-resolution frame from a running VM over QMP
 // and writes it as a PNG/DIB image to the Windows clipboard.
-func (a *App) CopyVMScreenshot(name string) error {
-	vm, ok := a.polledVM(name)
+func (a *App) CopyVMScreenshot(name string) error { return a.CopyVMScreenshotWithDriver("", name) }
+func (a *App) CopyVMScreenshotWithDriver(driverID, name string) error {
+	info, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return err
+	}
+	vm, ok := a.polledVMForDriver(info.DriverID, name)
 	if !ok || vm.State != "running" || vm.Dir == "" {
 		return fmt.Errorf("VM %s is not running", name)
 	}
-	mu := vmThumbLock(name)
+	mu := vmThumbLockForDriver(driverID, name)
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -193,7 +259,7 @@ func (a *App) CopyVMScreenshot(name string) error {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
 	}
-	raw := filepath.Join(tmp, "screenshot-"+name)
+	raw := filepath.Join(tmp, "screenshot-"+strings.TrimSuffix(filepath.Base(a.thumbPathForDriver(driverID, name)), ".jpg"))
 	defer os.Remove(raw)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -213,18 +279,25 @@ func (a *App) CopyVMScreenshot(name string) error {
 	if err := (&guesttools.OSClipboard{}).WritePNG(buf.Bytes()); err != nil {
 		return fmt.Errorf("copy image to clipboard: %w", err)
 	}
-	a.emitVMLog(name, "Copied VM screenshot to clipboard")
+	a.emitVMLogForDriver(driverID, name, "Copied VM screenshot to clipboard")
 	return nil
 }
 
 func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
+	return a.captureThumbWithDriver("", name, path)
+}
+func (a *App) captureThumbWithDriver(driverID, name, path string) (VMThumbnail, bool) {
 	typing.mu.Lock()
-	busy := typing.busy[vmKey(name)]
+	busy := typing.busy[vmKeyForDriver(driverID, name)]
 	typing.mu.Unlock()
 	if busy {
 		return VMThumbnail{}, false
 	}
-	vm, ok := a.polledVM(name)
+	info, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return VMThumbnail{}, false
+	}
+	vm, ok := a.polledVMForDriver(info.DriverID, name)
 	if !ok || vm.State != "running" || vm.Dir == "" {
 		return VMThumbnail{}, false
 	}
@@ -240,7 +313,7 @@ func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return VMThumbnail{}, false
 	}
-	raw := filepath.Join(tmp, "screendump-"+name)
+	raw := filepath.Join(tmp, "screendump-"+strings.TrimSuffix(filepath.Base(path), ".jpg"))
 	defer os.Remove(raw)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

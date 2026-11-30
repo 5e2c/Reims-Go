@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -21,6 +22,7 @@ type diagnosticsBundle struct {
 	Optimizations     []host.Optimization
 	Runtime           *rt.Installed
 	VMDetail          *reims.VMDetail
+	VMInfo            *driver.VMInfo
 	SerialLog         string
 	QEMULog           string
 	AppLogs           []string
@@ -85,6 +87,13 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 			return err
 		}
 	}
+	if b.VMInfo != nil {
+		if err := addJSON("vm-info.json", b.VMInfo); err != nil {
+			_ = zw.Close()
+			_ = f.Close()
+			return err
+		}
+	}
 	if strings.TrimSpace(b.SerialLog) != "" {
 		if err := addFile("serial.log", b.SerialLog); err != nil {
 			_ = zw.Close()
@@ -120,10 +129,53 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 	return f.Close()
 }
 
+// ExportDiagnostics collects a redacted troubleshooting zip bundle through the owning driver.
+func (a *App) ExportDiagnostics(name string) (string, error) {
+	return a.ExportDiagnosticsWithDriver("", name)
+}
+func (a *App) ExportDiagnosticsWithDriver(driverID, name string) (string, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil || strings.TrimSpace(name) == "" {
+		return a.exportDiagnosticsLegacy(name)
+	}
+	vm, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	cfgCopy := *a.cfg
+	appLogs := append([]string(nil), a.recentLogs...)
+	a.mu.Unlock()
+	rep := host.Inspect(cfgCopy.DataRoot)
+	active, _ := rt.ResolveActive(&cfgCopy)
+	ref := vm.Ref()
+	bundle := diagnosticsBundle{HostReport: rep, Optimizations: a.evaluateOptimizations(rep), Runtime: active, AppLogs: appLogs, VMInfo: &vm, PluginDiagnostics: a.collectPluginDiagnostics(context.Background(), ref.Key())}
+	if serial, err := svc.ReadLogs(context.Background(), ref, true); err == nil {
+		bundle.SerialLog = serial
+	}
+	if qemuLog, err := svc.ReadLogs(context.Background(), ref, false); err == nil {
+		bundle.QEMULog = qemuLog
+	}
+	label := vm.Name
+	if ref.DriverID != driver.BuiltinReimsMacOSDriverID {
+		label = sshHostAliasForDriver(ref.DriverID, vm.Name)
+	}
+	reportsDir := filepath.Join(cfgCopy.DataRoot, "reports")
+	zipPath := filepath.Join(reportsDir, fmt.Sprintf("reims-go-diag-%s-%s.zip", label, time.Now().Format("20060102-150405")))
+	if err := writeDiagnosticsZip(zipPath, bundle); err != nil {
+		return "", err
+	}
+	a.emitVMLogForDriver(ref.DriverID, vm.Name, "Diagnostics exported: "+zipPath)
+	_ = host.OpenFolder(reportsDir)
+	return zipPath, nil
+}
+
 // ExportDiagnostics collects a redacted troubleshooting zip bundle (host probe,
 // runtime manifest, VM detail, serial/QEMU logs, and recent app logs) into
 // `<DataRoot>/reports/` and opens the folder in File Explorer.
-func (a *App) ExportDiagnostics(name string) (string, error) {
+func (a *App) exportDiagnosticsLegacy(name string) (string, error) {
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	appLogs := append([]string(nil), a.recentLogs...)

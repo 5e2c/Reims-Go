@@ -649,7 +649,10 @@ export namespace driver {
 	    cpus?: number;
 	    memory?: string;
 	    disk_summary?: string;
+	    disk_path?: string;
 	    directory?: string;
+	    network?: boolean;
+	    ssh_port?: number;
 	    capabilities?: string[];
 	    driver_data?: Record<string, any>;
 	    driver_unavailable?: boolean;
@@ -668,7 +671,10 @@ export namespace driver {
 	        this.cpus = source["cpus"];
 	        this.memory = source["memory"];
 	        this.disk_summary = source["disk_summary"];
+	        this.disk_path = source["disk_path"];
 	        this.directory = source["directory"];
+	        this.network = source["network"];
+	        this.ssh_port = source["ssh_port"];
 	        this.capabilities = source["capabilities"];
 	        this.driver_data = source["driver_data"];
 	        this.driver_unavailable = source["driver_unavailable"];

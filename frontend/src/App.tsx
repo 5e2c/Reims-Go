@@ -18,7 +18,7 @@ import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './macos/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
-import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
+import { latestVMStatsWithDriver, refreshSubscribedVMStats, refreshVMStatsWithDriver } from './lib/vmStats'
 import { vmRefKey } from './lib/vmRef'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
@@ -84,7 +84,7 @@ export const App: React.FC = () => {
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
   const [showSettings, setShowSettings] = useState(false)
-  const [affinityTarget, setAffinityTarget] = useState<string | null>(null)
+  const [affinityTarget, setAffinityTarget] = useState<{ name: string; driverID: string } | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [cloneSource, setCloneSource] = useState<{ name: string; driverID: string } | null>(null)
@@ -676,13 +676,13 @@ export const App: React.FC = () => {
     }
     switch (action) {
       case 'start': return runVMAction(name, action, () => api.StartVMWithDriver(actionDriverID, name))
-      case 'focus': return api.FocusVMWindow(name).catch((e) => fail(tr('failFocus'), e))
+      case 'focus': return api.FocusVMWindowWithDriver(actionDriverID, name).catch((e) => fail(tr('failFocus'), e))
       case 'fullscreen':
         return runVMAction(name, action, async () => {
-          const isFullscreen = await api.ToggleVMFullscreen(name)
-          refreshVMStats(name, { window_fullscreen: isFullscreen })
+          const isFullscreen = await api.ToggleVMFullscreenWithDriver(actionDriverID, name)
+          refreshVMStatsWithDriver(actionDriverID, name, { window_fullscreen: isFullscreen })
         })
-      case 'screenshot': return runVMAction(name, action, () => api.CopyVMScreenshot(name), tr('toastScreenshotCopied'))
+      case 'screenshot': return runVMAction(name, action, () => api.CopyVMScreenshotWithDriver(actionDriverID, name), tr('toastScreenshotCopied'))
       case 'stop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, true), tr('toastStopped', { name }))
       case 'restart': return runVMAction(name, action, () => api.RestartVMWithDriver(actionDriverID, name))
@@ -697,7 +697,7 @@ export const App: React.FC = () => {
       case 'upgradeNVMe':
         return runVMAction(name, action, () => api.UpgradeDiskToNVMe(name), tr(isRunning ? 'toastNVMeNextStart' : 'toastNVMeReady'))
       case 'exportDiagnostics':
-        return runVMAction(name, action, async () => { await api.ExportDiagnostics(name) }, tr('toastDiagExported'))
+        return runVMAction(name, action, async () => { await api.ExportDiagnosticsWithDriver(actionDriverID, name) }, tr('toastDiagExported'))
       case 'cloneVM':
         return setCloneSource({ name, driverID: actionDriverID })
       case 'type': return typeInto(name, () => api.TypeClipboard(name))
@@ -959,6 +959,7 @@ export const App: React.FC = () => {
               onThemeMode={setThemeMode}
               vm={selectedVM ? {
                 name: selectedVM.name,
+                driver_id: selectedVM.driver_id,
                 state: effectiveState,
                 busy: Object.prototype.hasOwnProperty.call(busy, selectedVM.name),
                 graphics: detail?.name === selectedVM.name ? detail.graphics : undefined,
@@ -1106,7 +1107,7 @@ export const App: React.FC = () => {
                   busyAction={Object.prototype.hasOwnProperty.call(busy, selectedVM.name) ? busy[selectedVM.name] : undefined}
                   onAction={onVMAction}
                   onSettings={() => setShowSettings(true)}
-                  onOpenAffinity={() => setAffinityTarget(selectedVM.name)}
+                  onOpenAffinity={() => setAffinityTarget({ name: selectedVM.name, driverID: selectedVM.driver_id ?? '' })}
                   onDelete={() => setDeleteTarget(selectedVM.name)}
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
                   onCopy={copy}
@@ -1234,13 +1235,13 @@ export const App: React.FC = () => {
             locale={locale}
             detail={detail}
             driverID={selectedVM?.driver_id ?? ''}
-            stats={latestVMStats(detail.name)}
+            stats={latestVMStatsWithDriver(selectedVM?.driver_id ?? '', detail.name)}
             host={state.host}
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
             onCopy={copy}
             onDiskChanged={refresh}
-            onOpenAffinity={() => setAffinityTarget(detail.name)}
+            onOpenAffinity={() => setAffinityTarget({ name: detail.name, driverID: selectedVM?.driver_id ?? '' })}
             affinityVersion={affinityVersion}
             onHostChanged={refresh}
             onClose={() => setShowSettings(false)}
@@ -1257,8 +1258,9 @@ export const App: React.FC = () => {
           <Suspense fallback={null}>
           <AffinityDialog
             locale={locale}
-            vmName={affinityTarget}
-            vcpus={detail?.name === affinityTarget ? detail.cpus : 4}
+            vmName={affinityTarget.name}
+            driverID={affinityTarget.driverID}
+            vcpus={detail?.name === affinityTarget.name ? detail.cpus : 4}
             host={state.host}
             globalAutoPin={state.config.auto_pin_pcores}
             onClose={() => setAffinityTarget(null)}
@@ -1326,7 +1328,7 @@ export const App: React.FC = () => {
           <SendTextDialog
             locale={locale}
             vmName={sendTextTarget}
-            guestToolsConnected={Boolean(latestVMStats(sendTextTarget)?.guest_tools_connected ?? detail?.guest_tools_connected)}
+            guestToolsConnected={Boolean(latestVMStatsWithDriver(selectedVM?.driver_id ?? '', sendTextTarget)?.guest_tools_connected ?? detail?.guest_tools_connected)}
             onCancel={() => setSendTextTarget(null)}
             onConfirm={(text) => {
               const target = sendTextTarget

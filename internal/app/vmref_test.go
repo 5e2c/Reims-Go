@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
 )
 
@@ -29,5 +30,12 @@ func TestSameNamedVMMemoryStatesUseDriverQualifiedKeys(t *testing.T) {
 	}
 	if len(a.diskPaths) != 1 || len(a.procSamples) != 1 {
 		t.Fatal("driver-qualified cache keys collided")
+	}
+	a.cfg = &config.Config{DataRoot: t.TempDir()}
+	if a.thumbPathForDriver("test.driver.a", "shared") == a.thumbPathForDriver("test.driver.b", "shared") {
+		t.Fatal("same-named VMs share a thumbnail path")
+	}
+	if got := a.thumbPath("shared"); got != a.thumbPathForDriver("", "shared") {
+		t.Fatal("default thumbnail path changed")
 	}
 }

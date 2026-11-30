@@ -67,6 +67,21 @@ func (a *App) evaluateOptimizations(rep host.Report) []host.Optimization {
 	return append(out, core[1:]...)
 }
 
+func (a *App) resolveVMInfo(driverID, name string) (driver.VMInfo, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc != nil {
+		_, vm, err := svc.Resolve(context.Background(), driverID, name)
+		return vm, err
+	}
+	detail, err := a.GetVMDetail(name)
+	if err != nil {
+		return driver.VMInfo{}, err
+	}
+	return driver.VMInfo{Name: detail.Name, DriverID: driver.BuiltinReimsMacOSDriverID, State: detail.State, CPUs: detail.CPUs, Memory: detail.Memory, DiskSummary: detail.Disk, DiskPath: resolveVMDiskPath(detail), Directory: detail.Directory, Network: detail.Network, SSHPort: detail.SSHPort}, nil
+}
+
 func (a *App) GetVMInfo(driverID, name string) (driver.VMInfo, error) {
 	a.mu.Lock()
 	svc := a.lifecycleSvc

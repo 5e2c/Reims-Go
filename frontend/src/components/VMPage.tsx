@@ -141,23 +141,23 @@ export const VMPage: React.FC<Props> = ({
   const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping'
   // Polled here rather than in App so each tick re-renders only this page.
-  const stats = useVMStats(name, running)
+  const stats = useVMStats(driverID, name, running)
 
   // Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
   // runs, otherwise the last frame saved. Skipped while this window is hidden;
   // the backend also skips it while the VM's own window is in front.
   const [thumb, setThumb] = useState<VMThumbnail | null>(null)
-  useEffect(() => { setThumb(null) }, [name])
+  useEffect(() => { setThumb(null) }, [driverID, name])
   useEffect(() => {
     let live = true
     const pull = () => {
       if (document.hidden) return
-      api.GetVMThumbnail(name).then((t) => { if (live && t?.data_url) setThumb(t) }).catch(() => {})
+      api.GetVMThumbnailWithDriver(driverID, name).then((t) => { if (live && t?.data_url) setThumb(t) }).catch(() => {})
     }
     pull()
     const timer = running ? window.setInterval(pull, 15000) : undefined
     return () => { live = false; if (timer) window.clearInterval(timer) }
-  }, [name, running])
+  }, [driverID, name, running])
 
   // Display name, stored as the VM's note (.reims-go-note). Clicking the title
   // edits it in place; clearing it (or typing the name) falls back to the name.
@@ -197,29 +197,29 @@ export const VMPage: React.FC<Props> = ({
     setMoreMenuOpen(false)
     setSshMenuOpen(false)
     setSshUserDialog(false)
-  }, [name])
+  }, [driverID, name])
   useEffect(() => {
     let live = true
-    api.GetVMSSHUser(name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
+    api.GetVMSSHUserWithDriver(driverID, name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
     return () => { live = false }
-  }, [name])
+  }, [driverID, name])
 
   const openSSHTerminal = () => {
-    api.OpenSSHTerminal(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+    api.OpenSSHTerminalWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
   }
   const writeSSHConfig = () => {
-    api.WriteSSHConfig(name, sshUser)
+    api.WriteSSHConfigWithDriver(driverID, name, sshUser)
       .then((alias) => onToast(tr('toastSSHConfigWritten', { alias })))
       .catch((e) => onError(tr('failSSH'), e))
   }
   const openVSCodeSSH = () => {
-    api.OpenVSCodeSSH(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+    api.OpenVSCodeSSHWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
   }
   const saveSSHUser = async () => {
     const next = sshUserDraft.trim()
     setSshUserDialog(false)
     try {
-      await api.SetVMSSHUser(name, next)
+      await api.SetVMSSHUserWithDriver(driverID, name, next)
       setSshUser(next)
       onToast(tr('toastSSHUserSaved'))
     } catch (e) {

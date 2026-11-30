@@ -58,6 +58,10 @@ export function CopyVMScreenshot(arg1) {
   return window['go']['app']['App']['CopyVMScreenshot'](arg1);
 }
 
+export function CopyVMScreenshotWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['CopyVMScreenshotWithDriver'](arg1, arg2);
+}
+
 export function CreateSnapshot(arg1, arg2) {
   return window['go']['app']['App']['CreateSnapshot'](arg1, arg2);
 }
@@ -158,12 +162,20 @@ export function ExportDiagnostics(arg1) {
   return window['go']['app']['App']['ExportDiagnostics'](arg1);
 }
 
+export function ExportDiagnosticsWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['ExportDiagnosticsWithDriver'](arg1, arg2);
+}
+
 export function FinishInstall(arg1) {
   return window['go']['app']['App']['FinishInstall'](arg1);
 }
 
 export function FocusVMWindow(arg1) {
   return window['go']['app']['App']['FocusVMWindow'](arg1);
+}
+
+export function FocusVMWindowWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['FocusVMWindowWithDriver'](arg1, arg2);
 }
 
 export function GetActiveTheme() {
@@ -198,6 +210,10 @@ export function GetVMAffinity(arg1) {
   return window['go']['app']['App']['GetVMAffinity'](arg1);
 }
 
+export function GetVMAffinityWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['GetVMAffinityWithDriver'](arg1, arg2);
+}
+
 export function GetVMDetail(arg1) {
   return window['go']['app']['App']['GetVMDetail'](arg1);
 }
@@ -226,12 +242,24 @@ export function GetVMSSHUser(arg1) {
   return window['go']['app']['App']['GetVMSSHUser'](arg1);
 }
 
+export function GetVMSSHUserWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['GetVMSSHUserWithDriver'](arg1, arg2);
+}
+
 export function GetVMStats(arg1) {
   return window['go']['app']['App']['GetVMStats'](arg1);
 }
 
+export function GetVMStatsWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['GetVMStatsWithDriver'](arg1, arg2);
+}
+
 export function GetVMThumbnail(arg1) {
   return window['go']['app']['App']['GetVMThumbnail'](arg1);
+}
+
+export function GetVMThumbnailWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['GetVMThumbnailWithDriver'](arg1, arg2);
 }
 
 export function InspectPluginArchive(arg1) {
@@ -310,6 +338,10 @@ export function OpenSSHTerminal(arg1, arg2) {
   return window['go']['app']['App']['OpenSSHTerminal'](arg1, arg2);
 }
 
+export function OpenSSHTerminalWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['OpenSSHTerminalWithDriver'](arg1, arg2, arg3);
+}
+
 export function OpenSharedFolder(arg1) {
   return window['go']['app']['App']['OpenSharedFolder'](arg1);
 }
@@ -324,6 +356,10 @@ export function OpenVMFolder(arg1) {
 
 export function OpenVSCodeSSH(arg1, arg2) {
   return window['go']['app']['App']['OpenVSCodeSSH'](arg1, arg2);
+}
+
+export function OpenVSCodeSSHWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['OpenVSCodeSSHWithDriver'](arg1, arg2, arg3);
 }
 
 export function PanelBridgeCall(arg1, arg2, arg3) {
@@ -454,6 +490,10 @@ export function SetVMAffinity(arg1, arg2) {
   return window['go']['app']['App']['SetVMAffinity'](arg1, arg2);
 }
 
+export function SetVMAffinityWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetVMAffinityWithDriver'](arg1, arg2, arg3);
+}
+
 export function SetVMDriveShareSettings(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetVMDriveShareSettings'](arg1, arg2, arg3);
 }
@@ -464,6 +504,10 @@ export function SetVMNote(arg1, arg2) {
 
 export function SetVMSSHUser(arg1, arg2) {
   return window['go']['app']['App']['SetVMSSHUser'](arg1, arg2);
+}
+
+export function SetVMSSHUserWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetVMSSHUserWithDriver'](arg1, arg2, arg3);
 }
 
 export function ShowMainWindow() {
@@ -502,6 +546,10 @@ export function ToggleVMFullscreen(arg1) {
   return window['go']['app']['App']['ToggleVMFullscreen'](arg1);
 }
 
+export function ToggleVMFullscreenWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['ToggleVMFullscreenWithDriver'](arg1, arg2);
+}
+
 export function TypeClipboard(arg1) {
   return window['go']['app']['App']['TypeClipboard'](arg1);
 }
@@ -528,4 +576,8 @@ export function ValidateSet(arg1) {
 
 export function WriteSSHConfig(arg1, arg2) {
   return window['go']['app']['App']['WriteSSHConfig'](arg1, arg2);
+}
+
+export function WriteSSHConfigWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['WriteSSHConfigWithDriver'](arg1, arg2, arg3);
 }

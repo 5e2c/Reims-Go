@@ -98,7 +98,14 @@ func buildVMAffinityStatus(detail reims.VMDetail, rep host.Report, globalAutoPin
 // GetVMAffinity returns the per-VM processor affinity configuration, resolved
 // effective CPU set, and live QEMU process affinity mask when running.
 func (a *App) GetVMAffinity(name string) (VMAffinityStatus, error) {
-	detail, err := a.GetVMDetail(name)
+	return a.GetVMAffinityWithDriver("", name)
+}
+func (a *App) GetVMAffinityWithDriver(driverID, name string) (VMAffinityStatus, error) {
+	vm, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return VMAffinityStatus{}, err
+	}
+	detail := reims.VMDetail{Name: vm.Name, State: vm.State, Directory: vm.Directory, CPUs: vm.CPUs}
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
@@ -109,7 +116,12 @@ func (a *App) GetVMAffinity(name string) (VMAffinityStatus, error) {
 	rep := host.Inspect(root)
 	pid := 0
 	if detail.State == "running" {
-		pid = a.findRunningVMPID(a.baseCtx(), name)
+		if listed, ok := a.polledVMForDriver(vm.DriverID, name); ok && listed.PID != nil {
+			pid = *listed.PID
+		}
+		if vm.PID != nil {
+			pid = *vm.PID
+		}
 	}
 	return buildVMAffinityStatus(detail, rep, globalAutoPin, pid), nil
 }
@@ -117,7 +129,14 @@ func (a *App) GetVMAffinity(name string) (VMAffinityStatus, error) {
 // SetVMAffinity saves a VM's processor affinity mapping and immediately applies
 // it (plus EcoQoS power-throttling control) to the running QEMU process if active.
 func (a *App) SetVMAffinity(name string, req VMAffinityUpdate) (VMAffinityStatus, error) {
-	detail, err := a.GetVMDetail(name)
+	return a.SetVMAffinityWithDriver("", name, req)
+}
+func (a *App) SetVMAffinityWithDriver(driverID, name string, req VMAffinityUpdate) (VMAffinityStatus, error) {
+	vm, err := a.resolveVMInfo(driverID, name)
+	if err != nil {
+		return VMAffinityStatus{}, err
+	}
+	detail := reims.VMDetail{Name: vm.Name, State: vm.State, Directory: vm.Directory, CPUs: vm.CPUs}
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
@@ -142,12 +161,17 @@ func (a *App) SetVMAffinity(name string, req VMAffinityUpdate) (VMAffinityStatus
 
 	pid := 0
 	if detail.State == "running" {
-		pid = a.findRunningVMPID(a.baseCtx(), name)
+		if listed, ok := a.polledVMForDriver(vm.DriverID, name); ok && listed.PID != nil {
+			pid = *listed.PID
+		}
+		if vm.PID != nil {
+			pid = *vm.PID
+		}
 	}
 	if pid > 0 {
 		line, applyErr := vmstart.ApplyVMAffinity(loc, rep, detail.Directory, globalAutoPin, pid, detail.CPUs, true)
 		if line != "" {
-			a.emitVMLog(name, line)
+			a.emitVMLogForDriver(driverID, name, line)
 		}
 		if applyErr != nil {
 			return buildVMAffinityStatus(detail, rep, globalAutoPin, pid), applyErr
