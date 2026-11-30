@@ -4,12 +4,12 @@
 
 ## 维护原则
 
-1. **不长期维护 fork**：所有底层修复优先向相应上游仓库提交 PR。目标仓库包括 [`reims-vgpu`](https://github.com/steelbrain/reims-vgpu)、[`qemu-reims-vgpu`](https://github.com/steelbrain/qemu-reims-vgpu) 和 [`reims-util`](https://github.com/steelbrain/reims-util)。
+1. **不长期维护 fork**：所有底层修复优先向相应上游仓库提交 PR。目标仓库包括 [`reims-vgpu`](https://github.com/steelbrain/reims-vgpu)、[`qemu-reims-vgpu`](https://github.com/steelbrain/qemu-reims-vgpu)、[`reims-util`](https://github.com/steelbrain/reims-util) 和 [`metal2vulkan`](https://github.com/steelbrain/metal2vulkan)。
 2. **人工提 PR，冲突即停**：更新上游基线时由 [`scripts/apply-patch-series.ps1`](../scripts/apply-patch-series.ps1) 按顺序执行 `git apply --check`。已合入上游（反向检查通过）的补丁会自动跳过并开 Issue 提醒退役；遇到冲突时立刻中止构建，不自动改写补丁。
 3. **文件格式约束**：所有 `.patch` 文件必须为 **无 BOM、LF 行尾**（由 `.gitattributes` 中的 `*.patch -text` 约束），避免 `git apply` 在 Windows 上失败。
 4. **来源透明与协议兼容**：每个运行时包的 `manifest.json` 与 `patches/` 目录必须如实记录实际应用的全部补丁及哈希；本目录补丁不适用根目录的 Apache-2.0，而是遵循目标上游兼容协议（详见 [`patches/LICENSE`](LICENSE)）。
 
-本地构建时，`-UtilRepo` 指向 `reims-ctl` 固定版本的 `reims-util` 工作树。用相同的 MSYS2 CLANG64 工具链安装其中的 `reims-util` 后，把同一工作树传给打包脚本。
+本地构建时，`-UtilRepo` 指向 `reims-ctl` 固定版本的 `reims-util` 工作树，`-Metal2VulkanRepo` 指向 `reims-vgpu/Cargo.toml` 固定版本的 `metal2vulkan` 工作树（并通过 `$CARGO_HOME/config.toml` 的 `[patch."https://github.com/steelbrain/metal2vulkan"]` 覆盖，使 `reims-vgpu/Cargo.lock` 与上游保持逐字节一致）。用相同的 MSYS2 CLANG64 工具链构建后，把同一组工作树传给打包脚本。
 
 ---
 
@@ -19,13 +19,14 @@
 
 | 补丁文件 | 目标仓库与路径 | 解决的问题 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| [`reims-vgpu-cargo-lock.patch`](reims-vgpu-cargo-lock.patch) | `reims-vgpu` (`Cargo.lock`) | 补齐 `metal2vulkan` 三个 crate 的 `source` 锁定信息，使源码包与实际 Cargo 构建逐字节一致 | 仅用于构建可复现；上游补齐 `Cargo.lock` 后删除 |
 | [`reims-vgpu-win32-unicode-input.patch`](reims-vgpu-win32-unicode-input.patch) | `reims-vgpu` (`crates/reims-vgpu-window`) | 通过 `SDL_SetWindowsMessageHook` 在设置 `REIMS_GO_INPUT_URL`（仅限 `127.0.0.1`）时转发非物理按键的 `WM_CHAR`/`WM_UNICHAR`/`WM_IME_CHAR`，解决 Windows IME 与中文输入被吞 | 待编入 `alpha` 冒烟验证后提 PR |
 | [`reims-vgpu-display-fixed-mode.patch`](reims-vgpu-display-fixed-mode.patch) | `reims-vgpu` (`crates/reims-vgpu-window`, `crates/reims-vgpu`) | 新增 `REIMS_VGPU_WINDOW_FIXED_MODE=1` 将全屏/窗口物理尺寸与客体渲染分辨率解耦，按 `scale * (guest_w / drawable_w)` 推导有效 DPI，并在帧尺寸与目标区域不一致时自动走线性采样 GPU 着色器缩放（支持 4K 全屏 1.5× 超采样 `5120×2880` HiDPI） | `git apply --check` 在 `3731afd9` 通过；待编入 `alpha` 真机验证后提 PR |
 | [`reims-ctl-win32-random-bytes.patch`](reims-ctl-win32-random-bytes.patch) | `reims-vgpu` (`crates/reims-ctl/src/vm.rs`) | 修复 Windows 下打不开 `/dev/urandom` 时回退到低熵时间戳种子的缺陷，改用标准库 `RandomState`（底层调用 `ProcessPrng`）生成 MAC/ROM 随机字节 | `git apply --check` 通过；待编入 `alpha` 验证后提 PR |
 | [`reims-ctl-virtio-discard-iothread.patch`](reims-ctl-virtio-discard-iothread.patch) | `reims-vgpu` (`crates/reims-ctl/src/qemu.rs`) | 为 VirtIO 系统盘补齐 `discard=unmap`（与 NVMe 一致透传客体 TRIM）并启用独立 `-object iothread,id=io0`，避免块完成回调与 QEMU 主循环争抢 | `git apply --check` 在 `3731afd9` 与上游 `main` 均通过；真机实测与休眠唤醒通过，暂留 `patches/` 待编入 `alpha` 验证后提 PR |
 | [`reims-ctl-qcow2-l2-cache.patch`](reims-ctl-qcow2-l2-cache.patch) | `reims-vgpu` (`crates/reims-ctl/src/qemu.rs`) | 按 `qcow2` 文件头虚拟容量与簇大小计算全覆盖所需 `l2-cache-size`（上限 32 MiB，仅大于 8 MiB 默认值时追加），避免非 Linux 宿主默认 8 MiB 上限仅覆盖 64 GiB | `git apply --check` 在 `3731afd9` 与上游 `main` 均通过；128 GiB 镜像真机实测通过，暂留 `patches/` 待编入 `alpha` 验证后提 PR |
+| [`reims-vgpu-snapshot-replay.patch`](reims-vgpu-snapshot-replay.patch) | `reims-vgpu` (`crates/reims-vgpu*`) | 实现 GPU 静止、实时对象日志与 `RVGSNAP1` 二进制编解码（含统一计数边界校验、因果父对象保留、`whole_library_key` 索引及未附着延迟 SurfaceCache 持久化）、显存与事件保存/重放及严格错误传播 | 单元测试、双进程 RTX A5000 Vulkan 测试及 Intel macOS 26.7.3 同 PID Metal 读回实测通过；待提 PR |
 | [`reims-util-parallel-offline-download.patch`](reims-util-parallel-offline-download.patch) | `reims-util` (`src/http.rs`, `src/installer.rs`) | 对有 Apple 分块校验数据的完整离线包并发请求四段，按顺序校验并写入镜像。分段读取失败时用原有单路下载继续 | 待编入 `alpha` 冒烟验证 |
+| [`metal2vulkan-snapshot-replay.patch`](metal2vulkan-snapshot-replay.patch) | `metal2vulkan` (`crates/metal2vulkan-runtime/src/`) | 暴露 Private/Shared/Managed 缓冲与纹理（含多层/多 Mip）及事件计数的快照读出与精确地址/内容回写接口 | 随 `reims-vgpu-snapshot-replay.patch` 在干净 checkout 构建并实测通过；待提 PR |
 | [`qemu-whpx-win10-compat.patch`](qemu-whpx-win10-compat.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 修复 Windows 10 19045 上两处 WHPX 必现崩溃（探测 TSC deadline 污染主分区、`WHvResetPartition` 未判空） | 已在 Win10 19045 真机验证并随稳定运行时发布；待提 PR |
 | [`qemu-whpx-win10-startup-ipis.patch`](qemu-whpx-win10-startup-ipis.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 在 Win10 开启 `kernel-irqchip` 且多核启动时经 `WHvRequestInterrupt` 转发 INIT/SIPI，避免 XNU 从核卡死（依赖上一项） | 8/12 核冷启动通过；客体软重启待验证，待提 PR |
 | [`qemu-whpx-nested-virt-nonfatal.patch`](qemu-whpx-nested-virt-nonfatal.patch) | `vendor/qemu` (`target/i386/whpx/whpx-all.c`) | 部分 Win11 宿主设置嵌套虚拟化属性返回 `0x80370302` 时改为警告并清零特性位，保留 `kernel-irqchip=on` 加速（依赖前两项） | 待编入 `alpha` 并在 Win11 真机验证后提 PR |
@@ -120,6 +121,20 @@
   1. 保留非 `MIG_MODE_NORMAL` 模式的 WHPX migration blocker，并在 `qmp_migrate()`、WHPX `MIG_EVENT_SETUP` 回调与 `save_snapshot()` 强制检查：仅放行已暂停 VM 的 `MIG_MODE_NORMAL` + `file:` 路径，拒绝运行中迁移、非 `file:` 传输、postcopy、background-snapshot、COLO 及 `savevm`。
   2. 补齐 WHPX x86-64 vCPU/LAPIC/x2APIC/TSC 寄存器与 AppleSMC、`reims-graphics-pci` 设备 VMState 保存恢复回调（含损坏快照向 QMP 返回错误并保留挂起文件）。
 - **实测证据**：7 项 QMP 闸门回归全部通过；Windows 11 WHPX + RTX A5000 + Intel macOS 26.7.3 解锁桌面实测跨完整 QEMU 退出及真实 Windows 重启恢复，首帧 1920×1080 SHA-256 完全一致，原应用 PID / Metal 队列 / Private 资源读回 100% 匹配。
+
+### 11. `metal2vulkan-snapshot-replay.patch`
+- **建议 PR 标题**：`runtime: add snapshot readback and exact-address restore hooks for buffers, textures, and events`
+- **目标**：`steelbrain/metal2vulkan`（`crates/metal2vulkan-runtime/src/{block,device,event,floor,lib,memory,places}.rs`）
+- **最小修复**：为 `metal2vulkan-runtime` 增加共享/私有池块分配恢复、Private 缓冲/纹理全子资源（含多 mip/slice）内容读回与回写、以及事件值读写接口，使上层 `reims-vgpu` 可在宿主进程重启后原位重建客体可见 GPU 地址与显存内容。
+
+### 12. `reims-vgpu-snapshot-replay.patch`
+- **建议 PR 标题**：`graphics & pool: add RVGSNAP1 device quiesce, live object log, and strict snapshot replay`
+- **目标**：`steelbrain/reims-vgpu`（`crates/reims-vgpu*`）
+- **最小修复**：
+  1. 统一 `quiesce_device()` 静止流程（排空传输与编译任务、刷写表面缓存并等待 GPU 空闲），由 `reims-vgpu-c` 暴露保存/加载 C ABI 供 `reims-graphics-pci` VMState 调用。
+  2. 新增 `RVGSNAP1` 二进制快照编解码，由 `Dec::checked_count` / `read_vec` 在分配前统一按剩余字节和最小条目大小校验计数并校验尾部无多余字节。
+  3. 完整保存与回放共享/私有内存池、实时对象日志（含 `whole_library_key` 索引与因果父对象保留，避免 ARC 释放 `MTLLibrary` 后导致活跃管线回放失败）、事件计数、Private 缓冲/纹理与未附着延迟 `SurfaceCache`（含 VA-API P010 视频帧），任何关键对象或显存保存/恢复失败均向 QMP 返回错误且不解除静止。
+- **实测证据**：干净上游 checkout 通过 `reims-vgpu-graphics` 与 `reims-vgpu` 快照单元测试及 `reims-vgpu-c` 零警告 release 构建；RTX A5000 双进程 Vulkan 读回与 Intel macOS 26.7.3 解锁桌面跨进程同 PID Metal 读回（Buffer/Texture/Event/SharedEvent + 恢复后原队列继续 Compute 变异）100% 通过。
 
 ---
 

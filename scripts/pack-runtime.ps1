@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Pack a portable reims-vgpu runtime for Windows x64, its matching source
     package, and SHA256SUMS.txt, ready to publish as a GitHub Release.
@@ -29,13 +29,14 @@
 
 .EXAMPLE
     pwsh -File scripts/pack-runtime.ps1 -Channel alpha
-    pwsh -File scripts/pack-runtime.ps1 -Patches reims-vgpu-cargo-lock.patch,qemu-whpx-win10-compat.patch
+    pwsh -File scripts/pack-runtime.ps1 -Patches reims-vgpu-snapshot-replay.patch,metal2vulkan-snapshot-replay.patch,qemu-whpx-win10-compat.patch
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
-    [string]$ReimsRepo  = 'D:\DevTools\reims-vgpu',
-    [string]$UtilRepo   = '',
-    [string]$CargoHome  = 'D:\DevTools\cargo',
+    [string]$ReimsRepo        = 'D:\DevTools\reims-vgpu',
+    [string]$UtilRepo         = '',
+    [string]$Metal2VulkanRepo = '',
+    [string]$CargoHome        = 'D:\DevTools\cargo',
     [string]$QemuDir    = 'D:\Data\macos-vm-lab\reims\data\reims-ctl\qemu\current',
     [string]$Msys2      = 'D:\DevTools\msys64',
     [string]$OutDir     = 'D:\Data\reims-go\releases',
@@ -139,19 +140,35 @@ if (-not $utilTree) { throw "reims-util source at $utilCommit not found" }
 $actualUtil = git -C $utilTree rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $actualUtil -ne $utilCommit) { throw "reims-util checkout must be at $utilCommit" }
 
-# metal2vulkan's git rev as built (Cargo.lock in the build tree).
-$lock = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'Cargo.lock')
-if ($lock -notmatch 'metal2vulkan\?rev=([0-9a-f]{40})') { throw 'metal2vulkan rev not found in Cargo.lock' }
-$m2vCommit = $Matches[1]
+# metal2vulkan's pinned commit (workspace Cargo.toml, falling back to Cargo.lock).
+$cargoToml = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'Cargo.toml')
+if ($cargoToml -match 'metal2vulkan\s*=\s*\{[^}]*rev\s*=\s*"([0-9a-f]{40})"') {
+    $m2vCommit = $Matches[1]
+} else {
+    $lock = Get-Content -Raw -LiteralPath (Join-Path $ReimsRepo 'Cargo.lock')
+    if ($lock -notmatch 'metal2vulkan\?rev=([0-9a-f]{40})') { throw 'metal2vulkan rev not found in Cargo.toml or Cargo.lock' }
+    $m2vCommit = $Matches[1]
+}
+$m2vTree = if ($Metal2VulkanRepo) {
+    (Resolve-Path -LiteralPath $Metal2VulkanRepo).Path
+} else {
+    Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'metal2vulkan-*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName $m2vCommit.Substring(0, 7) } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+if (-not $m2vTree) { throw "metal2vulkan source at $m2vCommit not found (pass -Metal2VulkanRepo or check $checkouts)" }
+$actualM2v = (git -C $m2vTree rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $actualM2v -ne $m2vCommit) { throw "metal2vulkan checkout must be at $m2vCommit (got $actualM2v)" }
 
 $qemuVersionLine = (& $qemuExe --version | Select-Object -First 1).Trim()
 $utilVersionLine = (& $utilExe --version | Select-Object -First 1).Trim()
 
 # ── 2. Patches must equal the build tree's diffs ─────────────
 $repositories = @{
-    'reims-vgpu' = $ReimsRepo
-    'vendor/qemu' = $qemuRepo
-    'reims-util' = $utilTree
+    'reims-vgpu'   = $ReimsRepo
+    'vendor/qemu'  = $qemuRepo
+    'reims-util'   = $utilTree
+    'metal2vulkan' = $m2vTree
 }
 $series = @(foreach ($line in Get-Content -LiteralPath (Join-Path $patchesDir 'series.txt')) {
     $t = $line.Trim()
@@ -257,6 +274,20 @@ foreach ($targetName in $byTarget.Keys) {
             Write-Host "Expected patch stack diff --stat:`n$expStat"
             throw "Patch stack ($(($group | ForEach-Object { $_.Name }) -join ', ')) does not match the build tree's diff in $repo. Stop: don't edit patches automatically (AGENTS.md rule 4)."
         }
+        # Also verify newly created (untracked) files added by patches byte-for-byte.
+        $addedFiles = @(& git -C $verifyDir ls-files --others --exclude-standard | Where-Object { $_ })
+        foreach ($rel in $addedFiles) {
+            $expPath  = Join-Path $verifyDir ($rel -replace '/', '\')
+            $treePath = Join-Path $repo ($rel -replace '/', '\')
+            if (-not (Test-Path -LiteralPath $treePath -PathType Leaf)) {
+                throw "Patch stack expected new file $rel in $repo, but it is missing."
+            }
+            $expText  = [IO.File]::ReadAllText($expPath).Replace("`r`n", "`n")
+            $treeText = [IO.File]::ReadAllText($treePath).Replace("`r`n", "`n")
+            if ($treeText -cne $expText) {
+                throw "New file $rel in $repo does not match the declared patch stack. Stop: don't edit patches automatically (AGENTS.md rule 4)."
+            }
+        }
     } finally {
         if (Test-Path -LiteralPath $verifyDir) { Remove-Item -Recurse -Force -LiteralPath $verifyDir }
     }
@@ -273,8 +304,10 @@ $otherCtl  = Get-Undeclared $ReimsRepo 'reims-vgpu'  @('--ignore-submodules=all'
 $otherQemu = Get-Undeclared $qemuRepo  'vendor/qemu' @('--untracked-files=no')
 $utilStatusArgs = if ($UtilRepo) { '--untracked-files=all' } else { '--untracked-files=no' }
 $otherUtil = Get-Undeclared $utilTree 'reims-util' @($utilStatusArgs)
-if ($otherCtl.Count -or $otherQemu.Count -or $otherUtil.Count) {
-    throw "Undeclared changes in the build trees:`n$($otherCtl + $otherQemu + $otherUtil -join "`n")"
+$m2vStatusArgs = if ($Metal2VulkanRepo) { '--untracked-files=all' } else { '--untracked-files=no' }
+$otherM2v  = Get-Undeclared $m2vTree 'metal2vulkan' @($m2vStatusArgs)
+if ($otherCtl.Count -or $otherQemu.Count -or $otherUtil.Count -or $otherM2v.Count) {
+    throw "Undeclared changes in the build trees:`n$($otherCtl + $otherQemu + $otherUtil + $otherM2v -join "`n")"
 }
 
 $bundleName = "reims-runtime-win-x64-$id"
@@ -306,7 +339,7 @@ if (Test-Path -LiteralPath (Join-Path $patchesDir 'LICENSE')) {
     Copy-Item -LiteralPath (Join-Path $patchesDir 'LICENSE') -Destination "$bundleDir\patches\LICENSE"
 }
 # The order the patches above were applied in (only those really applied).
-Write-Utf8 "$bundleDir\patches\series.txt" ((($patchSpecs | ForEach-Object { '{0,-11} {1}' -f $_.Target, $_.Name }) -join "`n") + "`n")
+Write-Utf8 "$bundleDir\patches\series.txt" ((($patchSpecs | ForEach-Object { '{0,-12} {1}' -f $_.Target, $_.Name }) -join "`n") + "`n")
 $licenses = @{
     'reims-vgpu-LICENSE.txt' = (Join-Path $ReimsRepo 'LICENSE')
     'qemu-COPYING.txt'       = (Join-Path $qemuRepo 'COPYING')
@@ -388,8 +421,6 @@ Get-ChildItem -LiteralPath (Join-Path $qemuRepo 'subprojects') -Directory |
     Where-Object { $_.Name -ne 'packagecache' -and -not (Test-Path -LiteralPath (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu\subprojects\$($_.Name)")) } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $srcDir "reims-vgpu-$commit\vendor\qemu\subprojects\") -Recurse -Force }
 
-$m2vTree  = Get-ChildItem -LiteralPath $checkouts -Directory -Filter 'metal2vulkan-*' | ForEach-Object { Join-Path $_.FullName $m2vCommit.Substring(0, 7) } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $m2vTree)  { throw "metal2vulkan source at $m2vCommit not found under $checkouts" }
 Export-GitTree $utilTree $utilCommit (Join-Path $srcDir "reims-util-$($utilCommit.Substring(0, 7))")
 Export-GitTree $m2vTree  $m2vCommit  (Join-Path $srcDir "metal2vulkan-$($m2vCommit.Substring(0, 7))")
 foreach ($extra in @(
@@ -411,6 +442,23 @@ New-Item -ItemType Directory -Force -Path "$srcDir\patches" | Out-Null
 Copy-Item -Path "$bundleDir\patches\*" -Destination "$srcDir\patches\"
 Copy-Item -LiteralPath "$bundleDir\MSYS2-PACKAGES.txt" -Destination "$srcDir\MSYS2-PACKAGES.txt"
 Copy-Item -LiteralPath "$bundleDir\NOTICE.md" -Destination "$srcDir\NOTICE.md"
+$m2vBuildSteps = if ($byTarget.Contains('metal2vulkan')) {
+    $m2vDir = "metal2vulkan-$($m2vCommit.Substring(0, 7))"
+    $m2vApply = ($byTarget['metal2vulkan'] | ForEach-Object { "    git -C $m2vDir apply `"`$(pwd)/patches/$($_.Name)`"" }) -join "`n"
+@"
+
+Before running ``scripts/install-ctl.sh``, apply the ``metal2vulkan`` patches
+and point Cargo at the patched checkout via ```$CARGO_HOME/config.toml``:
+
+$m2vApply
+    cat >> "`${CARGO_HOME:-`$HOME/.cargo}/config.toml" <<EOF
+    [patch."https://github.com/steelbrain/metal2vulkan"]
+    metal2vulkan = { path = "`$(cygpath -m "`$(pwd)/$m2vDir")/crates/metal2vulkan" }
+    metal2vulkan-runtime = { path = "`$(cygpath -m "`$(pwd)/$m2vDir")/crates/metal2vulkan-runtime" }
+    EOF
+
+"@
+}
 $utilBuildSteps = if ($byTarget.Contains('reims-util')) {
     $utilDir = "reims-util-$($utilCommit.Substring(0, 7))"
     $utilApply = ($byTarget['reims-util'] | ForEach-Object { "    git -C $utilDir apply `"`$(pwd)/patches/$($_.Name)`"" }) -join "`n"
@@ -447,7 +495,9 @@ $((($patchSpecs | Where-Object { $_.Target -eq 'reims-vgpu' } | ForEach-Object {
     cd vendor/qemu
 $((($patchSpecs | Where-Object { $_.Target -eq 'vendor/qemu' } | ForEach-Object { "    git apply ../../../patches/$($_.Name)" }) -join "`n"))
 
-(``patch -p1`` works too.) Then build as upstream documents (``scripts/install-ctl.sh``
+(``patch -p1`` works too.)
+$m2vBuildSteps
+Then build as upstream documents (``scripts/install-ctl.sh``
 in an MSYS2 CLANG64 shell). The DLLs in ``qemu/bin`` come from the MSYS2
 packages listed in ``MSYS2-PACKAGES.txt``, with links to their sources.
 $utilBuildSteps
