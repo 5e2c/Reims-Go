@@ -587,13 +587,15 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		return deleteVM(ctx, cfg, *driverID, fs.Arg(0), *keepFiles)
 	case "eject":
-		if err := initReims(); err != nil {
+		fs := flag.NewFlagSet("vm eject", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm eject <name>")
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm eject [--driver <id>] <name>")
 		}
-		return client.Eject(ctx, args[1], os.Stdout, os.Stderr)
+		return actionVM(ctx, cfg, *driverID, fs.Arg(0), "eject", nil)
 	case "type":
 		if err := initReims(); err != nil {
 			return err

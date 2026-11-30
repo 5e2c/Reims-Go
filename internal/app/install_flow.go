@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
@@ -146,7 +147,15 @@ func (a *App) AttachInstaller(name, installerPath string) (string, error) {
 
 	base := filepath.Base(path)
 	a.emitVMLog(name, "Attaching installer image to "+name+": "+base)
-	if err := c.Insert(ctx, name, path, w, w); err != nil {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc != nil {
+		_, err = svc.InvokeAction(ctx, driver.NewVMRef("", name), "insert", map[string]any{"path": path})
+	} else {
+		err = c.Insert(ctx, name, path, w, w)
+	}
+	if err != nil {
 		return "", err
 	}
 	if a.isVMRunning(ctx, c, name, d) {
@@ -339,7 +348,15 @@ func (a *App) UpgradeDiskToNVMe(name string) error {
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 	a.emitVMLog(name, "Upgrading disk controller for "+name+" to NVMe...")
-	if err := c.Set(ctx, reims.SetOpts{Name: name, DiskController: "nvme"}, w, w); err != nil {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc != nil {
+		_, err = svc.InvokeAction(ctx, driver.NewVMRef("", name), "upgrade_nvme", nil)
+	} else {
+		err = c.Set(ctx, reims.SetOpts{Name: name, DiskController: "nvme"}, w, w)
+	}
+	if err != nil {
 		return err
 	}
 	if a.isVMRunning(ctx, c, name, d) {

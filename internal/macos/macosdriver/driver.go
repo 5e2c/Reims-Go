@@ -258,6 +258,42 @@ func (d *ReimsMacOSDriver) Delete(ctx context.Context, name string, keepFiles bo
 	return c.Delete(ctx, name, keepFiles, stdout, stderr)
 }
 
+func (d *ReimsMacOSDriver) InvokeAction(ctx context.Context, vmName, action string, params map[string]any) (any, error) {
+	c, err := d.client()
+	if err != nil {
+		return nil, err
+	}
+	switch action {
+	case "eject":
+		return nil, c.Eject(ctx, vmName, io.Discard, io.Discard)
+	case "insert":
+		path, _ := params["path"].(string)
+		if path == "" {
+			return nil, fmt.Errorf("insert requires a non-empty path")
+		}
+		return nil, c.Insert(ctx, vmName, path, io.Discard, io.Discard)
+	case "upgrade_nvme":
+		det, err := c.Show(ctx, vmName)
+		if err != nil {
+			return nil, err
+		}
+		if det.HasInstaller {
+			return nil, fmt.Errorf("exit recovery mode before switching disk controller")
+		}
+		return nil, c.Set(ctx, reims.SetOpts{Name: vmName, DiskController: "nvme"}, io.Discard, io.Discard)
+	default:
+		return nil, fmt.Errorf("unknown macOS action %q", action)
+	}
+}
+
+func (d *ReimsMacOSDriver) ReadLogs(ctx context.Context, name string, serial bool) (string, error) {
+	c, err := d.client()
+	if err != nil {
+		return "", err
+	}
+	return c.ReadLogs(ctx, name, serial)
+}
+
 func decodeMap(m map[string]any, dst any) error {
 	if len(m) == 0 {
 		return nil

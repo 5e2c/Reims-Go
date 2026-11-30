@@ -529,7 +529,8 @@ export const App: React.FC = () => {
   const loadVMLog = async (serial: boolean, name = selectedVM?.name) => {
     if (!name) return
     try {
-      const text = await api.ReadVMLogs(name, serial)
+      const logDriverID = vms.find((v) => v.name === name)?.driver_id ?? ''
+      const text = await api.ReadVMLogsWithDriver(logDriverID, name, serial)
       if (serial) setSerialLog(text)
       else setQemuLog(text)
     } catch (e) {
@@ -685,7 +686,7 @@ export const App: React.FC = () => {
       case 'stop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, true), tr('toastStopped', { name }))
       case 'restart': return runVMAction(name, action, () => api.RestartVMWithDriver(actionDriverID, name))
-      case 'eject': return runVMAction(name, action, () => api.EjectInstaller(name), tr('toastEjected'))
+      case 'eject': return runVMAction(name, action, () => api.EjectInstallerWithDriver(actionDriverID, name), tr('toastEjected'))
       case 'finishInstall': return runVMAction(name, action, () => api.FinishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
       case 'enterRecovery': return runVMAction(name, action, () => api.EnterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
       case 'attachInstaller': return attachInstaller(name, isRunning)

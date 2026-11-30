@@ -426,6 +426,14 @@ export function GetVMInfo(arg1, arg2) {
   return window['go']['app']['App']['GetVMInfo'](arg1, arg2);
 }
 
+export function EjectInstallerWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['EjectInstallerWithDriver'](arg1, arg2);
+}
+
+export function ReadVMLogsWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ReadVMLogsWithDriver'](arg1, arg2, arg3);
+}
+
 export function StartVM(arg1) {
   return window['go']['app']['App']['StartVM'](arg1);
 }

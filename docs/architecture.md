@@ -82,7 +82,7 @@ flowchart TB
 ## 4. 关键机制与安全边界
 
 ### 4.1 启动编排与单实例交接
-- `internal/lifecycle` 统一 GUI、CLI 与窗口交接的 VM 列表、详情、设置、启动、停止、重启和删除：按 `VMRef` 解析所属驱动，先收集第三方 Hook，否决时不调用驱动，成功后再发事件。macOS 的启动前检查、参数账本与磁盘准备由 `internal/macos/macosdriver` 自己完成，准备失败即中止；`internal/vmstart` 保留共享检查与旧回退。只有常驻进程才能维持的能力（Guest Tools 桥接、Win10 冷重启监视）由界面进程托管。
+- `internal/lifecycle` 统一 GUI、CLI 与窗口交接的 VM 列表、详情、设置、启动、停止、重启、删除、介质动作和日志读取：按 `VMRef` 解析所属驱动，先收集第三方 Hook，否决时不调用驱动，成功后再发事件。macOS 的启动前检查、参数账本与磁盘准备由 `internal/macos/macosdriver` 自己完成，准备失败即中止；`internal/vmstart` 保留共享检查与旧回退。只有常驻进程才能维持的能力（Guest Tools 桥接、Win10 冷重启监视）由界面进程托管。
 - CLI 执行 `vm start` 时，默认交由桌面进程启动：界面已在运行时通过 Wails 单实例锁（`WM_COPYDATA`）发消息不弹窗拉起；未运行时以 `--background` 启动隐藏到托盘的后台界面进程，结果经 `<DataRoot>\tmp\cli-start-*.json` 回传并带退出码返回。交接同时携带 `--start-driver=`，裸名称不再作为跨驱动的完整身份。
 - 仅在 CLI 显式指定 `--data-root` 时由命令进程直接启动，此时不包含 Guest Tools 桥接与 Win10 冷重启监视。
 - `reims-go.exe` 编译为 Windows GUI 子系统程序，命令行模式下保留调用方管道/文件句柄，缺失时通过 `AttachConsole` 挂载父控制台；在交互式 PowerShell/cmd 中加 `| Out-Host` 可等待命令执行完毕。

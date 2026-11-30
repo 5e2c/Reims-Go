@@ -1644,7 +1644,7 @@ func (a *App) restartVMLegacy(name string) (stopped bool, err error) {
 	return true, a.StartVM(name)
 }
 
-func (a *App) EjectInstaller(name string) error {
+func (a *App) ejectInstallerLegacy(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -1712,6 +1712,10 @@ func (a *App) OpenVMFolder(name string) error {
 }
 
 func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
+	return a.ReadVMLogsWithDriver("", name, serial)
+}
+
+func (a *App) readVMLogsLegacy(name string, serial bool) (string, error) {
 	c, err := a.client()
 	if err != nil {
 		return "", err

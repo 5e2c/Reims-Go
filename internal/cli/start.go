@@ -50,6 +50,17 @@ func startVMWithDriver(ctx context.Context, cfg *config.Config, driverID, name s
 	return err
 }
 
+func actionVM(ctx context.Context, cfg *config.Config, driverID, name, action string, params map[string]any) error {
+	mgr, router, err := openCLIPluginManager(cfg, false)
+	if err != nil {
+		return err
+	}
+	defer mgr.Close()
+	svc := lifecycle.New(mgr.Registry(), router, nil)
+	_, err = svc.InvokeAction(ctx, driver.VMRef{DriverID: driverID, Name: name}, action, params)
+	return err
+}
+
 func setVM(ctx context.Context, cfg *config.Config, driverID, name string, changes map[string]any) error {
 	mgr, router, err := openCLIPluginManager(cfg, false)
 	if err != nil {

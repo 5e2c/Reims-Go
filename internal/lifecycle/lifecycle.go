@@ -97,6 +97,30 @@ func (s *Service) StartNamed(ctx context.Context, driverID, name string, stdout,
 	return s.Start(ctx, driver.VMRef{DriverID: driverID, Name: name}, stdout, stderr)
 }
 
+func (s *Service) InvokeAction(ctx context.Context, ref driver.VMRef, action string, params map[string]any) (any, error) {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return nil, err
+	}
+	actions, ok := d.(driver.ActionDriver)
+	if !ok {
+		return nil, fmt.Errorf("driver %q does not support action %q", d.ID(), action)
+	}
+	return actions.InvokeAction(ctx, vm.Name, action, params)
+}
+
+func (s *Service) ReadLogs(ctx context.Context, ref driver.VMRef, serial bool) (string, error) {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return "", err
+	}
+	logs, ok := d.(driver.LogDriver)
+	if !ok {
+		return "", fmt.Errorf("driver %q does not expose VM logs", d.ID())
+	}
+	return logs.ReadLogs(ctx, vm.Name, serial)
+}
+
 func (s *Service) Delete(ctx context.Context, ref driver.VMRef, keepFiles bool, stdout, stderr io.Writer) error {
 	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
 	if err != nil {

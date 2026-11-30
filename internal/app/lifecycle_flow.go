@@ -184,6 +184,36 @@ func (a *App) StopVMWithDriver(driverID, name string, force bool) error {
 	return nil
 }
 
+func (a *App) EjectInstaller(name string) error { return a.EjectInstallerWithDriver("", name) }
+
+func (a *App) EjectInstallerWithDriver(driverID, name string) error {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
+			return errors.New("driver is unavailable without the plugin manager")
+		}
+		return a.ejectInstallerLegacy(name)
+	}
+	_, err := svc.InvokeAction(context.Background(), driver.VMRef{DriverID: driverID, Name: name}, "eject", nil)
+	if err == nil {
+		a.wakePoll()
+		a.emitLifecycleStateChanged()
+	}
+	return err
+}
+
+func (a *App) ReadVMLogsWithDriver(driverID, name string, serial bool) (string, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.readVMLogsLegacy(name, serial)
+	}
+	return svc.ReadLogs(context.Background(), driver.VMRef{DriverID: driverID, Name: name}, serial)
+}
+
 func (a *App) RestartVMWithDriver(driverID, name string) error {
 	a.mu.Lock()
 	svc := a.lifecycleSvc

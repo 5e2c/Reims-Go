@@ -138,6 +138,11 @@ type ActionDriver interface {
 	InvokeAction(ctx context.Context, vmName, action string, params map[string]any) (any, error)
 }
 
+// LogDriver exposes driver-owned serial and QEMU logs.
+type LogDriver interface {
+	ReadLogs(context.Context, string, bool) (string, error)
+}
+
 // RenamedDriverIDs maps a driver ID that VM owner markers may still carry
 // to the ID that now provides that driver, for when a driver moves to
 // another plugin (e.g. the built-in macOS driver becoming a market plugin,
