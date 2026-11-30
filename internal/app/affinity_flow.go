@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -57,7 +57,7 @@ func (a *App) findRunningVMPID(ctx context.Context, name string) int {
 	return 0
 }
 
-func buildVMAffinityStatus(detail reims.VMDetail, rep host.Report, globalAutoPin bool, pid int) VMAffinityStatus {
+func buildVMAffinityStatus(detail driver.VMInfo, rep host.Report, globalAutoPin bool, pid int) VMAffinityStatus {
 	cfg := vmstart.ReadVMAffinity(detail.Directory)
 	res := vmstart.ResolveVMAffinity(cfg, globalAutoPin, rep, detail.CPUs)
 	savedCPUs := cfg.CPUs
@@ -105,7 +105,7 @@ func (a *App) GetVMAffinityWithDriver(driverID, name string) (VMAffinityStatus, 
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
-	detail := reims.VMDetail{Name: vm.Name, State: vm.State, Directory: vm.Directory, CPUs: vm.CPUs}
+	detail := vm
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
@@ -136,7 +136,7 @@ func (a *App) SetVMAffinityWithDriver(driverID, name string, req VMAffinityUpdat
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
-	detail := reims.VMDetail{Name: vm.Name, State: vm.State, Directory: vm.Directory, CPUs: vm.CPUs}
+	detail := vm
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}

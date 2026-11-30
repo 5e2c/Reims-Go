@@ -6,7 +6,7 @@ export namespace app {
 	    optimizations: host.Optimization[];
 	    runtimes: runtime.Installed[];
 	    active_runtime?: runtime.Installed;
-	    vms: reims.VMListItem[];
+	    vms: driver.VMListItem[];
 	    transitions: Record<string, string>;
 	    pending_changes: Record<string, Array<PendingChange>>;
 	    active_guides?: string[];
@@ -32,7 +32,7 @@ export namespace app {
 	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
 	        this.runtimes = this.convertValues(source["runtimes"], runtime.Installed);
 	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
-	        this.vms = this.convertValues(source["vms"], reims.VMListItem);
+	        this.vms = this.convertValues(source["vms"], driver.VMListItem);
 	        this.transitions = source["transitions"];
 	        this.pending_changes = this.convertValues(source["pending_changes"], Array<PendingChange>, true);
 	        this.active_guides = source["active_guides"];
@@ -678,6 +678,26 @@ export namespace driver {
 	        this.capabilities = source["capabilities"];
 	        this.driver_data = source["driver_data"];
 	        this.driver_unavailable = source["driver_unavailable"];
+	    }
+	}
+	export class VMListItem {
+	    name: string;
+	    driver_id?: string;
+	    dir: string;
+	    pid?: number;
+	    state: string;
+
+	    static createFrom(source: any = {}) {
+	        return new VMListItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.driver_id = source["driver_id"];
+	        this.dir = source["dir"];
+	        this.pid = source["pid"];
+	        this.state = source["state"];
 	    }
 	}
 
@@ -2457,26 +2477,6 @@ export namespace reims {
 	        this.guest_tools_disabled = source["guest_tools_disabled"];
 	        this.shared_dir = source["shared_dir"];
 	        this.guest_lang = source["guest_lang"];
-	    }
-	}
-	export class VMListItem {
-	    name: string;
-	    driver_id?: string;
-	    dir: string;
-	    pid?: number;
-	    state: string;
-
-	    static createFrom(source: any = {}) {
-	        return new VMListItem(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.driver_id = source["driver_id"];
-	        this.dir = source["dir"];
-	        this.pid = source["pid"];
-	        this.state = source["state"];
 	    }
 	}
 	export class ValidationIssue {

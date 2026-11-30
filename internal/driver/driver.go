@@ -47,6 +47,15 @@ type ValidationIssue struct {
 	Message string         `json:"message"`
 }
 
+// VMListItem is the poll-facing process and state summary shared with the UI.
+type VMListItem struct {
+	Name     string `json:"name"`
+	DriverID string `json:"driver_id,omitempty"`
+	Dir      string `json:"dir"`
+	PID      *int   `json:"pid"`
+	State    string `json:"state"`
+}
+
 // VMInfo is the generic cross-driver VM model (§5.3).
 type VMInfo struct {
 	Name              string         `json:"name"`

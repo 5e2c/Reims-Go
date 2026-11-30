@@ -17,13 +17,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/lifecycle"
-	"github.com/Nwflower/reims-go/internal/macos/installer"
-	"github.com/Nwflower/reims-go/internal/macos/opencore"
-	"github.com/Nwflower/reims-go/internal/macos/reims"
-	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/qmp"
-	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 )
@@ -34,7 +28,7 @@ import (
 
 // Main runs one command and returns the process exit code.
 func Main(args []string) int {
-	i18n.SetDetailRedactor(redact.Text)
+	i18n.SetDetailRedactor(host.RedactText)
 	loc, err := run(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %s\n", i18n.FormatCLIError(loc, err))
@@ -377,20 +371,6 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	if len(args) == 0 {
 		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
 	}
-	var prep *startprep.Prep
-	var client *reims.Client
-	var active *rt.Installed
-	initReims := func() error {
-		if prep != nil {
-			return nil
-		}
-		p, err := startprep.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
-		if err != nil {
-			return err
-		}
-		prep, client, active = p, p.Client, &p.Runtime
-		return nil
-	}
 	ctx := context.Background()
 
 	switch args[0] {
@@ -423,7 +403,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
 		capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 		logs := fs.Bool("logs", true, "Keep graphics and serial logs")
-		guestLang := fs.String("guest-lang", opencore.DefaultGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
+		guestLang := fs.String("guest-lang", defaultMacOSGuestLang(loc), "macOS boot/recovery language prev-lang:kbd (e.g. zh-Hans:0, en-US:0)")
 		start := fs.Bool("start", false, "Start VM immediately after creation")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -466,71 +446,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			}
 			return nil
 		}
-		startAfterCreate := *start
-		if err := initReims(); err != nil {
-			return err
-		}
-		opts := reims.CreateOpts{
-			Name:      name,
-			Dir:       *dir,
-			MacOS:     *macos,
-			CPUs:      *cpus,
-			Memory:    *mem,
-			DiskSize:  *diskSize,
-			GPU:       *gpu,
-			Capture:   capture,
-			Logs:      logs,
-			GuestLang: strings.TrimSpace(*guestLang),
-			Start:     false,
-		}
-		existingVMs, _ := client.List(ctx)
-		if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr == nil && removed != "" {
-			fmt.Fprintf(os.Stderr, "Removed unfinished directory from earlier interrupted create: %s\n", removed)
-		}
-		if installer.ShouldPrefetchOcBinaryData(active.Manifest.UtilCommit, active.Manifest.UtilVersion) {
-			if err := installer.EnsureCachedAsset(ctx, cfg.XDGCacheDir(), installer.OcBinaryDataAsset, nil, nil); err != nil {
-				fmt.Fprintf(os.Stderr, "OpenCore resource pre-fetch skipped (reims-ctl will retry): %v\n", err)
-			}
-		}
-		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
-			return err
-		}
-		createdDir := strings.TrimSpace(opts.Dir)
-		if det, serr := client.Show(ctx, opts.Name); serr == nil && det.Directory != "" {
-			createdDir = det.Directory
-		}
-		if createdDir == "" {
-			createdDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", opts.Name)
-		}
-		if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
-			return err
-		}
-		if postSet, ok := reims.PostCreateSetOpts(opts); ok {
-			if serr := client.Set(ctx, postSet, os.Stdout, os.Stderr); serr != nil {
-				fmt.Fprintf(os.Stderr, "Warning: could not apply post-create defaults: %v\n", serr)
-			}
-		}
-		if opts.GuestLang != "" {
-			vmDir := opts.Dir
-			if d, serr := client.Show(ctx, name); serr == nil && d.Directory != "" {
-				vmDir = d.Directory
-			} else if vmDir == "" {
-				vmDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", name)
-			}
-			if lerr := prep.ApplyGuestLang(ctx, vmDir, opts.GuestLang, false); lerr != nil {
-				fmt.Fprintf(os.Stderr, "Warning: could not apply macOS language (%s): %v\n", opts.GuestLang, lerr)
-			}
-		}
-		if startAfterCreate {
-			if err := startVM(ctx, cfg, name, viaWindow); err != nil {
-				return err
-			}
-		}
-		fmt.Println("\n" + i18n.T(loc, "vm.install_guide.title"))
-		fmt.Println(i18n.T(loc, "vm.install_guide.step1"))
-		fmt.Println(i18n.T(loc, "vm.install_guide.step2"))
-		fmt.Println(i18n.T(loc, "vm.install_guide.step3", name))
-		return nil
+		return createMacOSVM(ctx, cfg, loc, macOSCreateOptions{Name: name, Dir: *dir, MacOS: *macos, CPUs: *cpus, Memory: *mem, DiskSize: *diskSize, GPU: *gpu, Capture: *capture, Logs: *logs, GuestLang: *guestLang}, *start, viaWindow)
 	case "set":
 		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
@@ -608,31 +524,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		return actionVM(ctx, cfg, *driverID, fs.Arg(0), "eject", nil)
 	case "type":
-		if err := initReims(); err != nil {
-			return err
-		}
-		// Paste as keystrokes: the text argument, else stdin.
-		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm type <name> [text]  (no text: read stdin)")
-		}
-		text := strings.Join(args[2:], " ")
-		if len(args) < 3 {
-			b, err := io.ReadAll(os.Stdin)
-			if err != nil {
-				return err
-			}
-			text = strings.TrimRight(string(b), "\r\n")
-		}
-		d, err := client.Show(ctx, args[1])
-		if err != nil {
-			return err
-		}
-		n, err := qmp.TypeIntoVM(ctx, d.Directory, text, nil)
-		if err != nil {
-			return err
-		}
-		fmt.Println(i18n.T(loc, "vm.typed", n))
-		return nil
+		return typeMacOSVM(ctx, cfg, loc, args)
 	case "resize":
 		fs := flag.NewFlagSet("vm resize", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
@@ -666,25 +558,6 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	default:
 		return fmt.Errorf("unknown vm subcommand %q", strings.Join(args, " "))
 	}
-}
-
-func resolveCLIDiskPath(d reims.VMDetail) string {
-	raw := strings.TrimSpace(d.Disk)
-	if idx := strings.Index(raw, " ("); idx > 0 {
-		raw = strings.TrimSpace(raw[:idx])
-	}
-	if raw != "" {
-		if filepath.IsAbs(raw) {
-			return raw
-		}
-		if d.Directory != "" {
-			return filepath.Join(d.Directory, raw)
-		}
-	}
-	if d.Directory != "" {
-		return filepath.Join(d.Directory, "disk.qcow2")
-	}
-	return ""
 }
 
 // readOnlySafeCommand reports whether cmd runs without writing to the data

@@ -10,11 +10,11 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/redact"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
@@ -26,7 +26,7 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 		DataRoot:    cfg.DataRoot,
 		HostVersion: version.Version,
 		SafeMode:    safeMode,
-		RedactFn:    redact.Text,
+		RedactFn:    host.RedactText,
 		LocaleFn: func() i18n.Locale {
 			return i18n.EffectiveLocale(cfg.Locale)
 		},

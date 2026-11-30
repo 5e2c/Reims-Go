@@ -12,9 +12,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -22,7 +20,7 @@ type diagnosticsBundle struct {
 	HostReport        host.Report
 	Optimizations     []host.Optimization
 	Runtime           *rt.Installed
-	VMDetail          *reims.VMDetail
+	VMDetail          any // legacy test/export payload; production uses VMInfo
 	VMInfo            *driver.VMInfo
 	SerialLog         string
 	QEMULog           string
@@ -44,7 +42,7 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 		if err != nil {
 			return err
 		}
-		_, err = w.Write([]byte(redact.Text(content)))
+		_, err = w.Write([]byte(host.RedactText(content)))
 		return err
 	}
 	addJSON := func(name string, v any) error {
@@ -60,7 +58,7 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 		"host":          b.HostReport,
 		"optimizations": b.Optimizations,
 	}
-	if code, detail := reims.DiagnoseGPULog(b.QEMULog); code != "" {
+	if code, detail := host.DiagnoseGPULog(b.QEMULog); code != "" {
 		hostSummary["gpu_diagnosis"] = map[string]string{
 			"code":   code,
 			"detail": detail,
@@ -79,10 +77,7 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 		}
 	}
 	if b.VMDetail != nil {
-		sanitized := *b.VMDetail
-		sanitized.NetworkSummary = redact.Line(sanitized.NetworkSummary)
-		sanitized.ExtraArgs = redact.Line(sanitized.ExtraArgs)
-		if err := addJSON("vm-detail.json", sanitized); err != nil {
+		if err := addJSON("vm-detail.json", b.VMDetail); err != nil {
 			_ = zw.Close()
 			_ = f.Close()
 			return err
@@ -135,83 +130,43 @@ func (a *App) ExportDiagnostics(name string) (string, error) {
 	return a.ExportDiagnosticsWithDriver("", name)
 }
 func (a *App) ExportDiagnosticsWithDriver(driverID, name string) (string, error) {
-	a.mu.Lock()
-	svc := a.lifecycleSvc
-	a.mu.Unlock()
-	if svc == nil || strings.TrimSpace(name) == "" {
-		return a.exportDiagnosticsLegacy(name)
-	}
-	vm, err := a.resolveVMInfo(driverID, name)
-	if err != nil {
-		return "", err
-	}
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	appLogs := append([]string(nil), a.recentLogs...)
-	a.mu.Unlock()
-	rep := host.Inspect(cfgCopy.DataRoot)
-	active, _ := rt.ResolveActive(&cfgCopy)
-	ref := vm.Ref()
-	bundle := diagnosticsBundle{HostReport: rep, Optimizations: a.evaluateOptimizations(rep), Runtime: active, AppLogs: appLogs, VMInfo: &vm, PluginDiagnostics: a.collectPluginDiagnostics(context.Background(), ref.Key())}
-	if serial, err := svc.ReadLogs(context.Background(), ref, true); err == nil {
-		bundle.SerialLog = serial
-	}
-	if qemuLog, err := svc.ReadLogs(context.Background(), ref, false); err == nil {
-		bundle.QEMULog = qemuLog
-	}
-	label := vm.Name
-	if ref.DriverID != driver.BuiltinReimsMacOSDriverID {
-		label = sshHostAliasForDriver(ref.DriverID, vm.Name)
-	}
-	reportsDir := filepath.Join(cfgCopy.DataRoot, "reports")
-	zipPath := filepath.Join(reportsDir, fmt.Sprintf("reims-go-diag-%s-%s.zip", label, time.Now().Format("20060102-150405")))
-	if err := writeDiagnosticsZip(zipPath, bundle); err != nil {
-		return "", err
-	}
-	a.emitVMLogForDriver(ref.DriverID, vm.Name, "Diagnostics exported: "+zipPath)
-	_ = host.OpenFolder(reportsDir)
-	return zipPath, nil
-}
-
-// ExportDiagnostics collects a redacted troubleshooting zip bundle (host probe,
-// runtime manifest, VM detail, serial/QEMU logs, and recent app logs) into
-// `<DataRoot>/reports/` and opens the folder in File Explorer.
-func (a *App) exportDiagnosticsLegacy(name string) (string, error) {
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	appLogs := append([]string(nil), a.recentLogs...)
-	a.mu.Unlock()
-
-	rep := host.Inspect(cfgCopy.DataRoot)
-	active, _ := rt.ResolveActive(&cfgCopy)
-	bundle := diagnosticsBundle{
-		HostReport:        rep,
-		Optimizations:     a.evaluateOptimizations(rep),
-		Runtime:           active,
-		AppLogs:           appLogs,
-		PluginDiagnostics: a.collectPluginDiagnostics(context.Background(), name),
-	}
-
-	label := "host"
+	var vm driver.VMInfo
+	var err error
 	if strings.TrimSpace(name) != "" {
-		label = name
-		if c, err := a.client(); err == nil {
-			ctx := context.Background()
-			if d, derr := a.GetVMDetail(name); derr == nil {
-				bundle.VMDetail = &d
-			}
-			if serial, serr := c.ReadLogs(ctx, name, true); serr == nil {
-				bundle.SerialLog = serial
-			}
-			if qemuLog, qerr := c.ReadLogs(ctx, name, false); qerr == nil {
-				bundle.QEMULog = qemuLog
-			}
+		vm, err = a.resolveVMInfo(driverID, name)
+		if err != nil {
+			return "", err
 		}
 	}
-
+	a.mu.Lock()
+	cfgCopy := *a.cfg
+	appLogs := append([]string(nil), a.recentLogs...)
+	a.mu.Unlock()
+	rep := host.Inspect(cfgCopy.DataRoot)
+	active, _ := rt.ResolveActive(&cfgCopy)
+	bundle := diagnosticsBundle{}
+	label := "host"
+	pluginKey := ""
+	var info *driver.VMInfo
+	if vm.Name != "" {
+		info = &vm
+		label = vm.Name
+		ref := vm.Ref()
+		pluginKey = ref.Key()
+		if ref.DriverID != driver.BuiltinReimsMacOSDriverID {
+			label = sshHostAliasForDriver(ref.DriverID, vm.Name)
+		}
+		if serial, err := a.ReadVMLogsWithDriver(ref.DriverID, vm.Name, true); err == nil {
+			bundle.SerialLog = serial
+		}
+		if qemuLog, err := a.ReadVMLogsWithDriver(ref.DriverID, vm.Name, false); err == nil {
+			bundle.QEMULog = qemuLog
+		}
+	}
+	bundle.HostReport, bundle.Optimizations, bundle.Runtime, bundle.AppLogs = rep, a.evaluateOptimizations(rep), active, appLogs
+	bundle.VMInfo, bundle.PluginDiagnostics = info, a.collectPluginDiagnostics(context.Background(), pluginKey)
 	reportsDir := filepath.Join(cfgCopy.DataRoot, "reports")
-	zipName := fmt.Sprintf("reims-go-diag-%s-%s.zip", label, time.Now().Format("20060102-150405"))
-	zipPath := filepath.Join(reportsDir, zipName)
+	zipPath := filepath.Join(reportsDir, fmt.Sprintf("reims-go-diag-%s-%s.zip", label, time.Now().Format("20060102-150405")))
 	if err := writeDiagnosticsZip(zipPath, bundle); err != nil {
 		return "", err
 	}

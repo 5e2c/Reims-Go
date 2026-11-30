@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
@@ -39,7 +40,7 @@ func (a *App) guidePreferences() (i18n.Locale, installguide.Theme) {
 	rawLoc := a.cfg.Locale
 	th := a.themeMode
 	a.mu.Unlock()
-	return i18n.EffectiveLocale(rawLoc), th
+	return i18n.EffectiveLocale(rawLoc), installguide.Theme(th)
 }
 
 func (a *App) bindGuideEvents(ctx context.Context) {
@@ -51,7 +52,7 @@ func (a *App) bindGuideEvents(ctx context.Context) {
 		theme := installguide.Theme(raw)
 		if theme == installguide.ThemeLight || theme == installguide.ThemeDark {
 			a.mu.Lock()
-			a.themeMode = theme
+			a.themeMode = string(theme)
 			a.mu.Unlock()
 		}
 	})
@@ -75,8 +76,12 @@ func installGuideKind(d reims.VMDetail) (installguide.Kind, bool) {
 	return installguide.BuiltIn, startprep.ReadRecoveryMarker(d.Directory) == "on"
 }
 
-func (a *App) maybeStartInstallGuide(ctx context.Context, gm *installguide.Manager, name string, pid int, d reims.VMDetail, loc i18n.Locale) bool {
+func (a *App) maybeStartInstallGuide(ctx context.Context, gm *installguide.Manager, name string, pid int, vm driver.VMInfo, loc i18n.Locale) bool {
 	if gm == nil || pid <= 0 || gm.HasActive(name, pid) {
+		return false
+	}
+	d, err := macOSDetailFromVMInfo(vm)
+	if err != nil {
 		return false
 	}
 	kind, recovery := installGuideKind(d)

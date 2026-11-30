@@ -47,7 +47,7 @@ export type RemoteRuntime = Model<runtime.Remote> & {
   channel: 'stable' | 'alpha'
 }
 
-export type VMListItem = Model<reims.VMListItem> & {
+export type VMListItem = Model<driver.VMListItem> & {
   driver_id?: string
   state: 'running' | 'stopped' | 'broken'
 }

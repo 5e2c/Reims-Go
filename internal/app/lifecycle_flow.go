@@ -8,7 +8,6 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
@@ -114,13 +113,7 @@ func (a *App) StartVMWithDriver(driverID, name string) error {
 	}
 	ref := vm.Ref()
 	key := ref.Key()
-	var detail reims.VMDetail
-	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
-		detail, err = a.GetVMDetail(ref.Name)
-		if err != nil {
-			return err
-		}
-	}
+	detail := vm
 	a.mu.Lock()
 	a.transitions[key] = "starting"
 	delete(a.pendingChanges, key)

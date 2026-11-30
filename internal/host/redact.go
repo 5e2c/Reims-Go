@@ -1,5 +1,5 @@
 // Package redact provides host-wide secret and identifier redaction.
-package redact
+package host
 
 import (
 	"regexp"
@@ -16,7 +16,7 @@ var (
 )
 
 // Line removes identifiers and credentials before one line is emitted or exported.
-func Line(line string) string {
+func RedactLine(line string) string {
 	line = reLogMac.ReplaceAllString(line, "${1}[redacted]")
 	line = reLogSerialKV.ReplaceAllString(line, "${1}[redacted]")
 	line = reLogSerialSp.ReplaceAllString(line, "${1}[redacted]")
@@ -27,10 +27,10 @@ func Line(line string) string {
 }
 
 // Text applies Line across a multi-line log or JSON text block.
-func Text(s string) string {
+func RedactText(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
-		lines[i] = Line(line)
+		lines[i] = RedactLine(line)
 	}
 	return strings.Join(lines, "\n")
 }

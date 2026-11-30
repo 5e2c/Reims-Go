@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
@@ -41,13 +42,7 @@ func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 	}
 }
 
-type VMListItem struct {
-	Name     string `json:"name"`
-	DriverID string `json:"driver_id,omitempty"` // owning driver, filled by the App composition root
-	Dir      string `json:"dir"`
-	PID      *int   `json:"pid"`
-	State    string `json:"state"`
-}
+type VMListItem = driver.VMListItem
 
 type VMDetail struct {
 	Name                   string `json:"name"`

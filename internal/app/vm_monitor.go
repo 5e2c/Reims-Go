@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
@@ -49,7 +49,7 @@ func stopAllVMMonitors() {
 	vmMonitors.mu.Unlock()
 }
 
-func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Time) {
+func (a *App) startVMMonitor(name string, detail driver.VMInfo, startAt time.Time) {
 	if detail.Directory == "" {
 		stopVMMonitor(name)
 		return
@@ -154,7 +154,7 @@ func (a *App) startVMMonitor(name string, detail reims.VMDetail, startAt time.Ti
 				}
 
 				elapsed := time.Since(startAt)
-				inEarlyOrInstall := detail.HasInstaller || elapsed < 15*time.Minute
+				inEarlyOrInstall := vmInfoBool(detail, "has_installer") || elapsed < 15*time.Minute
 				if !inEarlyOrInstall {
 					continue
 				}
@@ -337,7 +337,7 @@ func fileSizeBytes(path string) int64 {
 	return info.Size()
 }
 
-func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Report, qmpAddr string) {
+func (a *App) emitStartSummary(name string, detail driver.VMInfo, rep host.Report, qmpAddr string) {
 	a.mu.Lock()
 	rawLoc := a.cfg.Locale
 	rtCommit := a.cfg.ActiveRuntime
@@ -348,7 +348,7 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 		rtCommit = "auto"
 	}
 	irqMode := "default"
-	lowExtra := strings.ToLower(detail.ExtraArgs)
+	lowExtra := strings.ToLower(vmInfoString(detail, "extra_args"))
 	switch {
 	case strings.Contains(lowExtra, "kernel-irqchip=off"):
 		irqMode = "off"
@@ -365,8 +365,8 @@ func (a *App) emitStartSummary(name string, detail reims.VMDetail, rep host.Repo
 		"cpus":  detail.CPUs,
 		"mem":   detail.Memory,
 		"avail": rep.CommitAvailGB,
-		"gfx":   detail.Graphics,
-		"disk":  strings.ToUpper(detail.DiskController),
+		"gfx":   vmInfoString(detail, "graphics"),
+		"disk":  strings.ToUpper(vmInfoString(detail, "disk_controller")),
 		"irq":   irqMode,
 		"pin":   pinStr,
 		"cold":  coldStr,

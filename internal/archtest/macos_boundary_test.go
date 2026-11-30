@@ -25,12 +25,38 @@ type macosImporter struct {
 // here starts importing internal/macos, and when a listed package (or its
 // source or test files) stops, so the list can only shrink.
 var macosImporters = map[string]macosImporter{
-	"internal/app":            {src: true, test: true, why: "GUI composition root; VM flows still call the reims client directly instead of driver.Router"},
-	"internal/cli":            {src: true, why: "CLI composition root; vm subcommands call the reims client directly"},
+	"internal/app":            {test: true, why: "GUI composition root tests may exercise native macOS flows"},
 	"internal/datamigrate":    {src: true, test: true, why: "data layout v2 invokes and verifies the macOS-owned state and ledger migration"},
 	"internal/plugin/builtin": {src: true, why: "host Guest Tools bridge still uses reims argument helpers; guest registration moved to internal/macos/guest"},
 	"internal/guesttools":     {src: true, test: true, why: "mixed: host transport and clipboard next to the macOS guest agent image"},
 	"internal/plugin":         {test: true, why: "sidecar manager test builds a reims-ctl stand-in"},
+}
+
+// macosSourceFiles is the file-scoped native macOS boundary. plugins_flow.go
+// and cli/plugin.go are the composition files; every other entry is a native
+// macOS page or flow mounted through that registration. New files may not be added.
+var macosSourceFiles = map[string][]string{
+	"internal/app": {
+		"internal/app/create_flow.go",
+		"internal/app/extras_flow.go",
+		"internal/app/guesttools_flow.go",
+		"internal/app/install_flow.go",
+		"internal/app/install_guide.go",
+		"internal/app/installer_bindings.go",
+		"internal/app/installer_coordinator.go",
+		"internal/app/macos_client.go",
+		"internal/app/macos_detail.go",
+		"internal/app/macos_lifecycle_native.go",
+		"internal/app/macos_settings.go",
+		"internal/app/macos_window.go",
+		"internal/app/opencore_flow.go",
+		"internal/app/plugins_flow.go",
+	},
+	"internal/cli": {
+		"internal/cli/installer.go",
+		"internal/cli/macos_native.go",
+		"internal/cli/plugin.go",
+	},
 }
 
 func TestMacOSBoundary(t *testing.T) {
@@ -87,12 +113,38 @@ func TestMacOSBoundary(t *testing.T) {
 
 	var problems []string
 	for dir, u := range found {
+		if files, scoped := macosSourceFiles[dir]; scoped {
+			allowed := make(map[string]bool, len(files))
+			for _, file := range files {
+				allowed[file] = true
+			}
+			for _, file := range u.src {
+				if !allowed[file] {
+					problems = append(problems, "host code imports internal/macos outside the native file list: "+file)
+				}
+			}
+			continue
+		}
 		allowed := macosImporters[dir]
 		if len(u.src) > 0 && !allowed.src {
 			problems = append(problems, "host code imports internal/macos (go through the driver layer or a host service instead): "+strings.Join(u.src, ", "))
 		}
 		if len(u.test) > 0 && !allowed.test {
 			problems = append(problems, "host tests import internal/macos: "+strings.Join(u.test, ", "))
+		}
+	}
+	for dir, files := range macosSourceFiles {
+		u := found[dir]
+		present := map[string]bool{}
+		if u != nil {
+			for _, file := range u.src {
+				present[file] = true
+			}
+		}
+		for _, file := range files {
+			if !present[file] {
+				problems = append(problems, file+" no longer imports internal/macos: remove it from macosSourceFiles")
+			}
 		}
 	}
 	for dir, allowed := range macosImporters {

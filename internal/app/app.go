@@ -2,10 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,14 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
-	"github.com/Nwflower/reims-go/internal/macos/guest"
-	"github.com/Nwflower/reims-go/internal/macos/installguide"
-	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
-	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/qmp"
-	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
@@ -49,7 +40,7 @@ type AppState struct {
 	Optimizations  []host.Optimization        `json:"optimizations"`
 	Runtimes       []rt.Installed             `json:"runtimes"`
 	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
-	VMs            []reims.VMListItem         `json:"vms"`
+	VMs            []driver.VMListItem        `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 	ActiveGuides   []string                   `json:"active_guides,omitempty"`
@@ -98,7 +89,7 @@ type App struct {
 	imeBridge      *host.IMEBridge
 	trayMgr        *tray.Manager
 	allowQuit      bool
-	lastVMs        []reims.VMListItem
+	lastVMs        []driver.VMListItem
 	lastVMsAt      time.Time     // when pollVMs last refreshed lastVMs; zero = stale
 	pollWake       chan struct{} // wakePoll: run pollVMs now instead of at its next tick
 	diskPaths      map[string]cachedDiskPath
@@ -115,7 +106,7 @@ type App struct {
 	lifecycleSvc   *vmlifecycle.Service
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
-	themeMode      installguide.Theme
+	themeMode      string
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -130,7 +121,7 @@ type Lifecycle struct {
 }
 
 func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
-	i18n.SetDetailRedactor(redact.Text)
+	i18n.SetDetailRedactor(host.RedactText)
 	cfg, needsSetup, err := config.Resolve()
 	if err != nil {
 		cfg = config.Default()
@@ -273,7 +264,7 @@ func (a *App) pollVMs(ctx context.Context) {
 	var lastSig string
 	pinnedPIDs := make(map[int]bool)
 	guideCheckedPIDs := make(map[int]bool)
-	var lastGuideMgr *installguide.Manager
+	lastGuideMgr := a.getInstallGuideManager()
 	exitWatched := make(map[int]bool)
 
 	for {
@@ -295,11 +286,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		if !a.dataRootUsable() {
 			continue
 		}
-		c, err := a.client()
-		if err != nil {
-			continue
-		}
-		vms, err := c.List(ctx)
+		vms, err := a.listVMsInternal(ctx)
 		if err != nil {
 			continue
 		}
@@ -380,7 +367,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			return !ok
 		})
 		gt := a.guestTools
-		a.lastVMs = append([]reims.VMListItem(nil), vms...)
+		a.lastVMs = append([]driver.VMListItem(nil), vms...)
 		a.lastVMsAt = time.Now()
 		a.mu.Unlock()
 		prunePinnedPIDs(pinnedPIDs, vms)
@@ -426,9 +413,9 @@ func (a *App) pollVMs(ctx context.Context) {
 				tm.UpdateTooltip("Reims-Go")
 			}
 		}
-		shownDetails := make(map[string]reims.VMDetail, len(toPin))
+		shownDetails := make(map[string]driver.VMInfo, len(toPin))
 		for _, cand := range toPin {
-			det, err := c.Show(ctx, cand.name)
+			det, err := a.resolveVMInfo(driver.BuiltinReimsMacOSDriverID, cand.name)
 			if err != nil {
 				// Retry boot discovery if the runtime was still starting.
 				delete(pinnedPIDs, cand.pid)
@@ -457,7 +444,7 @@ func (a *App) pollVMs(ctx context.Context) {
 				}
 				det, ok := shownDetails[vm.Name]
 				if !ok {
-					d, err := c.Show(ctx, vm.Name)
+					d, err := a.resolveVMInfo(vm.DriverID, vm.Name)
 					if err != nil {
 						continue
 					}
@@ -479,26 +466,15 @@ func (a *App) pollVMs(ctx context.Context) {
 	}
 }
 
-func (a *App) client() (*reims.Client, error) {
-	a.mu.Lock()
-	cfg := a.cfg
-	a.mu.Unlock()
-	active, err := rt.ResolveActive(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("%s", i18n.T(cfg.Locale, "err.runtime_not_installed"))
-	}
-	return reims.NewClient(cfg, *active), nil
-}
-
-func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
+func (a *App) listVMsInternal(ctx context.Context) ([]driver.VMListItem, error) {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
 	if svc != nil {
 		vms, err := svc.List(ctx)
-		out := make([]reims.VMListItem, 0, len(vms))
+		out := make([]driver.VMListItem, 0, len(vms))
 		for _, vm := range vms {
-			out = append(out, reims.VMListItem{Name: vm.Name, DriverID: vm.DriverID, Dir: vm.Directory, PID: vm.PID, State: vm.State})
+			out = append(out, driver.VMListItem{Name: vm.Name, DriverID: vm.DriverID, Dir: vm.Directory, PID: vm.PID, State: vm.State})
 		}
 		return out, err
 	}
@@ -521,7 +497,7 @@ const qemuImage = "qemu-system-x86_64.exe"
 // down, QEMU quit or crashed) shows as stopped at once instead of at the next
 // steady poll. watched holds the PIDs being waited on; PIDs no longer running
 // are dropped so a reused PID is watched again.
-func watchExits(ctx context.Context, vms []reims.VMListItem, watched map[int]bool, onExit func()) {
+func watchExits(ctx context.Context, vms []driver.VMListItem, watched map[int]bool, onExit func()) {
 	running := make(map[int]bool, len(vms))
 	for _, vm := range vms {
 		if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
@@ -546,7 +522,7 @@ func watchExits(ctx context.Context, vms []reims.VMListItem, watched map[int]boo
 	}
 }
 
-func prunePinnedPIDs(pinned map[int]bool, vms []reims.VMListItem) {
+func prunePinnedPIDs(pinned map[int]bool, vms []driver.VMListItem) {
 	running := make(map[int]struct{}, len(vms))
 	for _, vm := range vms {
 		if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
@@ -563,10 +539,10 @@ func prunePinnedPIDs(pinned map[int]bool, vms []reims.VMListItem) {
 // polledVMs returns the list pollVMs saw last if it is at most polledMaxAge
 // old, so per-VM samplers (stats, thumbnails, heartbeats) don't each spawn
 // their own `reims-ctl list`. A stale or missing poll falls back to one.
-func (a *App) polledVMs(ctx context.Context) ([]reims.VMListItem, error) {
+func (a *App) polledVMs(ctx context.Context) ([]driver.VMListItem, error) {
 	a.mu.Lock()
 	if !a.lastVMsAt.IsZero() && time.Since(a.lastVMsAt) <= polledMaxAge {
-		vms := append([]reims.VMListItem(nil), a.lastVMs...)
+		vms := append([]driver.VMListItem(nil), a.lastVMs...)
 		a.mu.Unlock()
 		return vms, nil
 	}
@@ -575,23 +551,23 @@ func (a *App) polledVMs(ctx context.Context) ([]reims.VMListItem, error) {
 }
 
 // polledVM looks name up in polledVMs.
-func (a *App) polledVM(name string) (reims.VMListItem, bool) {
+func (a *App) polledVM(name string) (driver.VMListItem, bool) {
 	vms, err := a.polledVMs(context.Background())
 	if err != nil {
-		return reims.VMListItem{}, false
+		return driver.VMListItem{}, false
 	}
 	for _, vm := range vms {
 		if vm.Name == name {
 			return vm, true
 		}
 	}
-	return reims.VMListItem{}, false
+	return driver.VMListItem{}, false
 }
 
-func (a *App) polledVMForDriver(driverID, name string) (reims.VMListItem, bool) {
+func (a *App) polledVMForDriver(driverID, name string) (driver.VMListItem, bool) {
 	vms, err := a.polledVMs(context.Background())
 	if err != nil {
-		return reims.VMListItem{}, false
+		return driver.VMListItem{}, false
 	}
 	driverID = driver.CanonicalDriverID(driverID)
 	if driverID == "" {
@@ -602,7 +578,7 @@ func (a *App) polledVMForDriver(driverID, name string) (reims.VMListItem, bool) 
 			return vm, true
 		}
 	}
-	return reims.VMListItem{}, false
+	return driver.VMListItem{}, false
 }
 
 // wakePoll marks the polled list stale and runs pollVMs now. Call it after
@@ -624,33 +600,10 @@ type cachedDiskPath struct {
 	at   time.Time
 }
 
-const diskPathTTL = time.Minute
-
-// vmDiskPath resolves name's disk image path, reusing a recent answer. The
-// path only changes through `reims-ctl set`, so at worst the disk-usage
-// figure follows such a change a minute late.
-func (a *App) vmDiskPath(ctx context.Context, c *reims.Client, name string) string {
-	a.mu.Lock()
-	cur, ok := a.diskPaths[vmKey(name)]
-	a.mu.Unlock()
-	if ok && time.Since(cur.at) < diskPathTTL {
-		return cur.path
-	}
-	d, err := c.Show(ctx, name)
-	if err != nil {
-		return ""
-	}
-	path := resolveVMDiskPath(d)
-	a.mu.Lock()
-	a.diskPaths[vmKey(name)] = cachedDiskPath{path: path, at: time.Now()}
-	a.mu.Unlock()
-	return path
-}
-
 func (a *App) emitVMLog(name, line string) { a.emitLog(vmKey(name), line) }
 
 func (a *App) emitLog(source, line string) {
-	redacted := redact.Line(line)
+	redacted := host.RedactLine(line)
 	ts := time.Now().Format("15:04:05")
 	a.mu.Lock()
 	a.recentLogs = append(a.recentLogs, fmt.Sprintf("%s [%s] %s", ts, source, redacted))
@@ -734,50 +687,6 @@ func (a *App) GetState() AppState {
 		EffectiveLocale:     string(i18n.EffectiveLocale(cfgCopy.Locale)),
 		MissingFontHint:     host.CheckMissingLocaleFontsForUI(string(i18n.EffectiveLocale(cfgCopy.Locale)), i18n.EffectiveLocale(cfgCopy.Locale)),
 	}
-}
-
-func (a *App) getVMDetailLegacy(name string) (reims.VMDetail, error) {
-	c, err := a.client()
-	if err != nil {
-		return reims.VMDetail{}, err
-	}
-	d, err := c.Show(context.Background(), name)
-	if err != nil {
-		return d, err
-	}
-	d.RecoveryMode = isRecoveryModeActive(d)
-	a.populateGuestToolsDetail(&d)
-	a.populateGuestLangDetail(&d)
-	return d, nil
-}
-
-func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
-	a.mu.Lock()
-	svc := a.lifecycleSvc
-	a.mu.Unlock()
-	if svc == nil {
-		return a.getVMDetailLegacy(name)
-	}
-	vm, err := a.GetVMInfo("", name)
-	if err != nil {
-		return reims.VMDetail{}, err
-	}
-	if vm.DriverID != driver.BuiltinReimsMacOSDriverID {
-		return reims.VMDetail{}, fmt.Errorf("VM %q belongs to driver %q, not the macOS detail adapter", name, vm.DriverID)
-	}
-	raw, err := json.Marshal(vm.DriverData)
-	if err != nil {
-		return reims.VMDetail{}, err
-	}
-	var d reims.VMDetail
-	if err := json.Unmarshal(raw, &d); err != nil {
-		return reims.VMDetail{}, err
-	}
-	d.Name, d.Directory, d.State = vm.Name, vm.Directory, vm.State
-	d.RecoveryMode = isRecoveryModeActive(d)
-	a.populateGuestToolsDetail(&d)
-	a.populateGuestLangDetail(&d)
-	return d, nil
 }
 
 func (a *App) SetLocale(raw string) error {
@@ -869,7 +778,7 @@ func (a *App) startTray() {
 		GetSnapshot: func() tray.Snapshot {
 			a.mu.Lock()
 			loc := a.cfg.Locale
-			cached := append([]reims.VMListItem(nil), a.lastVMs...)
+			cached := append([]driver.VMListItem(nil), a.lastVMs...)
 			transitions := make(map[string]string, len(a.transitions))
 			for k, v := range a.transitions {
 				transitions[k] = v
@@ -1134,609 +1043,4 @@ func (a *App) RemoveRuntime(commit string) error {
 		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
 	}
 	return nil
-}
-
-func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
-	a.mu.Lock()
-	root := a.cfg.DataRoot
-	loc := i18n.EffectiveLocale(a.cfg.Locale)
-	a.mu.Unlock()
-	issues := reims.ValidateCreateLocalized(opts, host.Inspect(root), loc)
-	// reims-ctl refuses a name already registered; say so before the create runs.
-	if vms, err := a.listVMsInternal(context.Background()); err == nil {
-		for _, vm := range vms {
-			if strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
-				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: i18n.T(loc, "validate.name_taken", vm.Name)})
-				break
-			}
-		}
-	}
-	return issues
-}
-
-func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
-	return reims.PreviewCreateCommand(opts)
-}
-
-func (a *App) CreateVM(opts reims.CreateOpts) error {
-	if err := a.requireWritableDataRoot(); err != nil {
-		return err
-	}
-	return a.createVMFlow(opts)
-}
-
-func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
-	cur, err := a.GetVMDetail(opts.Name)
-	if err != nil {
-		return nil, err
-	}
-	a.mu.Lock()
-	root := a.cfg.DataRoot
-	loc := a.cfg.Locale
-	a.mu.Unlock()
-	return reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc), nil
-}
-
-func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
-	cur, err := a.GetVMDetail(opts.Name)
-	if err != nil {
-		return err
-	}
-	a.mu.Lock()
-	root := a.cfg.DataRoot
-	loc := a.cfg.Locale
-	a.mu.Unlock()
-	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
-		return fmt.Errorf("%s", issues[0].Message)
-	}
-	w := vmstart.LineWriter(func(line string) { a.emitVMLog(opts.Name, line) })
-	a.mu.Lock()
-	svc := a.lifecycleSvc
-	a.mu.Unlock()
-	guestLangChanged := strings.TrimSpace(opts.GuestLang) != "" && strings.TrimSpace(opts.GuestLang) != cur.GuestLang
-	if svc != nil {
-		raw, _ := json.Marshal(opts)
-		var changes map[string]any
-		_ = json.Unmarshal(raw, &changes)
-		if err := svc.Set(context.Background(), driver.NewVMRef("", opts.Name), changes, w, w); err != nil {
-			a.emitVMLog(opts.Name, "Set error: "+err.Error())
-			return err
-		}
-	} else {
-		c, err := a.client()
-		if err != nil {
-			return err
-		}
-		if reims.HasCtlSetChanges(opts) {
-			if err := c.Set(context.Background(), opts, w, w); err != nil {
-				a.emitVMLog(opts.Name, "Set error: "+err.Error())
-				return err
-			}
-		}
-		if guestLangChanged {
-			prep, err := a.prep(opts.Name)
-			if err == nil {
-				err = prep.ApplyGuestLang(context.Background(), cur.Directory, opts.GuestLang, cur.State == "running")
-			}
-			if err != nil {
-				a.emitVMLog(opts.Name, "Guest language error: "+err.Error())
-				return err
-			}
-		} else if cur.State != "running" && opts.Graphics != "" && opts.Graphics != cur.Graphics {
-			if prep, err := a.prep(opts.Name); err == nil {
-				prep.ReplayGuestLang(context.Background(), cur.Directory)
-			}
-		}
-	}
-	if cur.State == "running" {
-		var diffs []PendingChange
-		if opts.CPUs > 0 && opts.CPUs != cur.CPUs {
-			diffs = append(diffs, PendingChange{Field: "cpus", From: fmt.Sprintf("%d", cur.CPUs), To: fmt.Sprintf("%d", opts.CPUs)})
-		}
-		if opts.Memory != "" && !strings.EqualFold(opts.Memory, cur.Memory) {
-			diffs = append(diffs, PendingChange{Field: "memory", From: cur.Memory, To: opts.Memory})
-		}
-		if opts.Resolution != "" && opts.Resolution != cur.Resolution {
-			diffs = append(diffs, PendingChange{Field: "resolution", From: cur.Resolution, To: opts.Resolution})
-		}
-		if opts.GPU != "" && opts.GPU != cur.GPU {
-			diffs = append(diffs, PendingChange{Field: "gpu", From: cur.GPU, To: opts.GPU})
-		}
-		if opts.Displays > 0 && opts.Displays != cur.Displays {
-			diffs = append(diffs, PendingChange{Field: "displays", From: fmt.Sprintf("%d", cur.Displays), To: fmt.Sprintf("%d", opts.Displays)})
-		}
-		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
-			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
-		}
-		if opts.Audio != nil && *opts.Audio != cur.Audio {
-			diffs = append(diffs, PendingChange{Field: "audio", From: fmt.Sprintf("%v", cur.Audio), To: fmt.Sprintf("%v", *opts.Audio)})
-		}
-		if opts.AudioBackend != "" && opts.AudioBackend != cur.AudioBackend {
-			from := cur.AudioBackend
-			if from == "" {
-				from = "auto"
-			}
-			diffs = append(diffs, PendingChange{Field: "audio_backend", From: from, To: opts.AudioBackend})
-		}
-		if guestLangChanged {
-			from := cur.GuestLang
-			if from == "" {
-				from = "en-US:0"
-			}
-			diffs = append(diffs, PendingChange{Field: "guest_lang", From: from, To: strings.TrimSpace(opts.GuestLang)})
-		}
-		if len(diffs) > 0 {
-			a.mu.Lock()
-			a.pendingChanges[vmKey(opts.Name)] = append(a.pendingChanges[vmKey(opts.Name)], diffs...)
-			a.mu.Unlock()
-		}
-	}
-	a.emitVMLog(opts.Name, "Updated VM settings for "+opts.Name)
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	return nil
-}
-
-const (
-	vmExitWaitTimeout          = 12 * time.Second
-	vmMemoryReclaimWaitTimeout = 15 * time.Second
-)
-
-func (a *App) cachedVMPID(name string) int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, vm := range a.lastVMs {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			return *vm.PID
-		}
-	}
-	return 0
-}
-
-func (a *App) waitForVMProcessExit(ctx context.Context, pid int, timeout time.Duration) {
-	if pid <= 0 || timeout <= 0 {
-		return
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	_ = host.WaitProcessExit(waitCtx, uint32(pid), qemuImage)
-}
-
-func (a *App) waitForCommitMemoryReclaim(ctx context.Context, c *reims.Client, name, logPrefix string) {
-	if ctx.Err() != nil || c == nil {
-		return
-	}
-	detail, err := c.Show(ctx, name)
-	if err != nil || detail.Memory == "" {
-		return
-	}
-	vmstart.WaitForCommitMemory(ctx, detail.Memory, vmMemoryReclaimWaitTimeout, func(availGB, neededGB float64) {
-		a.emitVMLog(name, fmt.Sprintf("%s: waiting for Windows to release VM memory (available %.1f GB, need %.1f GB)...", logPrefix, availGB, neededGB))
-	})
-}
-
-func (a *App) cancelRebootWatcher(name string) { a.cancelRebootWatcherKey(vmKey(name)) }
-
-func (a *App) cancelRebootWatcherKey(key string) {
-	a.mu.Lock()
-	if entry, ok := a.rebootWatchers[key]; ok {
-		entry.cancel()
-		delete(a.rebootWatchers, key)
-	}
-	a.mu.Unlock()
-}
-
-func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
-	a.cancelRebootWatcher(name)
-	baseCtx := a.ctx
-	if baseCtx == nil {
-		baseCtx = context.Background()
-	}
-	watchCtx, cancel := context.WithCancel(baseCtx)
-	a.mu.Lock()
-	a.nextWatcherID++
-	myID := a.nextWatcherID
-	a.rebootWatchers[vmKey(name)] = rebootWatcherEntry{id: myID, cancel: cancel}
-	a.mu.Unlock()
-
-	go func() {
-		defer func() {
-			cancel()
-			a.mu.Lock()
-			if cur, ok := a.rebootWatchers[vmKey(name)]; ok && cur.id == myID {
-				delete(a.rebootWatchers, vmKey(name))
-			}
-			a.mu.Unlock()
-		}()
-
-		reason, err := qmp.WatchShutdownReason(watchCtx, qmpAddr)
-		if err != nil {
-			if watchCtx.Err() == nil {
-				a.emitVMLog(name, "Win10 WHPX cold-reboot monitor disconnected: "+err.Error())
-			}
-			return
-		}
-		if reason != "guest-reset" {
-			if reason != "" {
-				a.emitVMLog(name, "Win10 WHPX cold-reboot: VM exited ("+reason+"), not restarting")
-			}
-			return
-		}
-		a.mu.Lock()
-		tr := a.transitions[vmKey(name)]
-		a.mu.Unlock()
-		if tr == "stopping" {
-			return
-		}
-
-		a.emitVMLog(name, "Win10 WHPX cold-reboot: guest requested reboot (guest-reset), restarting in a fresh Hyper-V partition...")
-		oldPID := a.cachedVMPID(name)
-		c, err := a.client()
-		if err != nil {
-			a.emitVMLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
-			return
-		}
-		// Wait for QEMU to finish exiting cleanly under -no-reboot. Wait on the
-		// OS process handle when known so we don't race against QEMU teardown
-		// even if `reims-ctl list` reports stopped early.
-		deadline := time.Now().Add(vmExitWaitTimeout)
-		waitedPID := 0
-		if oldPID > 0 {
-			a.waitForVMProcessExit(watchCtx, oldPID, time.Until(deadline))
-			waitedPID = oldPID
-		}
-		for time.Now().Before(deadline) {
-			if watchCtx.Err() != nil {
-				return
-			}
-			vms, err := c.List(watchCtx)
-			if err == nil {
-				stopped := false
-				for _, vm := range vms {
-					if vm.Name != name {
-						continue
-					}
-					if vm.PID != nil && *vm.PID > 0 && oldPID == 0 {
-						oldPID = *vm.PID
-					}
-					if vm.State == "stopped" {
-						stopped = true
-					}
-					break
-				}
-				if stopped {
-					break
-				}
-				if oldPID > 0 && oldPID != waitedPID {
-					a.waitForVMProcessExit(watchCtx, oldPID, time.Until(deadline))
-					waitedPID = oldPID
-					continue
-				}
-			}
-			select {
-			case <-watchCtx.Done():
-				return
-			case <-time.After(300 * time.Millisecond):
-			}
-		}
-		if oldPID > 0 && oldPID != waitedPID {
-			a.waitForVMProcessExit(watchCtx, oldPID, time.Until(deadline))
-		}
-		if watchCtx.Err() != nil {
-			return
-		}
-		a.waitForCommitMemoryReclaim(watchCtx, c, name, "Win10 WHPX cold-reboot")
-		if watchCtx.Err() != nil {
-			return
-		}
-		if err := a.StartVM(name); err != nil {
-			a.emitVMLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
-		}
-	}()
-}
-
-// stripLegacyManagedExtraArgs removes reims-go internally managed QEMU arg
-// fragments (reimstools, reimshelp, and legacy managed Win10 QMP targets)
-// before ledger reconciliation so pre-plugin VMs and out-of-band helpers never
-// produce duplicate QEMU device IDs on upgrade.
-func stripLegacyManagedExtraArgs(extraArgs string) string {
-	s := reims.StripGuestToolsArgs(extraArgs)
-	s = reims.StripOfflineHelperArgs(s)
-	s = qmp.StripLegacyWin10RebootArgs(s)
-	return strings.TrimSpace(s)
-}
-
-func (a *App) startVMLegacy(name string) error {
-	if err := a.requireWritableDataRoot(); err != nil {
-		return err
-	}
-	prep, err := a.prep(name)
-	if err != nil {
-		return err
-	}
-	c := prep.Client
-	a.mu.Lock()
-	root := a.cfg.DataRoot
-	tmpDir := a.cfg.TempDir()
-	a.mu.Unlock()
-	rep := host.Inspect(root)
-	if err := prep.CheckWHPX(rep); err != nil {
-		a.emitVMLog(name, "Start refused: "+err.Error())
-		return err
-	}
-	curDetail, _ := c.Show(context.Background(), name)
-	if err := prep.CheckMemory(curDetail.Memory, rep); err != nil {
-		a.emitVMLog(name, "Start refused: "+err.Error())
-		return err
-	}
-	a.cancelRebootWatcher(name)
-
-	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.mu.Unlock()
-	var qmpAddr string
-	if mgr != nil {
-		// Unified plugin-kernel start pipeline (§4.4): collect all vm.beforeStart
-		// intents (builtin + L1 rule hooks + L3 code hooks) and write merged
-		// extra-args via AT MOST ONE `reims-ctl set --extra-args` call.
-		rtCaps := prep.Runtime.Manifest.EffectiveCapabilities()
-		intents, blockErr := mgr.Registry().Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
-			VMName:        name,
-			VMDir:         curDetail.Directory,
-			DriverID:      builtin.IDDriverReimsMacOS,
-			ExtraArgs:     curDetail.ExtraArgs,
-			HasInstaller:  curDetail.HasInstaller,
-			InstallerPath: curDetail.InstallerPath,
-			RuntimeKind:   prep.Runtime.Manifest.EffectiveKind(),
-			RuntimeCaps:   rtCaps,
-			HostFacts:     buildHostFacts(rep, rtCaps),
-			VMCaps:        macosdriver.ReimsMacOSCapabilities,
-			State:         curDetail.State,
-		})
-		if blockErr != nil {
-			a.emitVMLog(name, "Start blocked: "+blockErr.Error())
-			return blockErr
-		}
-		ledger, ledgerErr := plugin.LoadArgLedger(curDetail.Directory)
-		if ledgerErr != nil {
-			a.emitVMLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
-			ledger = &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
-		}
-		// Fragments written before the builtins were merged into the core
-		// belong to the core now; carry them instead of re-adding them.
-		guest.MigrateLedger(ledger)
-		// Adopt/strip pre-ledger or out-of-band managed fragments before reconciling
-		// so upgrading existing VMs never duplicates QEMU device IDs (B1).
-		// BeforeStartPayload above already saw the original curDetail.ExtraArgs.
-		baseExtraArgs := stripLegacyManagedExtraArgs(curDetail.ExtraArgs)
-		reconciled := plugin.ReconcileStartIntents(baseExtraArgs, ledger, mgr.Registry().ActivePluginIDs(), intents)
-		reconciled.Changed = strings.TrimSpace(curDetail.ExtraArgs) != reconciled.ExtraArgs
-		for _, warn := range reconciled.Warnings {
-			a.emitVMLog(name, "[plugin] "+warn)
-		}
-		if len(reconciled.Env) > 0 {
-			c.Env = append(c.Env, reconciled.Env...)
-		}
-		if reconciled.Changed {
-			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &reconciled.ExtraArgs}, io.Discard, io.Discard); err != nil {
-				a.emitVMLog(name, "Warning: could not apply reconciled start extra-args: "+err.Error())
-			} else {
-				curDetail.ExtraArgs = reconciled.ExtraArgs
-				_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
-			}
-		} else {
-			_ = plugin.SaveArgLedger(curDetail.Directory, ledger)
-		}
-		for _, act := range reconciled.PostStart {
-			if act.Kind == "qmp.watch_cold_reboot" {
-				if addr, ok := act.Params["qmp_addr"].(string); ok && addr != "" {
-					qmpAddr = addr
-				}
-			}
-		}
-	} else {
-		a.syncGuestTools(c, name, &curDetail)
-		if prep.Runtime.Manifest.HasCapability("win32-unicode-input") {
-			if env := a.inputBridgeEnv(name, curDetail.Directory); len(env) > 0 {
-				c.Env = append(c.Env, env...)
-			}
-		}
-		prep.Prepare(context.Background(), name, rep, &curDetail)
-		if rep.NeedsColdRebootWorkaround {
-			sockPath := qmp.RebootSocketPath(curDetail.Directory, tmpDir, name)
-			_ = os.MkdirAll(filepath.Dir(sockPath), 0o755)
-			_ = os.Remove(sockPath)
-			merged := qmp.MergeWin10RebootUnixArgs(curDetail.ExtraArgs, sockPath)
-			if err := c.Set(context.Background(), reims.SetOpts{Name: name, ExtraArgs: &merged}, io.Discard, io.Discard); err != nil {
-				a.emitVMLog(name, "Win10 cold-reboot extra-args setup skipped: "+err.Error())
-			} else {
-				qmpAddr = "unix:" + sockPath
-				curDetail.ExtraArgs = merged
-			}
-		}
-	}
-
-	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
-		host.ShouldUseFixedGuestMode(curDetail.Borderless, curDetail.Resolution, rep.PrimaryDisplay) {
-		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
-	}
-
-	a.mu.Lock()
-	a.transitions[vmKey(name)] = "starting"
-	delete(a.pendingChanges, vmKey(name))
-	a.mu.Unlock()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-
-	startAt := time.Now()
-	a.emitStartSummary(name, curDetail, rep, qmpAddr)
-	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
-	a.emitVMLog(name, "Starting "+name+"...")
-	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
-		a.emitVMLog(name, msg)
-	}); err != nil {
-		a.mu.Lock()
-		delete(a.transitions, vmKey(name))
-		a.mu.Unlock()
-		a.emitVMLog(name, "Start error: "+err.Error())
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		return err
-	}
-	if qmpAddr != "" && mgr == nil {
-		a.watchWin10ColdReboot(name, qmpAddr)
-	}
-	if mgr != nil {
-		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{
-			VMName:   name,
-			VMDir:    curDetail.Directory,
-			DriverID: builtin.IDDriverReimsMacOS,
-			QMPAddr:  qmpAddr,
-		})
-	}
-	a.startVMMonitor(name, curDetail, startAt)
-	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	return nil
-}
-
-func (a *App) stopVMLegacy(name string, force bool) error {
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	a.cancelRebootWatcher(name)
-	stopVMMonitor(name)
-	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.transitions[vmKey(name)] = "stopping"
-	a.mu.Unlock()
-	if mgr != nil {
-		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMBeforeStop, plugin.VMEventPayload{
-			VMName:   name,
-			DriverID: builtin.IDDriverReimsMacOS,
-		})
-	}
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-
-	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
-	a.emitVMLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
-	if force {
-		err = c.StopForce(context.Background(), name, w, w)
-	} else {
-		err = c.Stop(context.Background(), name, w, w)
-	}
-	if err != nil {
-		a.mu.Lock()
-		delete(a.transitions, vmKey(name))
-		a.mu.Unlock()
-		a.emitVMLog(name, "Stop error: "+err.Error())
-		return err
-	}
-	a.mu.Lock()
-	delete(a.pendingChanges, vmKey(name))
-	a.mu.Unlock()
-	if mgr != nil {
-		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStop, plugin.VMEventPayload{
-			VMName:   name,
-			DriverID: builtin.IDDriverReimsMacOS,
-		})
-	}
-	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	return nil
-}
-
-func (a *App) RestartVM(name string) error { return a.RestartVMWithDriver("", name) }
-
-func (a *App) restartVMLegacy(name string) (stopped bool, err error) {
-	oldPID := a.cachedVMPID(name)
-	if err := a.StopVM(name, false); err != nil {
-		return false, err
-	}
-	ctx := a.baseCtx()
-	a.waitForVMProcessExit(ctx, oldPID, vmExitWaitTimeout)
-	if c, err := a.client(); err == nil {
-		a.waitForCommitMemoryReclaim(ctx, c, name, "Restart")
-	}
-	if err := ctx.Err(); err != nil {
-		return true, err
-	}
-	return true, a.StartVM(name)
-}
-
-func (a *App) ejectInstallerLegacy(name string) error {
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
-	a.emitVMLog(name, "Ejecting installer from "+name+"...")
-	if err := c.Eject(context.Background(), name, w, w); err != nil {
-		a.emitVMLog(name, "Eject error: "+err.Error())
-		return err
-	}
-	a.emitVMLog(name, "Installer ejected.")
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	return nil
-}
-
-func (a *App) deleteVMLegacy(name string, keepFiles bool) error {
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	a.cancelRebootWatcher(name)
-	stopVMMonitor(name)
-	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
-	a.emitVMLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
-	if err := c.Delete(context.Background(), name, keepFiles, w, w); err != nil {
-		a.emitVMLog(name, "Delete error: "+err.Error())
-		return err
-	}
-	a.mu.Lock()
-	delete(a.pendingChanges, vmKey(name))
-	delete(a.transitions, vmKey(name))
-	delete(a.diskPaths, vmKey(name))
-	delete(a.procSamples, vmKey(name))
-	gt := a.guestTools
-	a.mu.Unlock()
-	releaseVMTyping(name)
-	releaseVMThumbnail(name)
-	if gt != nil {
-		gt.UnregisterVM(name)
-	}
-	a.mu.Lock()
-	delMgr := a.pluginMgr
-	a.mu.Unlock()
-	if delMgr != nil {
-		delMgr.Registry().Hooks().DispatchObserve(plugin.EventVMDeleted, plugin.VMEventPayload{
-			VMName:   name,
-			DriverID: builtin.IDDriverReimsMacOS,
-		})
-	}
-	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	return nil
-}
-
-// OpenVMFolder shows the VM's directory in File Explorer.
-func (a *App) OpenVMFolder(name string) error {
-	d, err := a.GetVMDetail(name)
-	if err != nil {
-		return err
-	}
-	if d.Directory == "" {
-		return fmt.Errorf("VM %s has no directory", name)
-	}
-	return host.OpenFolder(d.Directory)
-}
-
-func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
-	return a.ReadVMLogsWithDriver("", name, serial)
-}
-
-func (a *App) readVMLogsLegacy(name string, serial bool) (string, error) {
-	c, err := a.client()
-	if err != nil {
-		return "", err
-	}
-	return c.ReadLogs(context.Background(), name, serial)
 }

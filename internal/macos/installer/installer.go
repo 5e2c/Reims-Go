@@ -34,6 +34,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/filelock"
+	"github.com/Nwflower/reims-go/internal/host"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -257,7 +258,7 @@ func (c *Client) DownloadOnline(ctx context.Context, version string, onUpdate fu
 
 // WaitingNote is reported once while another download holds the installers
 // directory lock.
-const WaitingNote = "waiting for another download of a macOS installer to end"
+const WaitingNote = host.WaitingNote
 
 const waitingNote = WaitingNote
 

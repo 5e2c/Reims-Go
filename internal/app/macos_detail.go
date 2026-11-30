@@ -1,0 +1,96 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
+)
+
+func resolveVMDiskPath(d reims.VMDetail) string {
+	raw := strings.TrimSpace(d.Disk)
+	if idx := strings.Index(raw, " ("); idx > 0 {
+		raw = strings.TrimSpace(raw[:idx])
+	}
+	if raw != "" {
+		if filepath.IsAbs(raw) {
+			return raw
+		}
+		if d.Directory != "" {
+			return filepath.Join(d.Directory, raw)
+		}
+	}
+	if d.Directory != "" {
+		return filepath.Join(d.Directory, "disk.qcow2")
+	}
+	return ""
+}
+
+// macOSDetailFromVMInfo is the native UI adapter for the built-in macOS driver.
+func macOSDetailFromVMInfo(vm driver.VMInfo) (reims.VMDetail, error) {
+	raw, err := json.Marshal(vm.DriverData)
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	var detail reims.VMDetail
+	if err := json.Unmarshal(raw, &detail); err != nil {
+		return reims.VMDetail{}, err
+	}
+	detail.Name, detail.Directory, detail.State = vm.Name, vm.Directory, vm.State
+	return detail, nil
+}
+
+func vmInfoFromMacOSDetail(detail reims.VMDetail) driver.VMInfo {
+	raw, _ := json.Marshal(detail)
+	var data map[string]any
+	_ = json.Unmarshal(raw, &data)
+	return driver.VMInfo{Name: detail.Name, DriverID: driver.BuiltinReimsMacOSDriverID, State: detail.State, CPUs: detail.CPUs, Memory: detail.Memory, DiskSummary: detail.Disk, DiskPath: resolveVMDiskPath(detail), Directory: detail.Directory, Network: detail.Network, SSHPort: detail.SSHPort, DriverData: data}
+}
+
+func (a *App) getVMDetailLegacy(name string) (reims.VMDetail, error) {
+	c, err := a.client()
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	d, err := c.Show(context.Background(), name)
+	if err != nil {
+		return d, err
+	}
+	d.RecoveryMode = isRecoveryModeActive(d)
+	a.populateGuestToolsDetail(&d)
+	a.populateGuestLangDetail(&d)
+	return d, nil
+}
+
+func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.getVMDetailLegacy(name)
+	}
+	vm, err := a.GetVMInfo("", name)
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	if vm.DriverID != driver.BuiltinReimsMacOSDriverID {
+		return reims.VMDetail{}, fmt.Errorf("VM %q belongs to driver %q, not the macOS detail adapter", name, vm.DriverID)
+	}
+	raw, err := json.Marshal(vm.DriverData)
+	if err != nil {
+		return reims.VMDetail{}, err
+	}
+	var d reims.VMDetail
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return reims.VMDetail{}, err
+	}
+	d.Name, d.Directory, d.State = vm.Name, vm.Directory, vm.State
+	d.RecoveryMode = isRecoveryModeActive(d)
+	a.populateGuestToolsDetail(&d)
+	a.populateGuestLangDetail(&d)
+	return d, nil
+}

@@ -17,14 +17,14 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/Nwflower/reims-go/internal/fetch"
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/netproxy"
 	"github.com/Nwflower/reims-go/internal/selfupdate"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
-// appUpdateTaskKind is the task kind the frontend watches for update progress.
+// appUpdateTaskKind is the task kind the frontend watches for update host.
 const appUpdateTaskKind = "app-update"
 
 // appUpdateReady is the verified download InstallAppUpdate swaps in.
@@ -99,8 +99,8 @@ func (a *App) DownloadAppUpdate() (string, error) {
 	go func() {
 		defer cancel()
 		path, sum, err := downloadAppUpdate(ctx, info, appUpdateDir(dataRoot), func(done, total int64) {
-			tasks.update(id, installer.Update{
-				Kind: installer.KindProgress, Step: "downloading " + info.AssetName,
+			tasks.update(id, host.Update{
+				Kind: host.KindProgress, Step: "downloading " + info.AssetName,
 				Done: done, Total: total, Percent: percent(done, total),
 			})
 		})

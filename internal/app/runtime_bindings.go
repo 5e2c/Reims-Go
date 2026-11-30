@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/macos/installer"
+	"github.com/Nwflower/reims-go/internal/host"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -132,7 +132,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 	src := rt.DefaultSource()
 	step := func(msg string) {
 		a.emitLog("runtime", msg)
-		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: msg, Percent: -1})
+		tasks.update(taskID, host.Update{Kind: host.KindStep, Message: msg, Percent: -1})
 	}
 	step("Looking up runtime releases")
 	// An explicit commit may be an alpha even on the stable channel: the
@@ -149,8 +149,8 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 	if !rt.IsInstalled(cfg, r.Commit) {
 		step("Downloading runtime " + r.Commit)
 		path, err := src.Download(ctx, *r, rt.DownloadsDir(cfg), func(done, total int64) {
-			tasks.update(taskID, installer.Update{
-				Kind: installer.KindProgress, Step: "downloading runtime " + r.Commit,
+			tasks.update(taskID, host.Update{
+				Kind: host.KindProgress, Step: "downloading runtime " + r.Commit,
 				Done: done, Total: total, Percent: percent(done, total),
 			})
 		})

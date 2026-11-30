@@ -22,7 +22,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
-	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 	"github.com/Nwflower/reims-go/internal/vmstart"
@@ -70,7 +69,7 @@ func (a *App) initPlugins() {
 		DataRoot:    dataRoot,
 		HostVersion: version.Version,
 		SafeMode:    safeMode,
-		RedactFn:    redact.Text,
+		RedactFn:    host.RedactText,
 		LocaleFn:    a.locale,
 		Logger: func(source, line string) {
 			a.emitLog(source, line)
@@ -550,7 +549,7 @@ func (a *App) collectPluginDiagnostics(ctx context.Context, vmName string) []plu
 	if mgr == nil {
 		return nil
 	}
-	return mgr.Registry().CollectDiagnostics(ctx, vmName, redact.Text)
+	return mgr.Registry().CollectDiagnostics(ctx, vmName, host.RedactText)
 }
 
 func buildHostFacts(rep host.Report, rtCaps []string) map[string]any {
@@ -868,7 +867,7 @@ func (a *App) ReadPluginLog(pluginID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return redact.Text(string(raw)), nil
+	return host.RedactText(string(raw)), nil
 }
 
 func (a *App) DoctorPlugin(pluginID string) []plugin.DoctorFinding {

@@ -47,7 +47,7 @@ func TestInstallGuideFollowsPluginSwitch(t *testing.T) {
 	a := &App{
 		cfg:       cfg,
 		pluginMgr: mgr,
-		themeMode: installguide.ThemeDark,
+		themeMode: "dark",
 		pollWake:  make(chan struct{}, 1),
 	}
 
