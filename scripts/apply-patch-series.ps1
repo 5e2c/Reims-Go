@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Apply the patch queue in patches/series.txt to an upstream reims-vgpu checkout.
+    Apply the patch queue in patches/series.txt to the checked-out upstream sources.
 
 .DESCRIPTION
     For each patch, in series order:
@@ -16,18 +16,24 @@
     was really applied, AGENTS.md rule 5) and report merged or conflicting patches.
 
 .EXAMPLE
-    pwsh -File scripts/apply-patch-series.ps1 -ReimsRepo $env:RUNNER_TEMP\reims-vgpu -ResultFile patches.json
+    pwsh -File scripts/apply-patch-series.ps1 -ReimsRepo $env:RUNNER_TEMP\reims-vgpu -UtilRepo $env:RUNNER_TEMP\reims-util -ResultFile patches.json
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$ReimsRepo,
-    [string]$ResultFile = ''
+    [string]$ResultFile = '',
+    [string]$UtilRepo = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot   = Split-Path -Parent $PSScriptRoot
 $patchesDir = Join-Path $repoRoot 'patches'
+$repositories = @{
+    'reims-vgpu' = $ReimsRepo
+    'vendor/qemu' = Join-Path $ReimsRepo 'vendor\qemu'
+    'reims-util' = $UtilRepo
+}
 
 function Read-PatchSeries {
     $series = Join-Path $patchesDir 'series.txt'
@@ -35,7 +41,7 @@ function Read-PatchSeries {
         $t = $line.Trim()
         if (-not $t -or $t.StartsWith('#')) { continue }
         $parts = $t -split '\s+'
-        if ($parts.Count -ne 2 -or $parts[0] -notin @('reims-vgpu', 'vendor/qemu')) {
+        if ($parts.Count -ne 2 -or -not $repositories.ContainsKey($parts[0])) {
             throw "Bad line in patches/series.txt: '$line'"
         }
         [pscustomobject]@{ Target = $parts[0]; Name = $parts[1] }
@@ -49,17 +55,22 @@ function Save-Result {
     }
 }
 
-foreach ($p in Read-PatchSeries) {
+$series = @(Read-PatchSeries)
+if (-not $UtilRepo -and $series.Target -contains 'reims-util') {
+    throw 'Pass -UtilRepo with a checkout at the reims-util revision pinned by reims-ctl.'
+}
+
+foreach ($p in $series) {
     $file = Join-Path $patchesDir $p.Name
     if (-not (Test-Path -LiteralPath $file)) { throw "Patch listed in series.txt is missing: $file" }
-    $dir = if ($p.Target -eq 'vendor/qemu') { Join-Path $ReimsRepo 'vendor\qemu' } else { $ReimsRepo }
+    $dir = $repositories[$p.Target]
     # git -C into a missing or uninitialised submodule falls back to the outer
     # repository, where "git apply" silently skips paths outside the current
     # directory and reports success. Require $dir to be its own work tree.
     $top = (& git -C $dir rev-parse --show-toplevel 2>$null)
     if ($LASTEXITCODE -ne 0 -or -not $top -or
         [IO.Path]::GetFullPath($top.Trim()).TrimEnd([char[]]'\/') -ne [IO.Path]::GetFullPath($dir).TrimEnd([char[]]'\/')) {
-        throw "$dir is not a checked-out git work tree (is the vendor/qemu submodule initialised?)"
+        throw "$dir is not a checked-out git work tree for $($p.Target)"
     }
 
     & git -C $dir apply --check $file 2>$null

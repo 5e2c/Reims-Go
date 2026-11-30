@@ -132,6 +132,16 @@ jobs:
           git -C $work submodule update --init --depth 1 vendor/qemu
           if ($LASTEXITCODE) { git -C $work submodule update --init vendor/qemu }
           if ($LASTEXITCODE) { throw 'vendor/qemu submodule failed' }
+          $utilRepo = Join-Path $env:RUNNER_TEMP 'reims-util'
+          $utilPin = Get-Content -Raw -LiteralPath (Join-Path $work 'crates/reims-ctl/src/reims_util.rs')
+          if ($utilPin -notmatch 'pub const REV: &str = "([0-9a-f]{40})"') { throw 'reims-util REV not found' }
+          $utilRev = $Matches[1]
+          git init -q $utilRepo
+          if ($LASTEXITCODE) { throw 'reims-util init failed' }
+          git -C $utilRepo fetch -q --depth 1 https://github.com/steelbrain/reims-util.git $utilRev
+          if ($LASTEXITCODE) { throw 'reims-util fetch failed' }
+          git -C $utilRepo checkout -q --detach FETCH_HEAD
+          if ($LASTEXITCODE) { throw 'reims-util checkout failed' }
           $short = (git -C $work rev-parse --short=7 HEAD).Trim()
           $releaseId = "$short${{ needs.resolve.outputs.suffix }}"
           "short=$short" >> $env:GITHUB_OUTPUT
@@ -141,7 +151,7 @@ jobs:
           # conflict without touching the patch (AGENTS.md rule 4).
           $resultFile = Join-Path $env:RUNNER_TEMP 'patches.json'
           try {
-            pwsh -NoProfile -File scripts/apply-patch-series.ps1 -ReimsRepo $work -ResultFile $resultFile
+            pwsh -NoProfile -File scripts/apply-patch-series.ps1 -ReimsRepo $work -UtilRepo $utilRepo -ResultFile $resultFile
             $ok = $LASTEXITCODE -eq 0
           } finally {
             if (Test-Path $resultFile) {
@@ -154,6 +164,7 @@ jobs:
           }
           if (-not $ok) { throw 'patch queue does not apply' }
           "UPSTREAM_DIR=$work" >> $env:GITHUB_ENV
+          "REIMS_UTIL_DIR=$utilRepo" >> $env:GITHUB_ENV
           "SHORT_COMMIT=$short" >> $env:GITHUB_ENV
           "RELEASE_ID=$releaseId" >> $env:GITHUB_ENV
           "CARGO_HOME=$(Join-Path $env:RUNNER_TEMP 'cargo')" >> $env:GITHUB_ENV
@@ -169,6 +180,13 @@ jobs:
           cd "$(cygpath -u "$UPSTREAM_DIR")"
           # Upstream's own non-interactive CLANG64 build script.
           bash scripts/install-ctl.sh --yes
+          util_repo="$(cygpath -u "$REIMS_UTIL_DIR")"
+          if [[ -n "$(git -C "$util_repo" status --porcelain)" ]]; then
+            toolchain="$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' rust-toolchain.toml)"
+            export PATH="$(cygpath -u "$CARGO_HOME")/bin:$PATH"
+            CC=clang CXX=clang++ AR=llvm-ar cargo +"$toolchain-x86_64-pc-windows-gnullvm" install \
+              --locked --force --root "$CARGO_HOME" --path "$REIMS_UTIL_DIR"
+          fi
 
       - name: Package alpha runtime and source archives
         shell: pwsh
@@ -181,6 +199,7 @@ jobs:
           $applied = @($env:APPLIED_PATCHES -split ',' | Where-Object { $_ })
           & ./scripts/pack-runtime.ps1 `
             -ReimsRepo $env:UPSTREAM_DIR `
+            -UtilRepo $env:REIMS_UTIL_DIR `
             -CargoHome $env:CARGO_HOME `
             -QemuDir (Join-Path $env:XDG_DATA_HOME 'reims-ctl\qemu\current') `
             -Msys2 '${{ steps.msys2.outputs.msys2-location }}' `

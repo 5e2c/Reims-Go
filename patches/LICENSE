@@ -7,5 +7,5 @@ strict license compatibility with each target codebase:
 
 - `qemu-*.patch` (targeting `vendor/qemu` / QEMU) are licensed under
   **GPL-2.0-or-later**.
-- `reims-*.patch` (targeting `steelbrain/reims-vgpu` / `reims-ctl`) are
+- `reims-*.patch` (targeting `steelbrain/reims-vgpu` or `steelbrain/reims-util`) are
   dual-licensed under **GPL-2.0-or-later OR LGPL-3.0-or-later**.
