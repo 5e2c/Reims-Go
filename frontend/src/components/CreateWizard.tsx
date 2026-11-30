@@ -18,6 +18,8 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
+  fullscreenDisplayPresets,
+  FullscreenDisplayPreset,
   hidpiLooksLike,
   hostDisplayAdvice,
   hostDisplayDesc,
@@ -552,17 +554,22 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                 title={tr('resolution')}
                 disabled={opts.graphics !== 'reims-vgpu'}
                 reason={tr('gpuSvgaReason')}
-                desc={[hostDisplayDesc(host, tr), hostDisplayAdvice(host, tr)].filter(Boolean).join(' · ') || undefined}
+                desc={[hostDisplayDesc(host, tr), !opts.borderless ? hostDisplayAdvice(host, tr) : undefined].filter(Boolean).join(' · ') || undefined}
                 control={
                   <PopupSelect
                     id="vm-res"
                     label={tr('resolution')}
                     value={opts.resolution}
                     onChange={(resolution) => set({ resolution })}
-                    options={recommendedDisplayPresets(host).map((p) => ({
+                    options={(opts.borderless ? fullscreenDisplayPresets(host) : recommendedDisplayPresets(host)).map((p: FullscreenDisplayPreset) => ({
                       value: p.resolution,
                       label: p.label,
-                      detail: [p.hidpi ? `${tr('hidpiPresetBadge')} · ${hidpiLooksLike(p.resolution, tr) ?? ''}` : '', p.recommended ? tr('recommendedBadge') : ''].filter(Boolean).join(' · ') || undefined,
+                      detail: [
+                        p.hidpi ? `${tr('hidpiPresetBadge')} · ${hidpiLooksLike(p.resolution, tr) ?? ''}` : '',
+                        p.scaleBadge ?? '',
+                        p.native ? tr('resNativeBadge') : '',
+                        p.recommended ? tr('recommendedBadge') : '',
+                      ].filter(Boolean).join(' · ') || undefined,
                     }))}
                   />
                 }
@@ -613,8 +620,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
               />
               <SetRow
                 title={tr('fullscreenLaunch')}
-                desc={tr('fullscreenLaunchHint')}
-                control={<Switch label={tr('fullscreenLaunch')} checked={!!opts.borderless} onChange={(borderless) => set({ borderless })} />}
+                desc={opts.borderless ? tr('fullscreenDecoupledHint') : tr('fullscreenLaunchHint')}
+                control={
+                  <Switch
+                    label={tr('fullscreenLaunch')}
+                    checked={!!opts.borderless}
+                    onChange={(borderless) => {
+                      const list = borderless ? fullscreenDisplayPresets(host) : recommendedDisplayPresets(host)
+                      const keep = list.some((p) => p.resolution === opts.resolution)
+                      const fallback = list.find((p) => p.recommended)?.resolution ?? list[0]?.resolution ?? opts.resolution
+                      set(keep ? { borderless } : { borderless, resolution: fallback })
+                    }}
+                  />
+                }
               />
               <SetRow
                 title={tr('enableLogs')}

@@ -1420,6 +1420,11 @@ func (a *App) StartVM(name string) error {
 		}
 	}
 
+	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
+		host.ShouldUseFixedGuestMode(curDetail.Borderless, curDetail.Resolution, rep.PrimaryDisplay) {
+		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	}
+
 	a.mu.Lock()
 	a.transitions[name] = "starting"
 	delete(a.pendingChanges, name)

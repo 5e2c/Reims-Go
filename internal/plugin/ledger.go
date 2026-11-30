@@ -42,11 +42,12 @@ var BuiltinOnlyQEMUOptionFamilies = map[string]bool{
 // AllowedHostEnvVars lists non-namespaced environment variables permitted in
 // builtin/plugin StartIntents (§4.4).
 var AllowedHostEnvVars = map[string]bool{
-	"REIMS_GO_INPUT_URL":   true,
-	"REIMS_GO_INPUT_TOKEN": true,
-	"REIMS_VGPU_LOG":       true,
-	"VK_ICD_FILENAMES":     true,
-	"SDL_VIDEODRIVER":      true,
+	"REIMS_GO_INPUT_URL":           true,
+	"REIMS_GO_INPUT_TOKEN":         true,
+	"REIMS_VGPU_LOG":               true,
+	"REIMS_VGPU_WINDOW_FIXED_MODE": true,
+	"VK_ICD_FILENAMES":             true,
+	"SDL_VIDEODRIVER":              true,
 }
 
 // ArgFragment is one QEMU argument group contributed by a plugin.
