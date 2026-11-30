@@ -390,7 +390,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 | 入口 | 内容 |
 | :--- | :--- |
-| CLI | `reims-go plugin list / search / install <zip\|id> / update [id] / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor [--json] [dir\|zip\|id] / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
+| CLI | `reims-go plugin list / search / install <zip\|id> / update [id] / pack <dir> / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor [--json] [dir\|zip\|id] / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
 | 应用设置 → 插件 | 提供「已安装 / 插件市场」双视图（市场索引惰性加载）：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、安全扫描报告入口、启用开关、故障状态与日志入口；本地包导入前先展示三段式静态安全报告并执行硬门禁拦截 |
 | 插件设置页 | 由 `settings` Schema 渲染，复用现有设置控件，标注生效时机 |
 | VM 页面 | 按能力位显隐操作；`vm.toolbar` 菜单项支持 `when` 条件；`vm.card` 展示驱动或插件提供的键值信息 |

@@ -2,6 +2,12 @@
 
 本文件只记录 Reims-Go 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/Nwflower/Reims-Go/releases)。
 
+## Unreleased
+
+### 新功能
+
+- 插件市场默认索引切换至 `reims-go/plugins` 组织仓库并新增 jsDelivr CDN 备选镜像自动回退；新增内置 `ed25519` 公钥环验签机制（`internal/plugin/keyring.go`）与 `reims-go plugin pack` 打包签名命令（自动执行静态门禁、生成 `SHA256SUMS` 与可选 `SHA256SUMS.sig`）。
+
 ## v0.2.9 — 2026-11-30
 
 ### 新功能

@@ -69,6 +69,9 @@ type Manager struct {
 // NewManager initializes the Plugin Manager for DataRoot. If state.json is
 // corrupt, stateLoadErr is recorded and returned on load rather than wiping state (§6.1).
 func NewManager(opts ManagerOptions) (*Manager, error) {
+	if len(opts.Keyring) == 0 {
+		opts.Keyring = DefaultKeyring()
+	}
 	layout := NewPluginsLayout(opts.DataRoot)
 	reg := NewRegistry(opts.Logger)
 	if opts.LocaleFn != nil {

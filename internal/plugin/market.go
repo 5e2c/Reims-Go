@@ -30,9 +30,13 @@ const (
 	// "off"/"offline" to use the embedded fallback only.
 	EnvPluginMarketURL = "REIMS_GO_PLUGIN_MARKET_URL"
 
-	// DefaultMarketIndexURL is the static plugin market index published from
-	// the community plugins dist branch (never fetches on app startup).
-	DefaultMarketIndexURL = "https://raw.githubusercontent.com/Nwflower/reims-go-plugins/dist/index.json"
+	// DefaultMarketIndexURL is the primary static plugin market index published
+	// from the reims-go/plugins dist branch (never fetched on app startup).
+	DefaultMarketIndexURL = "https://raw.githubusercontent.com/reims-go/plugins/dist/index.json"
+
+	// DefaultMarketMirrorURL is the CDN mirror automatically tried when the
+	// primary GitHub raw endpoint is unreachable or blocked.
+	DefaultMarketMirrorURL = "https://cdn.jsdelivr.net/gh/reims-go/plugins@dist/index.json"
 
 	defaultMarketCacheTTL = 10 * time.Minute
 	maxMarketIndexBytes   = 4 << 20 // 4 MiB ceiling for lightweight index.json
@@ -161,11 +165,12 @@ type MarketClient struct {
 }
 
 // DefaultMarketURLs resolves market index URL(s) from REIMS_GO_PLUGIN_MARKET_URL
-// or falls back to DefaultMarketIndexURL. Returning nil means offline mode.
+// or falls back to DefaultMarketIndexURL + DefaultMarketMirrorURL. Returning nil
+// means offline mode.
 func DefaultMarketURLs() []string {
 	raw := strings.TrimSpace(os.Getenv(EnvPluginMarketURL))
 	if raw == "" {
-		return []string{DefaultMarketIndexURL}
+		return []string{DefaultMarketIndexURL, DefaultMarketMirrorURL}
 	}
 	low := strings.ToLower(raw)
 	if low == "off" || low == "offline" || low == "none" || low == "0" {

@@ -297,6 +297,14 @@
     ]
   },
   "plugin.doctor.errors": "plugin doctor found errors",
+  "plugin.packed": {
+    "message": "Packed {id}@{ver} -> {path}",
+    "$params": [
+      "id",
+      "ver",
+      "path"
+    ]
+  },
   "plugin.market.stale_warn": "Remote plugin market unreachable; falling back to cached or embedded index",
   "plugin.market.empty": "No matching plugins found in the market index",
   "plugin.market.up_to_date": "All installed plugins are up to date",
@@ -793,7 +801,7 @@
   "cli.usage.cmd_inst_dl": "  installer download <ver>   Download an offline installer (26.7.1, tahoe, latest; Ctrl+C pauses, rerun resumes)",
   "cli.usage.cmd_inst_cached": "  installer cached           List downloaded installers and the space they take",
   "cli.usage.cmd_inst_del": "  installer delete <name>    Delete a downloaded installer (refused if in use or downloading)",
-  "cli.usage.cmd_plugin": "  plugin list|search|install|update|link|enable|disable|remove|info|doctor|locale|run\n                             Manage built-in extensions, language packs, plugin market and security checks",
+  "cli.usage.cmd_plugin": "  plugin list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run\n                             Manage built-in extensions, language packs, market, packaging and security checks",
   "cli.usage.cmd_version": "  version                    Show current version",
   "cli.start.running_in_tray": {
     "message": "{name} is starting (Reims-Go is running in the tray).",

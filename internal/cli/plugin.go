@@ -83,7 +83,7 @@ func openCLIMarketClient(cfg *config.Config) *plugin.MarketClient {
 
 func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go plugin <list|search|install|update|link|enable|disable|remove|info|doctor|locale|run>")
+		return fmt.Errorf("usage: reims-go plugin <list|search|install|update|pack|link|enable|disable|remove|info|doctor|locale|run>")
 	}
 	ctx := context.Background()
 	switch args[0] {
@@ -279,6 +279,59 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		return nil
 
+	case "pack":
+		fs := flag.NewFlagSet("plugin pack", flag.ContinueOnError)
+		outPath := fs.String("out", "", "Output .zip path (defaults to <id>-<version>.zip)")
+		contractPath := fs.String("contract", "", "Optional path to ui-contract.json for CSS validation")
+		signKeySpec := fs.String("sign-key", "", "Optional ed25519 private key (file path or hex/base64) to sign SHA256SUMS.sig")
+		asJSON := fs.Bool("json", false, "Output JSON summary")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go plugin pack [--out file.zip] [--contract ui-contract.json] [--sign-key key] [--json] <dir>")
+		}
+		var contract *plugin.UIContract
+		if *contractPath != "" {
+			raw, rErr := os.ReadFile(*contractPath)
+			if rErr != nil {
+				return rErr
+			}
+			var c plugin.UIContract
+			if rErr := json.Unmarshal(raw, &c); rErr != nil {
+				return fmt.Errorf("parse ui-contract.json: %w", rErr)
+			}
+			contract = &c
+		}
+		packOpts := plugin.PackOptions{
+			HostVersion: version.Version,
+			Contract:    contract,
+			OutputPath:  *outPath,
+		}
+		if strings.TrimSpace(*signKeySpec) != "" {
+			pk, kErr := plugin.ParseEd25519PrivateKey(*signKeySpec)
+			if kErr != nil {
+				return fmt.Errorf("parse --sign-key: %w", kErr)
+			}
+			packOpts.SignKey = pk
+		}
+		res, pErr := plugin.PackDirectory(fs.Arg(0), packOpts)
+		if pErr != nil {
+			if res.Report.HardBlocked && !*asJSON {
+				fmt.Fprintln(os.Stderr, res.Report.SummaryText(string(loc)))
+			}
+			return pErr
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(res)
+		}
+		fmt.Println(i18n.T(loc, "plugin.packed", res.PluginID, res.Version, res.OutputPath))
+		fmt.Printf("SHA-256: %s\n", res.SHA256)
+		fmt.Printf("Size:    %d bytes (%d files, signed=%v)\n", res.SizeBytes, res.FileCount, res.Signed)
+		return nil
+
 	case "link":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go plugin link <dir>")
@@ -387,7 +440,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 			contract = &c
 		}
-		scanOpts := plugin.ScanOptions{Contract: contract}
+		scanOpts := plugin.ScanOptions{Contract: contract, Keyring: plugin.DefaultKeyring()}
 		target := ""
 		if fs.NArg() > 0 {
 			target = fs.Arg(0)

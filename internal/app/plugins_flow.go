@@ -859,7 +859,9 @@ func (a *App) InspectPluginArchive(archivePath string) (plugin.ScanReport, error
 	if mgr != nil {
 		tmpDir = mgr.Layout().TmpDir()
 	}
-	return plugin.ScanArchive(archivePath, tmpDir, version.Version, plugin.ScanOptions{})
+	return plugin.ScanArchive(archivePath, tmpDir, version.Version, plugin.ScanOptions{
+		Keyring: plugin.DefaultKeyring(),
+	})
 }
 
 // ScanInstalledPlugin runs the unified static risk report against an installed
@@ -891,7 +893,9 @@ func (a *App) ScanInstalledPlugin(pluginID string) (plugin.ScanReport, error) {
 			},
 		}, nil
 	}
-	rep := plugin.ScanDirectory(info.InstallDir, version.Version, plugin.ScanOptions{})
+	rep := plugin.ScanDirectory(info.InstallDir, version.Version, plugin.ScanOptions{
+		Keyring: plugin.DefaultKeyring(),
+	})
 	if info.Trust == plugin.TrustDev {
 		rep.Trust = plugin.TrustDev
 	}
