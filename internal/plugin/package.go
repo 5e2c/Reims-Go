@@ -44,42 +44,12 @@ func containsForbiddenSMCKey(low string) bool {
 	return reOSKAssignment.MatchString(low)
 }
 
-// SigningKeyring maps key IDs / publishers to ed25519 public keys and trust level.
+// SigningKey maps key IDs / publishers to ed25519 public keys and trust level.
 type SigningKey struct {
 	KeyID     string
 	Publisher string
 	Trust     TrustLevel
 	PublicKey ed25519.PublicKey
-}
-
-// MarketEntry describes one plugin published in the remote/embedded market index (§9).
-type MarketEntry struct {
-	ID          string        `json:"id"`
-	Version     string        `json:"version"`
-	Name        LocalizedText `json:"name"`
-	Description LocalizedText `json:"description"`
-	Publisher   string        `json:"publisher"`
-	License     string        `json:"license"`
-	Channel     string        `json:"channel"` // "stable" | "alpha"
-	Trust       TrustLevel    `json:"trust"`
-	Engines     Engines       `json:"engines"`
-	DownloadURL string        `json:"download_url"`
-	SHA256      string        `json:"sha256"`
-	Signer      string        `json:"signer,omitempty"`
-}
-
-// MarketIndex is the static index.json structure (§9).
-type MarketIndex struct {
-	Schema    int           `json:"schema"`
-	UpdatedAt string        `json:"updated_at"`
-	Plugins   []MarketEntry `json:"plugins"`
-}
-
-// EmbeddedFallbackMarketIndex is shipped as a zero-network fallback (§9).
-var EmbeddedFallbackMarketIndex = MarketIndex{
-	Schema:    1,
-	UpdatedAt: "2026-11-29T00:00:00Z",
-	Plugins:   []MarketEntry{},
 }
 
 // PackageInstallOptions controls optional expectations during transactional install.
@@ -638,6 +608,23 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 		return nil, err
 	}
 
+	// Enforce unified static security & packaging hard-gate before activation.
+	scanRep := ScanDirectory(stageDir, opts.HostVersion, ScanOptions{
+		Keyring:          opts.Keyring,
+		RequireChecksums: true,
+	})
+	if scanRep.HardBlocked {
+		reasons := make([]string, 0, len(scanRep.HardFindings))
+		for _, f := range scanRep.HardFindings {
+			if f.Target != "" {
+				reasons = append(reasons, fmt.Sprintf("[%s] %s: %s", f.Check, f.Target, f.Message))
+			} else {
+				reasons = append(reasons, fmt.Sprintf("[%s] %s", f.Check, f.Message))
+			}
+		}
+		return nil, fmt.Errorf("plugin package blocked by static security gate: %s", strings.Join(reasons, "; "))
+	}
+
 	// Atomic activation into pkgs/<id>/<version> with path-traversal guard (B3).
 	finalDir, err := safeJoin(layout.PkgsDir(), m.ID+"/"+m.Version)
 	if err != nil {
@@ -679,97 +666,13 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 }
 
 // DoctorDirectory validates a plugin directory (installed or local dev link),
-// checking manifest, SHA256SUMS (if present), CSS safety, and UI contract compliance (§5.1, §10).
+// checking manifest, SHA256SUMS (if present), static risk rules, CSS safety,
+// and UI contract compliance (§5.1, §10).
 func DoctorDirectory(dir string, hostVersion string, contract *UIContract) []DoctorFinding {
-	var out []DoctorFinding
-	add := func(sev, check, msg string) {
-		out = append(out, DoctorFinding{Severity: sev, Check: check, Message: msg})
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
-	if err != nil {
-		add("error", "manifest", "cannot read plugin.json: "+err.Error())
-		return out
-	}
-	var m Manifest
-	if err := json.Unmarshal(raw, &m); err != nil {
-		add("error", "manifest", "invalid plugin.json JSON: "+err.Error())
-		return out
-	}
-	if err := ValidateManifest(m, hostVersion, false); err != nil {
-		add("error", "manifest", err.Error())
-	} else {
-		add("ok", "manifest", fmt.Sprintf("valid manifest %s@%s (tier=%s)", m.ID, m.Version, m.InferTier(false)))
-	}
-
-	if err := checkMarketRedlines(dir); err != nil {
-		add("error", "redline", err.Error())
-	} else {
-		add("ok", "redline", "no forbidden proprietary or secret files detected")
-	}
-
-	if sumsRaw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS")); err == nil {
-		if err := verifyDirSHA256Sums(dir, sumsRaw); err != nil {
-			add("error", "checksum", err.Error())
-		} else {
-			add("ok", "checksum", "SHA256SUMS verified")
-		}
-	} else {
-		add("warn", "checksum", "SHA256SUMS absent (acceptable in dev link mode; required for .zip distribution)")
-	}
-
-	// Validate theme manifest fields and stylesheets against safety rules and UI Contract v1 (§5.1, B5).
-	for _, th := range m.Contributes.Themes {
-		if err := ValidateThemeContribution(th, dir); err != nil {
-			add("error", "theme-css", err.Error())
-		} else if th.Stylesheet != "" {
-			add("ok", "theme-css", th.Stylesheet+" passed CSS safety & asset check")
-		}
-		if th.Stylesheet == "" {
-			continue
-		}
-		cssPath, err := safeJoin(dir, th.Stylesheet)
-		if err != nil {
-			continue
-		}
-		cssBytes, err := os.ReadFile(cssPath)
-		if err != nil {
-			continue
-		}
-		cssText := string(cssBytes)
-		if contract != nil {
-			for _, issue := range CheckCSSAgainstContract(cssText, *contract) {
-				add("warn", "ui-contract", issue)
-			}
-		}
-	}
-	if strings.TrimSpace(m.L10n) != "" {
-		if err := validatePluginL10nDir(m.L10n, dir); err != nil {
-			add("error", "l10n", err.Error())
-		} else {
-			add("ok", "l10n", fmt.Sprintf("plugin l10n directory %q validated", m.L10n))
-		}
-	}
-	if len(m.Contributes.Locales) > 0 {
-		if _, locFindings, cErr := CheckLocalePack(dir); cErr == nil && len(locFindings) > 0 {
-			for _, lf := range locFindings {
-				out = append(out, lf)
-			}
-			for _, lc := range m.Contributes.Locales {
-				if ValidateLocaleContribution(lc, dir) == nil {
-					add("ok", "locale", fmt.Sprintf("locale %s validated", lc.Locale))
-				}
-			}
-		} else {
-			for _, lc := range m.Contributes.Locales {
-				if err := ValidateLocaleContribution(lc, dir); err != nil {
-					add("error", "locale", err.Error())
-				} else {
-					add("ok", "locale", fmt.Sprintf("locale %s validated", lc.Locale))
-				}
-			}
-		}
-	}
-	return out
+	return ScanDirectory(dir, hostVersion, ScanOptions{
+		Contract:         contract,
+		RequireChecksums: false,
+	}).ToDoctorFindings()
 }
 
 var (

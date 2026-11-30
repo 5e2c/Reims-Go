@@ -450,6 +450,15 @@ func (m *Manager) buildSidecarActivator(man Manifest, exePath string, blockingAl
 // InstallLocalArchive transactionally installs a local .zip plugin package and
 // records it in state.json (disabled by default until user enables/approves it).
 func (m *Manager) InstallLocalArchive(ctx context.Context, archivePath string, opts PackageInstallOptions) (*PluginInfo, error) {
+	return m.InstallArchiveWithSource(ctx, archivePath, SourceLocal, opts)
+}
+
+// InstallArchiveWithSource transactionally installs a .zip plugin package and
+// records its origin source (SourceLocal or SourceMarket) in state.json.
+func (m *Manager) InstallArchiveWithSource(ctx context.Context, archivePath string, source SourceKind, opts PackageInstallOptions) (*PluginInfo, error) {
+	if source == "" {
+		source = SourceLocal
+	}
 	if opts.HostVersion == "" {
 		opts.HostVersion = m.opts.HostVersion
 	}
@@ -472,7 +481,7 @@ func (m *Manager) InstallLocalArchive(ctx context.Context, archivePath string, o
 	if rec == nil {
 		rec = &PluginRecord{
 			ID:      installed.Manifest.ID,
-			Source:  SourceLocal,
+			Source:  source,
 			Enabled: false,
 		}
 		m.state.Plugins[installed.Manifest.ID] = rec
@@ -489,7 +498,7 @@ func (m *Manager) InstallLocalArchive(ctx context.Context, archivePath string, o
 		rec.InstalledVersions = append(rec.InstalledVersions, installed.Manifest.Version)
 	}
 	rec.Version = installed.Manifest.Version
-	rec.Source = SourceLocal
+	rec.Source = source
 	rec.Trust = installed.Trust
 	rec.UpdatedAt = time.Now()
 

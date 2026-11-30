@@ -202,11 +202,29 @@ func (a *App) shutdownPlugins() {
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.pluginMgr = nil
+	a.pluginMarket = nil
 	a.mu.Unlock()
 	i18n.SetPluginCatalogs(nil)
 	if mgr != nil {
 		mgr.Close()
 	}
+}
+
+func (a *App) getPluginMarket() *plugin.MarketClient {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pluginMarket != nil {
+		return a.pluginMarket
+	}
+	dataRoot := ""
+	if a.cfg != nil {
+		dataRoot = a.cfg.DataRoot
+	}
+	a.pluginMarket = plugin.NewMarketClient(plugin.MarketClientOptions{
+		Layout:      plugin.NewPluginsLayout(dataRoot),
+		HostVersion: version.Version,
+	})
+	return a.pluginMarket
 }
 
 // reloadPlugins tears down the existing Plugin Manager (if running) and
@@ -824,6 +842,96 @@ func (a *App) DoctorPlugin(pluginID string) []plugin.DoctorFinding {
 		}}
 	}
 	return plugin.DoctorDirectory(info.InstallDir, version.Version, nil)
+}
+
+// InspectPluginArchive runs the unified static security scanner on a local .zip
+// package before installing it so the UI can display hard blockers, capabilities,
+// and L3 native execution notices.
+func (a *App) InspectPluginArchive(archivePath string) (plugin.ScanReport, error) {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	dataRoot := ""
+	if a.cfg != nil {
+		dataRoot = a.cfg.DataRoot
+	}
+	a.mu.Unlock()
+	tmpDir := plugin.NewPluginsLayout(dataRoot).TmpDir()
+	if mgr != nil {
+		tmpDir = mgr.Layout().TmpDir()
+	}
+	return plugin.ScanArchive(archivePath, tmpDir, version.Version, plugin.ScanOptions{})
+}
+
+// ScanInstalledPlugin runs the unified static risk report against an installed
+// or dev-linked plugin directory.
+func (a *App) ScanInstalledPlugin(pluginID string) (plugin.ScanReport, error) {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	if mgr == nil {
+		return plugin.ScanReport{}, errors.New("plugin manager not initialized")
+	}
+	info, ok := mgr.Registry().Info(pluginID)
+	if !ok {
+		return plugin.ScanReport{}, fmt.Errorf("plugin %q not found", pluginID)
+	}
+	if info.InstallDir == "" {
+		return plugin.ScanReport{
+			PluginID:  info.ID,
+			Version:   info.Version,
+			Name:      info.Name,
+			Tier:      info.Tier,
+			Trust:     info.Trust,
+			Publisher: info.Publisher,
+			License:   info.License,
+			Passed:    true,
+			Headline: plugin.LocalizedText{
+				ZhCN: "内置插件状态正常",
+				EnUS: "Built-in plugin is healthy",
+			},
+		}, nil
+	}
+	rep := plugin.ScanDirectory(info.InstallDir, version.Version, plugin.ScanOptions{})
+	if info.Trust == plugin.TrustDev {
+		rep.Trust = plugin.TrustDev
+	}
+	return rep, nil
+}
+
+// BrowsePluginMarket lazily queries the remote/cached/fallback plugin market
+// index (never called at app startup, §8.1, §9).
+func (a *App) BrowsePluginMarket(query, kind string, includeAlpha, forceRefresh bool) plugin.MarketBrowseResult {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	var installed []plugin.PluginInfo
+	if mgr != nil {
+		installed = mgr.Registry().List()
+	}
+	return a.getPluginMarket().Browse(context.Background(), installed, plugin.MarketBrowseOptions{
+		Query:        query,
+		Kind:         kind,
+		IncludeAlpha: includeAlpha,
+		ForceRefresh: forceRefresh,
+	})
+}
+
+// InstallMarketPlugin downloads, verifies SHA-256, static-scans, and installs
+// a plugin from the market index.
+func (a *App) InstallMarketPlugin(pluginID string, includeAlpha bool) (*plugin.PluginInfo, error) {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	if mgr == nil {
+		return nil, errors.New("plugin manager not initialized")
+	}
+	info, err := a.getPluginMarket().InstallFromMarket(context.Background(), mgr, pluginID, plugin.MarketInstallOptions{
+		IncludeAlpha: includeAlpha,
+	})
+	if err == nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	}
+	return info, err
 }
 
 // PanelBridgeCall handles permission-checked, rate-limited, redacted Host API

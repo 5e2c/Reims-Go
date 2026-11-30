@@ -378,8 +378,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 - **安装来源**：本地包导入（首批）、市场索引（后续）、开发者模式本地目录链接。
 - **随主程序附带的插件**：需要时可以标准插件包形式嵌入 `reims-go.exe`，信任等级为 `official`，版本跟随主程序；可启用/停用，不可卸载。
-- **事务安装**：下载到 `tmp` → 校验 `SHA256SUMS` 与签名 → 核对包内 `id` / `version` 与预期一致（防偷换）→ 兼容预检 → 原子 rename 到 `pkgs/<id>/<version>` → 提交 `state.json`。任一步失败都不改变现状。
-- **市场索引**：独立仓库发布静态 `index.json`（GitHub Releases，复用运行时下载的代理逻辑），含版本、`engines`、下载地址、SHA-256 与签名者；主程序内嵌兜底副本。
+- **事务安装与静态准入门禁**：下载到 `tmp` → 校验 `SHA256SUMS` 与签名 → 核对包内 `id` / `version` 与预期一致（防偷换）→ 兼容预检 → 静态安全门禁（拦截 L1/L4 夹带可执行/系统脚本、L3 未声明二进制、SVG 主动脚本、`ui:script` 宿主逃逸或未声明联网、市场红线）→ 原子 rename 到 `pkgs/<id>/<version>` → 提交 `state.json`。任一步失败都不改变现状。对 L3 原生程序不声称“代码扫描安全”，仅核对清单完整性与 SHA-256 并向用户如实展示完整当前 Windows 账户权限说明。
+- **市场索引与软撤回**：独立仓库发布轻量静态 `index.json`（二进制包托管在 GitHub Releases，复用运行时下载与代理逻辑；可通过 `REIMS_GO_PLUGIN_MARKET_URL` 配置镜像或 `off` 强制离线），含版本、`engines`、`platforms`、下载地址、SHA-256、签名者与软撤回列表（`withdrawn`，阻止新装并对存量用户展示替代建议）；首次打开市场或执行市场 CLI 命令时惰性拉取，使用内存 + `<DataRoot>/plugins/index-cache.json` 双层缓存与主程序内嵌兜底副本，网络失败不覆写有效缓存。
 - **更新与回滚**：新旧版本并存、切换指针，保留最近若干版本；插件同样区分 `alpha` / `stable` 通道，默认只取 `stable`。
 - **安全模式**：`reims-go --safe-mode` 跳过全部第三方插件，界面顶部显示横幅与插件管理入口；以启动哨兵文件检测上次插件初始化阶段异常退出，下次启动询问是否进入安全模式。
 - **市场红线**：拒收含 Apple 专有文件、SMBIOS 真值或闭源固件的包；运行时包必须附源码与许可证。
@@ -390,8 +390,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 | 入口 | 内容 |
 | :--- | :--- |
-| CLI | `reims-go plugin list / install / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
-| 应用设置 → 插件 | 分组展示内置插件与第三方插件：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、启用开关、故障状态与日志入口；本地包导入 |
+| CLI | `reims-go plugin list / search / install <zip\|id> / update [id] / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor [--json] [dir\|zip\|id] / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
+| 应用设置 → 插件 | 提供「已安装 / 插件市场」双视图（市场索引惰性加载）：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、安全扫描报告入口、启用开关、故障状态与日志入口；本地包导入前先展示三段式静态安全报告并执行硬门禁拦截 |
 | 插件设置页 | 由 `settings` Schema 渲染，复用现有设置控件，标注生效时机 |
 | VM 页面 | 按能力位显隐操作；`vm.toolbar` 菜单项支持 `when` 条件；`vm.card` 展示驱动或插件提供的键值信息 |
 | 创建向导 | 先选驱动，再按驱动 `CreateSchema` 渲染专属表单 |

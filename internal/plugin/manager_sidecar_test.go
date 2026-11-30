@@ -183,11 +183,11 @@ func TestTransactionalInstallSigningRedlinesAndThemeDoctor(t *testing.T) {
 		},
 	})
 	validCSS := []byte(`.rg-p-sidebar { background: var(--surface-sidebar); }`)
-	svgWithScript := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle onclick="evil()" r="4"/></svg>`)
+	cleanSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>`)
 	goodZip := makePluginZip(t, map[string][]byte{
 		"plugin.json": manifestJSON,
 		"theme.css":   validCSS,
-		"mascot.svg":  svgWithScript,
+		"mascot.svg":  cleanSVG,
 	}, priv, false)
 
 	info, err := mgr.InstallLocalArchive(context.Background(), goodZip, plugin.PackageInstallOptions{})
@@ -216,19 +216,6 @@ func TestTransactionalInstallSigningRedlinesAndThemeDoctor(t *testing.T) {
 		t.Fatalf("wrong token status = %d, want 403", recBadTok.Code)
 	}
 
-	reqSVG := httptest.NewRequest(http.MethodGet, mgr.Assets().AssetURL("test.theme.aurora", "mascot.svg"), nil)
-	recSVG := httptest.NewRecorder()
-	mgr.Assets().ServeHTTP(recSVG, reqSVG)
-	if recSVG.Code != http.StatusOK {
-		t.Fatalf("SVG fetch status = %d, want 200", recSVG.Code)
-	}
-	if strings.Contains(recSVG.Body.String(), "<script") || strings.Contains(recSVG.Body.String(), "onclick") {
-		t.Fatalf("SVG was not sanitized: %s", recSVG.Body.String())
-	}
-	if recSVG.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatal("missing X-Content-Type-Options: nosniff")
-	}
-
 	// Verify plugin doctor validates CSS against UI contract (§5.1).
 	contract := &plugin.UIContract{
 		UIAPI:  "1.0.0",
@@ -240,6 +227,24 @@ func TestTransactionalInstallSigningRedlinesAndThemeDoctor(t *testing.T) {
 		if f.Severity == "error" || f.Severity == "warn" {
 			t.Fatalf("unexpected doctor finding on valid theme: %+v", f)
 		}
+	}
+
+	// Verify defense-in-depth AssetServer SVG sanitization even if an SVG on disk is tampered with (§7.3).
+	svgWithScript := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle onclick="evil()" r="4"/></svg>`)
+	if err := os.WriteFile(filepath.Join(info.InstallDir, "mascot.svg"), svgWithScript, 0o644); err != nil {
+		t.Fatalf("write tampered svg: %v", err)
+	}
+	reqSVG := httptest.NewRequest(http.MethodGet, mgr.Assets().AssetURL("test.theme.aurora", "mascot.svg"), nil)
+	recSVG := httptest.NewRecorder()
+	mgr.Assets().ServeHTTP(recSVG, reqSVG)
+	if recSVG.Code != http.StatusOK {
+		t.Fatalf("SVG fetch status = %d, want 200", recSVG.Code)
+	}
+	if strings.Contains(recSVG.Body.String(), "<script") || strings.Contains(recSVG.Body.String(), "onclick") {
+		t.Fatalf("SVG was not sanitized: %s", recSVG.Body.String())
+	}
+	if recSVG.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("missing X-Content-Type-Options: nosniff")
 	}
 
 	// 2. Corrupt checksum zip must be rejected before touching disk/state.
