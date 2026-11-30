@@ -82,7 +82,9 @@ func TestTarget(t *testing.T) {
 	dir := t.TempDir()
 	asset := "reims-go-v0.2.6-windows-amd64.exe"
 	cases := []struct{ running, want string }{
-		{"reims-go-v0.2.5-windows-amd64.exe", asset}, // release name: follow the version
+		{"reims-go-v0.2.5-windows-amd64.exe", asset},         // release name: follow the version
+		{"reims-go-v0.2.6-alpha.1-windows-amd64.exe", asset}, // alpha release upgrades to stable name
+		{"reims-go-v0.2.6-dev-66da194-windows-amd64.exe", asset},
 		{"Reims-Go-V0.2.5-Windows-AMD64.exe", asset}, // case does not matter
 		{"reims-go.exe", "reims-go.exe"},             // own name: keep it for shortcuts
 		{"reims-go-v0.2.5-windows-amd64 (1).exe", "reims-go-v0.2.5-windows-amd64 (1).exe"},
@@ -125,5 +127,40 @@ func TestSwapRenamesReleaseFile(t *testing.T) {
 	}
 	if got := read(t, target); got != "v0.2.6" {
 		t.Fatal("Cleanup must not touch the running executable")
+	}
+}
+
+func TestSwapKeepOldAndCleanupStaging(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "reims-go.exe")
+	newExe := filepath.Join(t.TempDir(), "reims-go-v0.2.9-dev-abc1234-windows-amd64.exe")
+	write(t, exe, "current dev-1")
+	write(t, exe+".old", "stable backup")
+	write(t, newExe, "new dev-2")
+
+	if err := SwapWithOptions(exe, exe, newExe, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, exe); got != "new dev-2" {
+		t.Fatalf("exe = %q, want new dev-2", got)
+	}
+	if got := read(t, exe+".old"); got != "stable backup" {
+		t.Fatalf("existing .old backup must be preserved when keepOld=true, got %q", got)
+	}
+	matches, err := filepath.Glob(exe + ".old-*")
+	if err != nil || len(matches) != 1 || read(t, matches[0]) != "current dev-1" {
+		t.Fatalf("expected timestamped backup of current dev-1, got %v", matches)
+	}
+
+	write(t, exe+".new", "aborted stage")
+	CleanupStaging(exe)
+	if _, err := os.Stat(exe + ".new"); !os.IsNotExist(err) {
+		t.Fatal("CleanupStaging must remove .new")
+	}
+	if _, err := os.Stat(exe + ".old"); err != nil {
+		t.Fatal("CleanupStaging must not remove .old")
+	}
+	if _, err := os.Stat(matches[0]); err != nil {
+		t.Fatal("CleanupStaging must not remove timestamped .old-*")
 	}
 }

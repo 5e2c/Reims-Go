@@ -186,24 +186,60 @@ func percent(done, total int64) float64 {
 
 var appUpdateCache struct {
 	sync.Mutex
-	at   time.Time
-	info *version.UpdateInfo
+	at      time.Time
+	channel string
+	info    *version.UpdateInfo
 }
 
-// CheckAppUpdate checks GitHub Releases for a newer stable Reims-Go version.
-// Results are cached for 10 minutes unless force is true.
+// SetAppUpdateChannel picks "stable", "alpha", or "dev" for Reims-Go client
+// updates. Selecting "alpha" or "dev" also preserves old executables and
+// downloaded installers on startup so users can roll back safely.
+func (a *App) SetAppUpdateChannel(channel string) error {
+	switch strings.ToLower(strings.TrimSpace(channel)) {
+	case version.ChannelStable, version.ChannelAlpha, version.ChannelDev:
+		channel = version.NormalizeChannel(channel)
+	default:
+		return fmt.Errorf("unknown app update channel %q", channel)
+	}
+	a.mu.Lock()
+	a.cfg.AppUpdateChannel = channel
+	err := config.Save("", a.cfg)
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	appUpdateCache.Lock()
+	appUpdateCache.info = nil
+	appUpdateCache.channel = ""
+	appUpdateCache.Unlock()
+	appUpdateReady.Lock()
+	appUpdateReady.version, appUpdateReady.path, appUpdateReady.sha256 = "", "", ""
+	appUpdateReady.Unlock()
+	return nil
+}
+
+// CheckAppUpdate checks GitHub Releases for a newer Reims-Go version on the
+// configured app update channel. Results are cached for 10 minutes unless force is true.
 func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
+	a.mu.Lock()
+	ch := version.ChannelStable
+	if a.cfg != nil {
+		ch = version.NormalizeChannel(a.cfg.AppUpdateChannel)
+	}
+	a.mu.Unlock()
+
 	appUpdateCache.Lock()
 	defer appUpdateCache.Unlock()
-	if !force && appUpdateCache.info != nil && time.Since(appUpdateCache.at) < remoteCacheTTL {
+	if !force && appUpdateCache.info != nil && appUpdateCache.channel == ch && time.Since(appUpdateCache.at) < remoteCacheTTL {
 		return *appUpdateCache.info, nil
 	}
-	info, err := version.DefaultSource().CheckUpdate(a.baseCtx(), version.Version)
+	info, err := version.DefaultSource().CheckUpdateChannel(a.baseCtx(), version.Version, ch)
 	if err != nil {
 		return info, err
 	}
 	copyInfo := info
 	appUpdateCache.at = time.Now()
+	appUpdateCache.channel = ch
 	appUpdateCache.info = &copyInfo
 	return info, nil
 }

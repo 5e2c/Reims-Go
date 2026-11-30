@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/version"
@@ -83,5 +84,67 @@ func TestInstallAppUpdateGuards(t *testing.T) {
 	appUpdateReady.Unlock()
 	if !cleared {
 		t.Fatal("a changed download must be forgotten")
+	}
+}
+
+func TestFinishAppUpdatePreservesOldOnAlphaAndDev(t *testing.T) {
+	for _, tc := range []struct {
+		channel    string
+		wantKept   bool
+	}{
+		{version.ChannelStable, false},
+		{version.ChannelAlpha, true},
+		{version.ChannelDev, true},
+	} {
+		t.Run(tc.channel, func(t *testing.T) {
+			binDir := t.TempDir()
+			dataRoot := t.TempDir()
+			exe := filepath.Join(binDir, "reims-go.exe")
+			oldExe := exe + ".old"
+			newStaged := exe + ".new"
+			dlDir := appUpdateDir(dataRoot)
+			dlFile := filepath.Join(dlDir, "reims-go-v0.2.9-alpha.1-windows-amd64.exe")
+
+			for _, p := range []string{exe, oldExe, newStaged} {
+				if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.MkdirAll(dlDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dlFile, []byte("installer"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg := config.Default()
+			cfg.DataRoot = dataRoot
+			cfg.AppUpdateChannel = tc.channel
+			a := &App{cfg: cfg, launch: cli.WindowArgs{WaitPID: 12345}}
+			a.finishAppUpdateWithExe(exe)
+
+			// Aborted staging .new is always cleaned up.
+			if _, err := os.Stat(newStaged); !os.IsNotExist(err) {
+				t.Fatalf("channel %s: expected .new staging file removed", tc.channel)
+			}
+
+			_, oldErr := os.Stat(oldExe)
+			_, dlErr := os.Stat(dlFile)
+			if tc.wantKept {
+				if oldErr != nil {
+					t.Fatalf("channel %s: expected .old backup preserved, err=%v", tc.channel, oldErr)
+				}
+				if dlErr != nil {
+					t.Fatalf("channel %s: expected downloaded installer preserved, err=%v", tc.channel, dlErr)
+				}
+			} else {
+				if !os.IsNotExist(oldErr) {
+					t.Fatalf("channel %s: expected .old backup removed", tc.channel)
+				}
+				if !os.IsNotExist(dlErr) {
+					t.Fatalf("channel %s: expected downloaded installer removed", tc.channel)
+				}
+			}
+		})
 	}
 }

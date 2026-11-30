@@ -20,6 +20,10 @@ type Config struct {
 	// whether online install offers alpha runtimes (portable-runtime-spec.md §6).
 	// "candidate", the name used before 2026-11-28, is read as "alpha".
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
+	// AppUpdateChannel is "stable" (default, also when empty), "alpha", or "dev":
+	// controls which Reims-Go client releases CheckAppUpdate offers, and whether
+	// previous executables/installers are kept on startup for rollback.
+	AppUpdateChannel string `json:"app_update_channel,omitempty"`
 	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
 	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
 	MinimizeToTray *bool `json:"minimize_to_tray,omitempty"`
@@ -180,6 +184,13 @@ func Load(path string) (*Config, error) {
 	cfg.Locale = i18n.ParsePreference(string(cfg.Locale))
 	if cfg.RuntimeChannel == "candidate" {
 		cfg.RuntimeChannel = "alpha"
+	}
+	if cfg.AppUpdateChannel != "" {
+		switch cfg.AppUpdateChannel {
+		case "stable", "alpha", "dev":
+		default:
+			cfg.AppUpdateChannel = "stable"
+		}
 	}
 	return cfg, nil
 }

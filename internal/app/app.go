@@ -88,6 +88,7 @@ type App struct {
 	trayIcon       []byte                   // embedded PNG passed in from package main
 	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
 	pluginMgr      *plugin.Manager
+	pluginMarket   *plugin.MarketClient
 	driverRouter   *driver.Router
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
@@ -871,6 +872,7 @@ func (a *App) SetDataRoot(dir string) error {
 	curLocalePref := a.cfg.Locale
 	curAutoPin := a.cfg.AutoPinPCores
 	curRuntimeChannel := a.cfg.RuntimeChannel
+	curAppUpdateChannel := a.cfg.AppUpdateChannel
 	curMinToTray := a.cfg.MinimizeToTray
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" {
@@ -904,6 +906,7 @@ func (a *App) SetDataRoot(dir string) error {
 		nextCfg.Locale = curLocalePref
 		nextCfg.AutoPinPCores = curAutoPin
 		nextCfg.RuntimeChannel = curRuntimeChannel
+		nextCfg.AppUpdateChannel = curAppUpdateChannel
 		nextCfg.MinimizeToTray = curMinToTray
 	}
 	if err := nextCfg.EnsureDirs(); err != nil {

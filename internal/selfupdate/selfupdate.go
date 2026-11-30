@@ -22,9 +22,10 @@ import (
 	"time"
 )
 
-// releaseName matches the file name release assets carry,
-// "reims-go-v0.2.6-windows-amd64.exe".
-var releaseName = regexp.MustCompile(`(?i)^reims-go-v\d+\.\d+\.\d+-windows-amd64\.exe$`)
+// releaseName matches the file name release assets carry, such as
+// "reims-go-v0.2.6-windows-amd64.exe", "reims-go-v0.2.9-alpha.1-windows-amd64.exe",
+// or "reims-go-v0.2.9-dev-66da194-windows-amd64.exe".
+var releaseName = regexp.MustCompile(`(?i)^reims-go-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?-windows-amd64\.exe$`)
 
 // Target is where the update goes. A running file that still has a release
 // name ("reims-go-v0.2.5-windows-amd64.exe") takes the new release's name, so
@@ -81,13 +82,24 @@ func Writable(dir string) error {
 // one is still locked). A file already at target is replaced. On any failure
 // the original executable is left in place.
 func Swap(exe, target, newExe string) error {
+	return SwapWithOptions(exe, target, newExe, false)
+}
+
+// SwapWithOptions behaves like Swap, except when keepOld is true it never
+// deletes an existing "<exe>.old" backup (falling back to a timestamped
+// ".old-<ns>" name instead).
+func SwapWithOptions(exe, target, newExe string, keepOld bool) error {
 	staged := target + ".new"
 	if err := copyFile(newExe, staged); err != nil {
 		os.Remove(staged)
 		return fmt.Errorf("stage new executable: %w", err)
 	}
 	old := exe + ".old"
-	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if keepOld {
+		if _, err := os.Stat(old); err == nil {
+			old = exe + ".old-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		}
+	} else if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
 		old = exe + ".old-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	}
 	if err := os.Rename(exe, old); err != nil {
@@ -102,6 +114,12 @@ func Swap(exe, target, newExe string) error {
 		return fmt.Errorf("install new executable: %w", err)
 	}
 	return nil
+}
+
+// CleanupStaging removes only an aborted "<exe>.new" staging file, preserving
+// any previous "<exe>.old*" backups (used by alpha/dev channels).
+func CleanupStaging(exe string) {
+	_ = os.Remove(exe + ".new")
 }
 
 // Cleanup removes what Swap leaves behind next to exe, including the moved

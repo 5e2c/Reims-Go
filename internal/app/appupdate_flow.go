@@ -169,8 +169,14 @@ func (a *App) InstallAppUpdate() error {
 		return a.updateErr("err.update_not_writable", filepath.Dir(exe))
 	}
 	// A file still named after a release takes the new release's name.
+	a.mu.Lock()
+	channel := version.ChannelStable
+	if a.cfg != nil {
+		channel = version.NormalizeChannel(a.cfg.AppUpdateChannel)
+	}
+	a.mu.Unlock()
 	target := selfupdate.Target(exe, filepath.Base(path))
-	if err := selfupdate.Swap(exe, target, path); err != nil {
+	if err := selfupdate.SwapWithOptions(exe, target, path, version.KeepsPreviousInstall(channel)); err != nil {
 		return err
 	}
 	a.emitLog("app", fmt.Sprintf("Installed update %s at %s; restarting", ver, target))
@@ -191,22 +197,43 @@ func (a *App) InstallAppUpdate() error {
 	return nil
 }
 
-// finishAppUpdate runs at startup: removes what an earlier swap left next to
-// the executable and, after an update restart, the downloaded installer files.
+// finishAppUpdate runs at startup: on the stable channel it removes what an
+// earlier swap left next to the executable and, after an update restart, the
+// downloaded installer files. On alpha/dev channels those old executables and
+// downloaded installers are preserved for safe manual rollback.
 func (a *App) finishAppUpdate() {
 	exe, err := selfupdate.Executable()
 	if err != nil {
 		return
 	}
-	selfupdate.Cleanup(exe)
+	a.finishAppUpdateWithExe(exe)
+}
+
+func (a *App) finishAppUpdateWithExe(exe string) {
+	a.mu.Lock()
+	dataRoot := ""
+	channel := version.ChannelStable
+	if a.cfg != nil {
+		dataRoot = a.cfg.DataRoot
+		channel = version.NormalizeChannel(a.cfg.AppUpdateChannel)
+	}
+	a.mu.Unlock()
+
+	keepOld := version.KeepsPreviousInstall(channel)
+	if keepOld {
+		selfupdate.CleanupStaging(exe)
+	} else {
+		selfupdate.Cleanup(exe)
+	}
 	if a.launch.WaitPID == 0 {
 		return
 	}
-	a.mu.Lock()
-	dataRoot := a.cfg.DataRoot
-	a.mu.Unlock()
-	if dataRoot != "" {
+	if !keepOld && dataRoot != "" {
 		_ = os.RemoveAll(appUpdateDir(dataRoot))
 	}
-	a.emitLog("app", "Reims-Go updated to "+version.Version)
+	if keepOld {
+		a.emitLog("app", fmt.Sprintf("Reims-Go updated to %s (%s channel; previous executable and downloaded installers preserved)", version.Version, channel))
+	} else {
+		a.emitLog("app", "Reims-Go updated to "+version.Version)
+	}
 }

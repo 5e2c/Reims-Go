@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,36 @@ const (
 	DefaultReleasesRepo = "Nwflower/Reims-Go"
 	DefaultAPIBase      = "https://api.github.com"
 	DefaultWebBase      = "https://github.com"
+
+	ChannelStable = "stable"
+	ChannelAlpha  = "alpha"
+	ChannelDev    = "dev"
+)
+
+// NormalizeChannel canonicalizes an app update channel string into
+// "stable", "alpha", or "dev" (defaulting to "stable").
+func NormalizeChannel(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ChannelAlpha:
+		return ChannelAlpha
+	case ChannelDev:
+		return ChannelDev
+	default:
+		return ChannelStable
+	}
+}
+
+// KeepsPreviousInstall reports whether the selected app update channel must
+// preserve the previous executable (.old) and downloaded installers on startup
+// so users can roll back from prerelease builds.
+func KeepsPreviousInstall(channel string) bool {
+	ch := NormalizeChannel(channel)
+	return ch == ChannelAlpha || ch == ChannelDev
+}
+
+var (
+	reDevAssetVer = regexp.MustCompile(`(?i)^reims-go-(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)-windows-amd64\.exe$`)
+	reDevTitleVer = regexp.MustCompile(`(?i)\b(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)\b`)
 )
 
 // Source configures where app releases are checked.
@@ -45,10 +76,11 @@ func DefaultSource() Source {
 	}
 }
 
-// UpdateInfo describes the latest stable Reims-Go application release.
+// UpdateInfo describes the latest eligible Reims-Go application release.
 type UpdateInfo struct {
 	Current     string `json:"current"`
 	Latest      string `json:"latest"`
+	Channel     string `json:"channel,omitempty"`
 	HasUpdate   bool   `json:"has_update"`
 	PageURL     string `json:"page_url,omitempty"`
 	DownloadURL string `json:"download_url,omitempty"`
@@ -62,6 +94,7 @@ type UpdateInfo struct {
 
 type ghRelease struct {
 	TagName     string    `json:"tag_name"`
+	Name        string    `json:"name"`
 	Draft       bool      `json:"draft"`
 	Prerelease  bool      `json:"prerelease"`
 	PublishedAt string    `json:"published_at"`
@@ -78,14 +111,26 @@ type ghAsset struct {
 
 // ParseSemver parses a tag like "v0.2.1" or "0.2.1-rc1" into major/minor/patch.
 func ParseSemver(v string) (major, minor, patch int, ok bool) {
+	major, minor, patch, _, ok = parseSemverFull(v)
+	return major, minor, patch, ok
+}
+
+func parseSemverFull(v string) (major, minor, patch int, pre string, ok bool) {
 	s := strings.TrimSpace(v)
 	s = strings.TrimPrefix(s, "v")
-	if idx := strings.IndexAny(s, "-+"); idx >= 0 {
+	if idx := strings.IndexByte(s, '+'); idx >= 0 {
+		s = s[:idx]
+	}
+	if idx := strings.IndexByte(s, '-'); idx >= 0 {
+		pre = s[idx+1:]
+		if pre == "" {
+			return 0, 0, 0, "", false
+		}
 		s = s[:idx]
 	}
 	parts := strings.Split(s, ".")
 	if len(parts) < 2 || len(parts) > 3 {
-		return 0, 0, 0, false
+		return 0, 0, 0, "", false
 	}
 	maj, err1 := strconv.Atoi(parts[0])
 	min, err2 := strconv.Atoi(parts[1])
@@ -95,15 +140,78 @@ func ParseSemver(v string) (major, minor, patch int, ok bool) {
 		pat, err3 = strconv.Atoi(parts[2])
 	}
 	if err1 != nil || err2 != nil || err3 != nil || maj < 0 || min < 0 || pat < 0 {
-		return 0, 0, 0, false
+		return 0, 0, 0, "", false
 	}
-	return maj, min, pat, true
+	return maj, min, pat, pre, true
+}
+
+func parseAllDigits(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// comparePrerelease implements SemVer 2.0.0 §11.4 prerelease precedence.
+func comparePrerelease(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return 1
+	}
+	if b == "" {
+		return -1
+	}
+	aParts := strings.Split(a, ".")
+	bParts := strings.Split(b, ".")
+	for i := 0; i < len(aParts) && i < len(bParts); i++ {
+		ap, bp := aParts[i], bParts[i]
+		if ap == bp {
+			continue
+		}
+		aNum, aIsNum := parseAllDigits(ap)
+		bNum, bIsNum := parseAllDigits(bp)
+		switch {
+		case aIsNum && bIsNum:
+			if aNum < bNum {
+				return -1
+			}
+			return 1
+		case aIsNum:
+			return -1
+		case bIsNum:
+			return 1
+		case ap < bp:
+			return -1
+		default:
+			return 1
+		}
+	}
+	if len(aParts) < len(bParts) {
+		return -1
+	}
+	if len(aParts) > len(bParts) {
+		return 1
+	}
+	return 0
 }
 
 // Compare compares two semver strings: returns -1 if a < b, 0 if equal, +1 if a > b.
+// Prerelease versions (e.g. v0.2.9-alpha.1, v0.2.9-dev-66da194) rank lower than
+// the matching stable release (v0.2.9) per SemVer 2.0.0.
 func Compare(a, b string) int {
-	aMaj, aMin, aPat, aOK := ParseSemver(a)
-	bMaj, bMin, bPat, bOK := ParseSemver(b)
+	aMaj, aMin, aPat, aPre, aOK := parseSemverFull(a)
+	bMaj, bMin, bPat, bPre, bOK := parseSemverFull(b)
 	if !aOK && !bOK {
 		return 0
 	}
@@ -131,21 +239,102 @@ func Compare(a, b string) int {
 		}
 		return 1
 	}
-	return 0
+	return comparePrerelease(aPre, bPre)
 }
 
 // CheckUpdate queries GitHub Releases for the newest stable (non-draft,
 // non-prerelease) application release tagged "vX.Y.Z".
 func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, error) {
+	return s.CheckUpdateChannel(ctx, current, ChannelStable)
+}
+
+type releaseCandidate struct {
+	rel     *ghRelease
+	ver     string
+	channel string
+	rolling bool
+}
+
+func classifyRelease(r *ghRelease) (releaseCandidate, bool) {
+	if r == nil || r.Draft {
+		return releaseCandidate{}, false
+	}
+	if strings.EqualFold(r.TagName, "dev") {
+		ver := ""
+		for _, a := range r.Assets {
+			if m := reDevAssetVer.FindStringSubmatch(a.Name); len(m) == 2 {
+				ver = m[1]
+				break
+			}
+		}
+		if ver == "" {
+			if m := reDevTitleVer.FindStringSubmatch(r.Name); len(m) == 2 {
+				ver = m[1]
+			}
+		}
+		if ver == "" {
+			return releaseCandidate{}, false
+		}
+		if _, _, _, pre, ok := parseSemverFull(ver); !ok || pre == "" {
+			return releaseCandidate{}, false
+		}
+		return releaseCandidate{rel: r, ver: ver, channel: ChannelDev, rolling: true}, true
+	}
+	if !strings.HasPrefix(r.TagName, "v") {
+		return releaseCandidate{}, false
+	}
+	_, _, _, pre, ok := parseSemverFull(r.TagName)
+	if !ok {
+		return releaseCandidate{}, false
+	}
+	if !r.Prerelease && pre == "" {
+		return releaseCandidate{rel: r, ver: r.TagName, channel: ChannelStable}, true
+	}
+	lowPre := strings.ToLower(pre)
+	if strings.HasPrefix(lowPre, "alpha") {
+		return releaseCandidate{rel: r, ver: r.TagName, channel: ChannelAlpha}, true
+	}
+	if strings.HasPrefix(lowPre, "dev") {
+		return releaseCandidate{rel: r, ver: r.TagName, channel: ChannelDev}, true
+	}
+	return releaseCandidate{}, false
+}
+
+func channelAccepts(selected, releaseChannel string) bool {
+	switch NormalizeChannel(selected) {
+	case ChannelDev:
+		return releaseChannel == ChannelStable || releaseChannel == ChannelAlpha || releaseChannel == ChannelDev
+	case ChannelAlpha:
+		return releaseChannel == ChannelStable || releaseChannel == ChannelAlpha
+	default:
+		return releaseChannel == ChannelStable
+	}
+}
+
+func isSameBaseDevBuild(a, b string) bool {
+	aMaj, aMin, aPat, aPre, aOK := parseSemverFull(a)
+	bMaj, bMin, bPat, bPre, bOK := parseSemverFull(b)
+	if !aOK || !bOK {
+		return false
+	}
+	return aMaj == bMaj && aMin == bMin && aPat == bPat &&
+		strings.HasPrefix(strings.ToLower(aPre), "dev-") &&
+		strings.HasPrefix(strings.ToLower(bPre), "dev-")
+}
+
+// CheckUpdateChannel queries GitHub Releases for the newest eligible Reims-Go
+// release on the requested channel ("stable", "alpha", or "dev").
+func (s Source) CheckUpdateChannel(ctx context.Context, current, channel string) (UpdateInfo, error) {
 	if current == "" {
 		current = Version
 	}
-	info := UpdateInfo{Current: current}
+	ch := NormalizeChannel(channel)
+	info := UpdateInfo{Current: current, Channel: ch}
 	client := s.Client
 	if client == nil {
 		client = http.DefaultClient
 	}
-	url := fmt.Sprintf("%s/repos/%s/releases?per_page=30", strings.TrimRight(s.APIBase, "/"), s.Repo)
+	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", strings.TrimRight(s.APIBase, "/"), s.Repo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return info, err
@@ -177,17 +366,31 @@ func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, er
 		return info, fmt.Errorf("read app releases: %w", err)
 	}
 
-	var best *ghRelease
+	var best *releaseCandidate
 	for i := range rels {
-		r := &rels[i]
-		if r.Draft || r.Prerelease || !strings.HasPrefix(r.TagName, "v") {
+		cand, ok := classifyRelease(&rels[i])
+		if !ok || !channelAccepts(ch, cand.channel) {
 			continue
 		}
-		if _, _, _, ok := ParseSemver(r.TagName); !ok {
+		if best == nil {
+			c := cand
+			best = &c
 			continue
 		}
-		if best == nil || Compare(r.TagName, best.TagName) > 0 {
-			best = r
+		if isSameBaseDevBuild(cand.ver, best.ver) {
+			// Prefer the rolling "dev" tag (or newer published_at) over hex hash order.
+			if cand.rolling && !best.rolling {
+				c := cand
+				best = &c
+			} else if cand.rolling == best.rolling && cand.rel.PublishedAt > best.rel.PublishedAt {
+				c := cand
+				best = &c
+			}
+			continue
+		}
+		if Compare(cand.ver, best.ver) > 0 {
+			c := cand
+			best = &c
 		}
 	}
 	if best == nil {
@@ -195,16 +398,17 @@ func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, er
 		return info, nil
 	}
 
-	info.Latest = best.TagName
-	info.PageURL = best.HTMLURL
+	info.Latest = best.ver
+	info.Channel = best.channel
+	info.PageURL = best.rel.HTMLURL
 	if info.PageURL == "" && s.WebBase != "" {
-		info.PageURL = fmt.Sprintf("%s/%s/releases/tag/%s", strings.TrimRight(s.WebBase, "/"), s.Repo, best.TagName)
+		info.PageURL = fmt.Sprintf("%s/%s/releases/tag/%s", strings.TrimRight(s.WebBase, "/"), s.Repo, best.rel.TagName)
 	}
-	info.PublishedAt = best.PublishedAt
+	info.PublishedAt = best.rel.PublishedAt
 	if info.PublishedAt == "" {
-		info.PublishedAt = best.CreatedAt
+		info.PublishedAt = best.rel.CreatedAt
 	}
-	for _, a := range best.Assets {
+	for _, a := range best.rel.Assets {
 		lower := strings.ToLower(a.Name)
 		switch {
 		case a.Name == "SHA256SUMS.txt":
@@ -215,6 +419,12 @@ func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, er
 			info.DownloadURL = a.URL
 		}
 	}
-	info.HasUpdate = Compare(current, best.TagName) < 0
+	if best.rolling && isSameBaseDevBuild(current, best.ver) {
+		// Rolling dev builds carry non-monotonic short commit SHAs; any different SHA on the
+		// same base version is a newer rolling build.
+		info.HasUpdate = !strings.EqualFold(strings.TrimSpace(current), strings.TrimSpace(best.ver))
+	} else {
+		info.HasUpdate = Compare(current, best.ver) < 0
+	}
 	return info, nil
 }
