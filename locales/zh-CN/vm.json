@@ -1,5 +1,9 @@
 {
   "showWindow": "显示窗口",
+  "enterFullscreen": "进入全屏",
+  "exitFullscreen": "退出全屏",
+  "toggleFullscreen": "切换全屏",
+  "failFullscreen": "无法切换全屏",
   "showInstallGuide": "显示安装引导",
   "copyScreenshot": "截屏并复制",
   "toastScreenshotCopied": "已复制虚拟机画面",

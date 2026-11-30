@@ -37,13 +37,16 @@ func TestBuildMenuPerState(t *testing.T) {
 	if !run.Sub[0].Default || run.Sub[0].ID != vmCmd(0, ActShowWindow) {
 		t.Fatalf("running VM's default action should be Show Window, got %+v", run.Sub[0])
 	}
+	if len(run.Sub) < 2 || run.Sub[1].ID != vmCmd(0, ActToggleFullscreen) || run.Sub[1].Label != "切换全屏" || run.Sub[1].Default {
+		t.Fatalf("running VM should offer Toggle Fullscreen after Show Window: %+v", run.Sub)
+	}
 
 	stop := findEntry(menu, "macos-dev\t已停止")
 	if stop == nil || stop.Dot != dotStopped || stop.Sub[0].ID != vmCmd(1, ActStart) || !stop.Sub[0].Default {
 		t.Fatalf("stopped VM should default to Start: %+v", stop)
 	}
 	for _, e := range stop.Sub {
-		if e.ID == vmCmd(1, ActStop) || e.ID == vmCmd(1, ActShowWindow) {
+		if e.ID == vmCmd(1, ActStop) || e.ID == vmCmd(1, ActShowWindow) || e.ID == vmCmd(1, ActToggleFullscreen) {
 			t.Fatalf("stopped VM must not offer %+v", e)
 		}
 	}
@@ -56,14 +59,14 @@ func TestBuildMenuPerState(t *testing.T) {
 
 func TestDecodeVMCmdRoundTrip(t *testing.T) {
 	for i := 0; i < maxTrayVMs; i++ {
-		for act := ActStart; act <= ActOpenInApp; act++ {
+		for act := ActStart; act <= ActToggleFullscreen; act++ {
 			gi, ga, ok := decodeVMCmd(vmCmd(i, act))
 			if !ok || gi != i || ga != act {
 				t.Fatalf("vmCmd(%d,%d) decoded to (%d,%d,%v)", i, act, gi, ga, ok)
 			}
 		}
 	}
-	for _, id := range []int{cmdShow, cmdQuit, cmdNewVM, cmdVMBase, cmdVMBase + maxTrayVMs*vmSlot} {
+	for _, id := range []int{cmdShow, cmdQuit, cmdNewVM, cmdVMBase, vmCmd(0, ActToggleFullscreen+1), cmdVMBase + maxTrayVMs*vmSlot} {
 		if _, _, ok := decodeVMCmd(id); ok {
 			t.Fatalf("id %d should not decode as a VM command", id)
 		}

@@ -2,6 +2,7 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, PanelLeft } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
+import { useVMStats } from '../lib/vmStats'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
 import type { ThemeMode } from './AppSettingsPage'
@@ -26,7 +27,7 @@ interface Props {
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
   /** The selected VM and its current state, or null on the system pages. */
-  vm: { name: string; state: string; busy: boolean } | null
+  vm: { name: string; state: string; busy: boolean; graphics?: string } | null
   onNewVM: () => void
   onVMAction: (action: VMAction) => void
   onVMSettings: () => void
@@ -63,6 +64,13 @@ export const TitleMenus: React.FC<Props> = ({
   const stopped = vm?.state === 'stopped'
   const transitioning = vm?.state === 'starting' || vm?.state === 'stopping'
   const vmBusy = !vm || vm.busy
+  const canFullscreen = running && vm?.graphics !== 'vmware-svga'
+  const stats = useVMStats(canFullscreen && vm ? vm.name : null, running)
+  const fullscreenLabel = !canFullscreen || !stats?.running
+    ? tr('toggleFullscreen')
+    : stats.window_fullscreen
+      ? tr('exitFullscreen')
+      : tr('enterFullscreen')
 
   const item = (label: string, onSelect: () => void, opts: { shortcut?: string; disabled?: boolean; danger?: boolean } = {}) => (
     <Menu.Item className={`menu-item${opts.danger ? ' danger' : ''}`} disabled={opts.disabled} onSelect={onSelect}>
@@ -211,6 +219,7 @@ export const TitleMenus: React.FC<Props> = ({
             {running
               ? item(tr('showWindow'), () => onVMAction('focus'), { shortcut: 'Ctrl+Enter', disabled: vmBusy })
               : item(tr('start'), () => onVMAction('start'), { shortcut: 'Ctrl+Enter', disabled: vmBusy || !stopped })}
+            {item(fullscreenLabel, () => onVMAction('fullscreen'), { disabled: vmBusy || !canFullscreen })}
             {item(tr('stop'), () => onVMAction('stop'), { disabled: vmBusy || !running })}
             {item(tr('restart'), () => onVMAction('restart'), { disabled: vmBusy || !running })}
             {item(tr('copyScreenshot'), () => onVMAction('screenshot'), { disabled: vmBusy || !running })}

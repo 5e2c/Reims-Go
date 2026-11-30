@@ -42,6 +42,7 @@ const (
 	ActScreenshot
 	ActSharedFolder
 	ActOpenInApp
+	ActToggleFullscreen
 )
 
 // Callbacks wires tray actions back into the Wails application. Each runs
@@ -92,6 +93,8 @@ type texts struct {
 	start, stop, forceStop, restart, showWindow, shot     string
 	shared, openInApp                                     string
 	running, stopped, starting, stopping, broken, unknown string
+
+	toggleFullscreen string
 }
 
 func menuTexts(snap Snapshot) texts {
@@ -121,6 +124,8 @@ func menuTexts(snap Snapshot) texts {
 		stopping:   i18n.T(loc, "tray.state.stopping"),
 		broken:     i18n.T(loc, "tray.state.broken"),
 		unknown:    i18n.T(loc, "tray.state.unknown"),
+
+		toggleFullscreen: i18n.T(loc, "tray.menu.toggle_fullscreen"),
 	}
 }
 
@@ -133,7 +138,7 @@ func decodeVMCmd(id int) (int, Action, bool) {
 	}
 	off := id - cmdVMBase
 	act := Action(off % vmSlot)
-	if act < ActStart || act > ActOpenInApp {
+	if act < ActStart || act > ActToggleFullscreen {
 		return 0, 0, false
 	}
 	return off / vmSlot, act, true
@@ -167,7 +172,8 @@ func buildMenu(snap Snapshot) []menuEntry {
 			show := cmd(ActShowWindow, t.showWindow)
 			show.Default = true
 			sub = []menuEntry{
-				show, cmd(ActScreenshot, t.shot), cmd(ActSharedFolder, t.shared), sep,
+				show, cmd(ActToggleFullscreen, t.toggleFullscreen),
+				cmd(ActScreenshot, t.shot), cmd(ActSharedFolder, t.shared), sep,
 				cmd(ActRestart, t.restart), cmd(ActStop, t.stop), cmd(ActForceStop, t.forceStop), sep,
 				cmd(ActOpenInApp, t.openInApp),
 			}

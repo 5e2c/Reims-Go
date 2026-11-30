@@ -223,6 +223,8 @@ export function SuggestDataRoots():Promise<Array<app.DataRootChoice>>;
 
 export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 
+export function ToggleVMFullscreen(arg1:string):Promise<boolean>;
+
 export function TypeClipboard(arg1:string):Promise<number>;
 
 export function TypeText(arg1:string,arg2:string):Promise<number>;
