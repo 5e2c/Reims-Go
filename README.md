@@ -1,13 +1,24 @@
 <p align="center">
   <a href="https://github.com/Nwflower/Reims-Go">
-    <img src="./assets/logo.png" width="76" height="76" alt="Reims-Go" />
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/banner-dark.svg" />
+      <img src="./.github/readme/banner-light.svg" width="440" alt="Reims-Go" />
+    </picture>
   </a>
 </p>
 
-<h1 align="center">Reims-Go</h1>
+<p align="center">
+  <strong>在 Windows 上开一台带 GPU 加速的 macOS 虚拟机——免编译，开箱即用。</strong><br />
+  基于 <a href="https://github.com/steelbrain/reims-vgpu">reims-vgpu</a>：QEMU + WHPX 虚拟化，macOS 的 Metal 调用经 Vulkan 交给 Windows 显卡执行。
+</p>
 
 <p align="center">
-  在 Windows 上开一台带 GPU 加速的 macOS 虚拟机——免编译，开箱即用。
+  <img src="https://img.shields.io/badge/macOS-Tahoe%2026-16182e?logo=apple&logoColor=white" alt="macOS Tahoe 26" />
+  <img src="https://img.shields.io/badge/host-Windows%2010%20%7C%2011-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNCA5LjggMnY5LjRIMHptMTEtMS42TDI0IDB2MTEuM0gxMXpNMCAxMi42aDkuOFYyMkwwIDIwLjZ6bTExIDBoMTNWMjRsLTEzLTEuOHoiLz48L3N2Zz4=" alt="Windows 10 | 11" />
+  <img src="https://img.shields.io/badge/GPU-Metal%20over%20Vulkan-6d5dfc" alt="Metal over Vulkan" />
+  <a href="https://github.com/Nwflower/Reims-Go/releases"><img src="https://img.shields.io/github/v/release/Nwflower/Reims-Go?label=release&color=3b8cff" alt="release" /></a>
+  <a href="https://github.com/Nwflower/Reims-Go/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Nwflower/Reims-Go/ci.yml?branch=main&label=CI&logo=github" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-ff7a9a" alt="license Apache-2.0" /></a>
 </p>
 
 <p align="center">
