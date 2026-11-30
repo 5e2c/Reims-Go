@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build & publish (e.g. v0.2.1)"
+        description: "Release tag to build & publish (e.g. v0.2.9 or v0.2.9-alpha.1)"
         required: true
 
 permissions:
@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || '' }}
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
@@ -35,20 +36,31 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Resolve version tag
+      - name: Resolve version tag and channel
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch') { '${{ inputs.tag }}' } else { '${{ github.ref_name }}' }
-          if (-not $tag.StartsWith('v')) { throw "Release tag must start with 'v', got: $tag" }
+          $tag = $tag.Trim()
+          if ($tag -match '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            $channel = 'stable'
+          } elseif ($tag -match '^v[0-9]+\.[0-9]+\.[0-9]+-alpha(?:[.-][0-9A-Za-z.-]+)?$') {
+            $channel = 'alpha'
+          } else {
+            throw "Release tag must be stable (vX.Y.Z) or alpha test (vX.Y.Z-alpha[.N]), got: $tag"
+          }
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "RELEASE_CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Resolved tag=$tag channel=$channel"
 
-      - name: Generate release notes from CHANGELOG.md
+      - name: Generate release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
+          $channel = $env:RELEASE_CHANNEL
           $runtimeTag = ''
           $runtimeTitle = ''
           try {
@@ -67,13 +79,14 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-$tag.md"
           & ./scripts/build-release-notes.ps1 `
             -Tag $tag `
+            -Channel $channel `
             -ChangelogPath 'CHANGELOG.md' `
             -Repo $env:GITHUB_REPOSITORY `
             -StableRuntimeTag $runtimeTag `
             -StableRuntimeTitle $runtimeTitle `
             -OutFile $notesFile
           "RELEASE_NOTES_FILE=$notesFile" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "Generated release notes ($((Get-Item -LiteralPath $notesFile).Length) bytes) for $tag"
+          Write-Host "Generated $channel release notes ($((Get-Item -LiteralPath $notesFile).Length) bytes) for $tag"
 
       - name: Build frontend
         shell: pwsh
@@ -120,10 +133,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
+          $channel = $env:RELEASE_CHANNEL
           $notesFile = $env:RELEASE_NOTES_FILE
           if (-not (Test-Path -LiteralPath $notesFile) -or (Get-Item -LiteralPath $notesFile).Length -eq 0) {
             throw "Release notes file is missing or empty: $notesFile"
           }
+          $title = if ($channel -eq 'alpha') { "Reims-Go $tag (Alpha)" } else { "Reims-Go $tag" }
           $files = @(Get-ChildItem -LiteralPath 'dist-release' -File | Select-Object -ExpandProperty FullName)
           $exists = $true
           $existingBody = ''
@@ -140,15 +155,52 @@ jobs:
           if ($exists) {
             gh release upload $tag @files --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed ($LASTEXITCODE)" }
+            $editArgs = @('release', 'edit', $tag, '--title', $title)
+            if ($channel -eq 'alpha') {
+              $editArgs += '--prerelease'
+            } else {
+              $editArgs += @('--prerelease=false', '--latest')
+            }
             # Backfill notes if the existing release body is empty or only GitHub's auto-generated compare link.
             $isAutoOnly = [string]::IsNullOrWhiteSpace($existingBody) -or ($existingBody -match '^\*\*Full Changelog\*\*:\s*https://\S+$')
             if ($isAutoOnly) {
-              gh release edit $tag --notes-file $notesFile
-              if ($LASTEXITCODE -ne 0) { throw "gh release edit failed ($LASTEXITCODE)" }
+              $editArgs += @('--notes-file', $notesFile)
             }
+            & gh @editArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed ($LASTEXITCODE)" }
           } else {
-            gh release create $tag @files `
-              --title "Reims-Go $tag" `
-              --notes-file $notesFile
+            $createArgs = @('release', 'create', $tag) + $files + @('--title', $title, '--notes-file', $notesFile)
+            if ($channel -eq 'alpha') {
+              $createArgs += '--prerelease'
+            } else {
+              $createArgs += '--latest'
+            }
+            & gh @createArgs
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+          }
+
+      - name: Delete all published alpha test releases after stable release
+        if: env.RELEASE_CHANNEL == 'stable'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Only delete app alpha prereleases (vX.Y.Z-alpha*); never touch runtime-* or the rolling dev release.
+          $rels = gh release list -R $env:GITHUB_REPOSITORY --limit 1000 --json tagName,isPrerelease,isDraft | ConvertFrom-Json
+          $alphas = @($rels | Where-Object {
+            $_.isPrerelease -and
+            -not $_.isDraft -and
+            $_.tagName -match '^v[0-9]+\.[0-9]+\.[0-9]+-alpha(?:[.-][0-9A-Za-z.-]+)?$'
+          })
+          if ($alphas.Count -eq 0) {
+            Write-Host "No published alpha test releases to clean up."
+            exit 0
+          }
+          foreach ($rel in $alphas) {
+            Write-Host "Deleting alpha test release $($rel.tagName)"
+            gh release delete $rel.tagName -R $env:GITHUB_REPOSITORY --yes --cleanup-tag
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to delete alpha test release $($rel.tagName) (exit $LASTEXITCODE)"
+            }
           }

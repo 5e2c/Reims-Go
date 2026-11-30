@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 // VMItem is a lightweight summary shown inside the system tray menu.
@@ -23,7 +25,8 @@ func (v VMItem) title() string {
 
 // Snapshot holds the live state read each time the user opens the tray menu.
 type Snapshot struct {
-	LocaleZh bool
+	Locale   i18n.Locale
+	LocaleZh bool // legacy fallback when Locale is empty
 	VMs      []VMItem
 }
 
@@ -91,24 +94,33 @@ type texts struct {
 	running, stopped, starting, stopping, broken, unknown string
 }
 
-func menuTexts(zh bool) texts {
-	if zh {
-		return texts{
-			show: "显示 Reims-Go", newVM: "新建虚拟机…", quit: "退出 Reims-Go",
-			start: "启动", stop: "关机", forceStop: "强制关机", restart: "重启",
-			showWindow: "显示窗口", shot: "复制屏幕截图",
-			shared: "打开共享文件夹", openInApp: "在 Reims-Go 中查看",
-			running: "运行中", stopped: "已停止", starting: "启动中…", stopping: "正在关机…",
-			broken: "配置损坏", unknown: "未知",
+func menuTexts(snap Snapshot) texts {
+	loc := snap.Locale
+	if loc == "" {
+		if snap.LocaleZh {
+			loc = i18n.ZhCN
+		} else {
+			loc = i18n.EnUS
 		}
 	}
 	return texts{
-		show: "Show Reims-Go", newVM: "New Virtual Machine…", quit: "Quit Reims-Go",
-		start: "Start", stop: "Shut Down", forceStop: "Force Shut Down", restart: "Restart",
-		showWindow: "Show Window", shot: "Copy Screenshot",
-		shared: "Open Shared Folder", openInApp: "Show in Reims-Go",
-		running: "Running", stopped: "Stopped", starting: "Starting…", stopping: "Shutting down…",
-		broken: "Broken", unknown: "Unknown",
+		show:       i18n.T(loc, "tray.menu.show"),
+		newVM:      i18n.T(loc, "tray.menu.new_vm"),
+		quit:       i18n.T(loc, "tray.menu.quit"),
+		start:      i18n.T(loc, "tray.menu.start"),
+		stop:       i18n.T(loc, "tray.menu.stop"),
+		forceStop:  i18n.T(loc, "tray.menu.force_stop"),
+		restart:    i18n.T(loc, "tray.menu.restart"),
+		showWindow: i18n.T(loc, "tray.menu.show_window"),
+		shot:       i18n.T(loc, "tray.menu.screenshot"),
+		shared:     i18n.T(loc, "tray.menu.shared_folder"),
+		openInApp:  i18n.T(loc, "tray.menu.open_in_app"),
+		running:    i18n.T(loc, "tray.state.running"),
+		stopped:    i18n.T(loc, "tray.state.stopped"),
+		starting:   i18n.T(loc, "tray.state.starting"),
+		stopping:   i18n.T(loc, "tray.state.stopping"),
+		broken:     i18n.T(loc, "tray.state.broken"),
+		unknown:    i18n.T(loc, "tray.state.unknown"),
 	}
 }
 
@@ -131,7 +143,7 @@ func decodeVMCmd(id int) (int, Action, bool) {
 // one submenu per VM whose default item is the state's main action (Start,
 // or Show Window while running), then Quit.
 func buildMenu(snap Snapshot) []menuEntry {
-	t := menuTexts(snap.LocaleZh)
+	t := menuTexts(snap)
 	menu := []menuEntry{
 		{ID: cmdShow, Label: t.show, Default: true},
 		{ID: cmdNewVM, Label: t.newVM},

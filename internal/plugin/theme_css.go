@@ -13,6 +13,7 @@ import (
 
 var (
 	reTokenKey        = regexp.MustCompile(`^--[a-z0-9][a-z0-9-]*$`)
+	reSafeFontFamily  = regexp.MustCompile(`^[\p{L}\p{N} _-]{1,80}$`)
 	reFontWeight      = regexp.MustCompile(`^[0-9a-zA-Z\s-]+$`)
 	reFontStyle       = regexp.MustCompile(`^(normal|italic|oblique(\s+-?[0-9]+(\.[0-9]+)?deg)?)$`)
 	reUnicodeRange    = regexp.MustCompile(`^[U+0-9a-fA-F?,\s-]+$`)
@@ -282,10 +283,11 @@ func validateImageSetArgs(
 					return err
 				}
 			}
-			case isCSSIdentStart(c) || c == '\\':
+		case isCSSIdentStart(c) || c == '\\':
 			fn := strings.ToLower(readIdent())
 			if *idx < n && css[*idx] == '(' {
-				if fn == "url" || fn == "src" {
+				switch fn {
+				case "url", "src":
 					*idx++
 					u, err := readURLArg()
 					if err != nil {
@@ -294,12 +296,12 @@ func validateImageSetArgs(
 					if err := validateCSSResourceURL(u, rootDir, false); err != nil {
 						return err
 					}
-				} else if fn == "image-set" || fn == "-webkit-image-set" {
+				case "image-set", "-webkit-image-set":
 					*idx++
 					if err := validateImageSetArgs(css, idx, rootDir, skipWS, readString, readIdent, readURLArg); err != nil {
 						return err
 					}
-				} else {
+				default:
 					depth++
 					*idx++
 				}
@@ -477,7 +479,7 @@ func ValidateThemeContribution(th ThemeContribution, rootDir string) error {
 		}
 	}
 	for _, f := range th.Fonts {
-		if strings.TrimSpace(f.Family) == "" || strings.ContainsAny(f.Family, "\"'\\;{}\r\n\x00") || strings.Contains(strings.ToLower(f.Family), "</style") {
+		if !reSafeFontFamily.MatchString(strings.TrimSpace(f.Family)) || strings.Contains(strings.ToLower(f.Family), "</style") {
 			return fmt.Errorf("invalid theme font family %q", f.Family)
 		}
 		if err := validateSafeManifestAsset(f.File, rootDir); err != nil {

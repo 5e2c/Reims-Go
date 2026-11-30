@@ -153,7 +153,7 @@ func Resolve() (cfg *Config, needsSetup bool, err error) {
 func Default() *Config {
 	return &Config{
 		DataRoot:      CurrentDataRoot(),
-		Locale:        i18n.Detect(),
+		Locale:        i18n.Auto,
 		AutoPinPCores: true,
 		DefaultGPU:    "auto",
 	}
@@ -177,7 +177,7 @@ func Load(path string) (*Config, error) {
 	if cfg.DataRoot == "" {
 		cfg.DataRoot = filepath.Dir(path)
 	}
-	cfg.Locale = i18n.ResolveLocale(string(cfg.Locale))
+	cfg.Locale = i18n.ParsePreference(string(cfg.Locale))
 	if cfg.RuntimeChannel == "candidate" {
 		cfg.RuntimeChannel = "alpha"
 	}

@@ -309,15 +309,12 @@ func (w *panel) sync(fg uintptr, g Guide, p page, failure string) error {
 		g.Locale = loc
 		c := g.content(p, failure)
 		template := dialogTemplate(p, c, loc)
-		flags := uintptr(c.stageTone) << dialogToneShift
+		flags := (uintptr(c.stageTone) << dialogToneShift) | (uintptr(scriptForLocale(loc)) << dialogScriptShift)
 		if dark {
 			flags |= dialogDark
 		}
 		if p == compact {
 			flags |= dialogCompact
-		}
-		if loc == i18n.ZhCN {
-			flags |= dialogZh
 		}
 		if c.isConfirm {
 			flags |= dialogConfirm

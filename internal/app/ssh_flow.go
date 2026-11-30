@@ -164,15 +164,17 @@ func upsertSSHConfigBlock(cfgPath, vmName, alias string, port int, user string) 
 	endMark := fmt.Sprintf("# <<< reims-go:%s <<<", vmName)
 
 	var block strings.Builder
-	block.WriteString(startMark + "\n")
-	block.WriteString(fmt.Sprintf("Host %s\n", alias))
+	block.WriteString(startMark)
+	block.WriteByte('\n')
+	fmt.Fprintf(&block, "Host %s\n", alias)
 	block.WriteString("    HostName 127.0.0.1\n")
-	block.WriteString(fmt.Sprintf("    Port %d\n", port))
+	fmt.Fprintf(&block, "    Port %d\n", port)
 	if user != "" {
-		block.WriteString(fmt.Sprintf("    User %s\n", user))
+		fmt.Fprintf(&block, "    User %s\n", user)
 	}
 	block.WriteString("    StrictHostKeyChecking accept-new\n")
-	block.WriteString(endMark + "\n")
+	block.WriteString(endMark)
+	block.WriteByte('\n')
 
 	existingBytes, err := os.ReadFile(cfgPath)
 	if err != nil && !os.IsNotExist(err) {

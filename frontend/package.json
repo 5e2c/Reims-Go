@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test scripts/test-i18n.mjs",
     "build": "tsc --noEmit && vite build && node scripts/check-ui-contract.mjs",
     "preview": "vite preview"
   },

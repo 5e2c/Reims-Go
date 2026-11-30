@@ -11,12 +11,12 @@ import { TitleMenus } from './components/TitleMenus'
 import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { VMAction, VMPage } from './components/VMPage'
-import { I18nKey, resolveActiveLocale, setPluginLocales, t } from './i18n'
+import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
-import { applyActiveTheme, type UIStateSnapshot } from './lib/themeEngine'
+import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats } from './lib/vmStats'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
@@ -37,7 +37,7 @@ const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({
 const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
 const AboutPage = lazy(() => import('./components/AboutPage').then((m) => ({ default: m.AboutPage })))
 
-const errText = (e: unknown) => String(e).replace(/^Error:\s*/, '')
+const errText = (e: unknown) => parseAppError(e).summary
 
 const failKey: Record<VMAction, I18nKey> = {
   start: 'failStart',
@@ -200,7 +200,17 @@ export const App: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    refresh()
+    Promise.all([
+      api.GetPluginUIContributions().catch(() => null),
+      refresh(),
+    ]).then(([pui]) => {
+      if (pui) {
+        setPluginLocales(pui.locales)
+        setPluginUI(pui)
+      } else {
+        setPluginUI({} as PluginUIContributions)
+      }
+    })
     events.emitUIPong()
     const offPing = events.onUIPing(() => { events.emitUIPong() })
     const offState = events.onStateChanged(() => {
@@ -216,7 +226,6 @@ export const App: React.FC = () => {
       }
       setLogLines((prev) => appendLog(prev, entry))
     })
-    api.GetPluginUIContributions().then(setPluginUI).catch(() => {})
     api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
     // Tasks: seed from the backend, then follow events.
     api.GetTasks().then((list) => {
@@ -295,10 +304,21 @@ export const App: React.FC = () => {
   // (VMPage), so a 3-second tick no longer re-renders the whole App.
 
   setPluginLocales(pluginUI?.locales)
-  const locale: Locale = resolveActiveLocale(state?.config.locale, pluginUI?.locales)
+  const locale: Locale = resolveActiveLocale(state?.config.locale, pluginUI?.locales, state?.detected_locale)
+  const dir = localeDir(locale)
   useEffect(() => {
-    document.documentElement.lang = locale
-  }, [locale])
+    const html = document.documentElement
+    html.lang = locale === 'en-XA' ? 'en' : locale
+    html.dir = dir
+    html.dataset.locale = locale
+    const chain = buildFallbackChain(locale, pluginUI?.locales)
+    const fontPack = chain
+      .map((step) => pluginUI?.locales?.find((p) => p.locale === step))
+      .find((p) => p?.fonts && p.fonts.length > 0)
+    applyActiveLocaleFonts(fontPack?.fonts)
+  }, [locale, dir, pluginUI?.locales])
+
+  useEffect(() => () => { disposeActiveThemeAndLocaleFonts() }, [])
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
@@ -378,13 +398,13 @@ export const App: React.FC = () => {
   // One toast after an update restart: the version changed since the last run.
   useEffect(() => {
     const v = state?.app_version
-    if (!v) return
+    if (!v || pluginUI === null) return
     try {
       const last = localStorage.getItem('reims-go-last-version')
       if (last && last !== v) toasts.push({ kind: 'ok', title: tr('updateDoneToast', { v }) })
       localStorage.setItem('reims-go-last-version', v)
     } catch {}
-  }, [state?.app_version])
+  }, [state?.app_version, pluginUI !== null])
   const importRuntime = async () => {
     try {
       const file = await api.PickFile(tr('importRuntime'), '*.tar.zst;*.zip')
@@ -409,6 +429,8 @@ export const App: React.FC = () => {
   const uiStateRef = useRef<UIStateSnapshot>({
     appearance: theme,
     motion: reducedMotion ? 'reduced' : 'full',
+    locale,
+    dir,
     view: currentView,
     vmName: selectedVM?.name ?? '',
     vmState: effectiveState,
@@ -421,6 +443,8 @@ export const App: React.FC = () => {
   uiStateRef.current = {
     appearance: theme,
     motion: reducedMotion ? 'reduced' : 'full',
+    locale,
+    dir,
     view: currentView,
     vmName: selectedVM?.name ?? '',
     vmState: effectiveState,
@@ -438,7 +462,8 @@ export const App: React.FC = () => {
     el.dataset.hasError = String(hasAnyError)
     el.dataset.sidebarCollapsed = String(!sidebarOpen)
     el.dataset.safeMode = String(!!state?.safe_mode)
-  }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode])
+    notifyInteractiveThemeState(uiStateRef.current)
+  }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode, locale, dir, theme])
 
   // Apply active theme pack (zero extra CSS for builtin default theme, §5.1 & §8.1).
   useEffect(() => {
@@ -486,8 +511,19 @@ export const App: React.FC = () => {
   const loadSerial = (name?: string) => loadVMLog(true, name)
   const loadQemu = (name?: string) => loadVMLog(false, name)
 
-  const fail = (title: string, e: unknown) =>
-    toasts.push({ kind: 'error', title, description: errText(e), action: { label: tr('viewLogs'), onClick: () => openLogs('app') } })
+  const fail = (title: string, e: unknown) => {
+    const parsed = parseAppError(e)
+    toasts.push({
+      kind: 'error',
+      title,
+      description: parsed.summary,
+      errorCode: parsed.code,
+      rawDetail: parsed.rawDetail,
+      detailsLabel: tr('errRawDetailsToggle'),
+      copyDetailsLabel: tr('errCopyDetails'),
+      action: { label: tr('viewLogs'), onClick: () => openLogs('app') },
+    })
+  }
 
   const runVMAction = async (name: string, action: VMAction, fn: () => Promise<void>, okTitle?: string) => {
     setBusy((b) => ({ ...b, [name]: action }))
@@ -707,10 +743,15 @@ export const App: React.FC = () => {
       })
       .catch((e) => {
         void refresh()
+        const parsed = parseAppError(e)
         toasts.push({
           kind: 'error',
           title: tr('failCreate', { name }),
-          description: errText(e),
+          description: parsed.summary,
+          errorCode: parsed.code,
+          rawDetail: parsed.rawDetail,
+          detailsLabel: tr('errRawDetailsToggle'),
+          copyDetailsLabel: tr('errCopyDetails'),
           action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
         })
       })
@@ -734,7 +775,8 @@ export const App: React.FC = () => {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
-    if (showWizard || showSettings || affinityTarget || deleteTarget || sendTextTarget) return
+    if (showSetup || showWizard || showSettings || affinityTarget || deleteTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
     else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
@@ -879,6 +921,7 @@ export const App: React.FC = () => {
           </Suspense>
         ) : (
         <div className={`workspace rg-p-workspace${sidebarOpen ? '' : ' sidebar-hidden'}`}>
+          {sidebarOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={toggleSidebar} />}
           <Sidebar
             locale={locale}
             vms={vms}
@@ -1176,7 +1219,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        <Toaster items={toasts.items} onRemove={toasts.remove} closeLabel={tr('close')} />
+        <Toaster items={toasts.items} onRemove={toasts.remove} closeLabel={tr('close')} dir={dir} />
       </div>
     </TooltipProvider>
   )

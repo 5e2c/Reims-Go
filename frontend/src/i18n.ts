@@ -1,1615 +1,10 @@
 import { BuiltinLocale, Locale, LocalizedText, ResolvedLocalePack } from './types'
+import { formatICU, ICUVars, pseudoLocalizeICU } from './i18n/icu'
+import type { I18nKey } from './i18n/keys.gen'
+import { builtinDict, registerBuiltinDomain } from './i18n/runtime'
 
-// Copy rules: docs/design-guidelines.md §7.2 — verbs on buttons, one short sentence
-// per hint, no 请/您/成功, no full stop on buttons or short hints.
-const dict = {
-  'zh-CN': {
-    // Shell
-    sidebarVMs: '虚拟机',
-    sidebarSystem: '系统',
-    sidebarHost: '内核',
-    sidebarPlugins: '插件',
-    sidebarSettings: '设置',
-    sidebarInstallers: '安装包',
-    installersTitle: '安装包',
-    installersDownloaded: '已下载',
-    installersAvailable: 'Apple 提供的版本',
-    installersLatest: '最新',
-    installersOlder: '{count} 个旧版本',
-    installersRetry: '重试',
-    installersEmpty: '还没有下载任何安装包',
-    installersPartial: '未下载完',
-    installersResume: '继续下载',
-    installersDownload: '下载',
-    installersDelete: '删除',
-    installersDeleteConfirm: '确认删除',
-    installersNoSpace: '空间不足：需要约 {need} GB，可用 {free} GB',
-    installersHint: '下载好的安装包可以重复用来新建虚拟机',
-    installersCreateVM: '新建虚拟机',
-    installersKindOffline: '离线完整包',
-    installersKindOnline: '在线恢复镜像',
-    emptyVMs: '还没有虚拟机',
-    hostReady: '就绪',
-    hostNeedsAction: '需要处理',
-    minimize: '最小化',
-    maximize: '最大化',
-    closeWindow: '关闭',
-    themeSwitchDark: '切换深色外观',
-    themeSwitchLight: '切换浅色外观',
-    copyTechInfo: '复制技术信息',
-    resizeLogPanel: '拖动调整日志高度',
-    logButton: '日志',
-    footerMem: '内存 {pct}%',
-    footerMemAvail: '可用 {avail} GB',
-    footerMemTip: '系统内存：已用 {used} GB / 共 {total} GB（可用 {avail} GB）',
-    footerDisk: '磁盘可用 {gb} GB',
-    footerRunningVMs: '{n} 台运行中',
-    footerMemLabel: '内存',
-    footerMemValue: '{used} / {total} GB',
-    footerDiskLabel: '磁盘',
-    footerDiskValue: '可用 {gb} GB',
-    footerDiskTip: '虚拟机数据目录：{dir}',
-    footerHostIssue: '虚拟化未就绪',
-    footerHostIssueTip: '打开「内核」页查看需要处理的项',
-    // Title-bar menus
-    menuBar: '菜单栏',
-    menuVM: '虚拟机',
-    menuView: '视图',
-    menuHelp: '帮助',
-    newVMEllipsis: '新建虚拟机…',
-    deleteEllipsis: '删除…',
-    sidebarLabel: '侧边栏',
-    showSidebar: '显示侧边栏',
-    hideSidebar: '隐藏侧边栏',
-    appearance: '外观',
-    helpProjectPage: '项目主页',
-    helpReportIssue: '报告问题',
-    helpCheckUpdate: '检查更新…',
-    helpAbout: '关于 Reims-Go',
-    updateCapsuleAvailable: '{v} 可用',
-    updateCapsuleDownloading: '正在下载更新',
-    updateCapsuleDownloadingPct: '正在下载 {p}%',
-    updateCapsuleReady: '{v} 已就绪',
-    updateCapsuleFailed: '更新下载失败',
-    updateCapsuleOpen: '查看更新详情',
-    updateDownload: '下载',
-    updateDownloadInstall: '下载并安装',
-    updateRestart: '重启并安装',
-    updateRetry: '重试',
-    updateCancel: '取消下载',
-    updateLater: '以后再提醒我',
-    updateReleaseNotes: '发行说明',
-    updateDownloadingSub: '正在下载 {v}',
-    updateReadySub: '{v} 已下载并通过校验，重启 Reims-Go 即可完成更新',
-    updateFailedSub: '下载或校验失败，可以重试',
-    updateFailed: '更新失败',
-    updateDoneToast: '已更新到 {v}',
-    updateConfirmTitle: '重启并安装 {v}',
-    updateConfirmBody: '有 {n} 台虚拟机正在运行。它们不会被关闭，但 Reims-Go 重启的几秒内，剪贴板、共享文件夹和输入法桥接会暂停，之后自动恢复。',
-    updateConfirmWin10: '这台 Windows 10 宿主依赖冷重启补偿：这些虚拟机里的 macOS 下次重启后不会自动开机，需要手动启动一次。',
-    taskAppUpdate: '下载 Reims-Go {v}',
-    aboutTagline: '在 Windows 上开一台带 GPU 加速的 macOS 虚拟机——免编译，开箱即用。',
-    aboutCommunity: '社区与支持',
-    aboutProjectSub: 'GitHub 上的源码、发布版本与使用文档',
-    aboutIssueSub: '遇到问题或有功能建议，在 GitHub 提交 Issue',
-    aboutLicensesTitle: '开源许可与声明',
-    aboutLicensesSub: 'Apache-2.0 协议与第三方开源组件声明（离线可查）',
-    aboutLicensesView: '查看',
-    aboutLicensesTabNotice: '第三方声明',
-    aboutLicensesTabLicense: 'Apache-2.0 协议',
-    aboutLicensesOpenGitHub: '在 GitHub 查看',
-    settingsGeneral: '常规',
-    settingsAppearance: '外观与语言',
-    settingsAbout: '关于',
-    themeLabel: '外观',
-    themeLight: '浅色',
-    themeDark: '深色',
-    themeSystem: '跟随系统',
-    showWindow: '显示窗口',
-    showInstallGuide: '显示安装引导',
-    copyScreenshot: '截屏并复制',
-    toastScreenshotCopied: '已复制虚拟机画面',
-    failFocus: '无法定位虚拟机窗口',
-    failScreenshot: '截屏失败',
-    dropFilesHint: '松开以投递到 macOS 共享目录',
-    toastFilesDelivered: '已投递 {n} 个文件到共享目录',
-    sshOpenTerminal: '终端',
-    sshMore: 'SSH 工具',
-    sshWriteConfig: '写入 ~/.ssh/config',
-    sshOpenVSCode: '用 VS Code 打开',
-    sshSetUser: '设置 SSH 用户名…',
-    sshUserTitle: 'SSH 登录用户名',
-    sshUserDesc: '用于打开终端、写入 ~/.ssh/config 和 VS Code 直连（留空则连接时不带用户名）',
-    sshUserPlaceholder: '例如 admin',
-    toastSSHConfigWritten: '已写入 Host {alias}',
-    toastSSHUserSaved: '已保存 SSH 用户名',
-    failSSH: 'SSH 操作失败',
-    snapshotsTitle: '恢复点',
-    snapshotCreate: '创建恢复点',
-    snapshotEmpty: '尚未创建恢复点，升级系统或大改环境前可先留档',
-    snapshotHint: '停机快照 · 非异地备份',
-    snapshotNamePlaceholder: '例如：升级 macOS 前',
-    snapshotRestore: '回滚',
-    snapshotRestoreTitle: '回滚到「{name}」？',
-    snapshotRestoreDesc: '当前磁盘在此恢复点之后的改动将被覆盖，且无法撤销。',
-    snapshotDelete: '删除恢复点',
-    snapshotStopFirst: '停止虚拟机后才可管理恢复点',
-    toastSnapshotCreated: '已创建恢复点 {name}',
-    toastSnapshotRestored: '已回滚到 {name}',
-    toastSnapshotDeleted: '已删除恢复点 {name}',
-    failSnapshot: '恢复点操作失败',
-    displayNameEdit: '点按以修改显示名称',
-    displayNameLabel: '显示名称',
-    displayNameEditEllipsis: '修改显示名称…',
-    displayNameTip: '显示名称 · 虚拟机名称为 {name}（点按修改）',
-    fieldVMName: '虚拟机名称',
-    logSearchPlaceholder: '筛选日志…',
-    logErrorsOnly: '仅错误/警告',
-    logCopy: '复制日志',
-    storageBreakdownTitle: '空间分布',
-    storageVMs: '虚拟机文件',
-    storageInstallers: '安装包',
-    storageRuntimes: 'Reims-Go',
-    welcomeTitle: '创建第一台 macOS 虚拟机',
-    welcomeSub: '选择系统来源、分配核数与显卡，几步完成配置',
-    welcomeCheckHost: '先完成内核环境配置 →',
-
-    // Actions
-    newVM: '新建虚拟机',
-    start: '启动',
-    starting: '启动中',
-    stop: '关机',
-    restart: '重启',
-    forceStop: '强制关机',
-    eject: '弹出安装盘',
-    settings: '设置',
-    more: '更多',
-    openFolder: '打开所在文件夹',
-    delete: '删除…',
-    viewLogs: '查看日志',
-    refresh: '刷新',
-    copy: '复制',
-    clear: '清空',
-    cancel: '取消',
-    close: '关闭',
-    back: '上一步',
-    next: '下一步',
-    save: '保存',
-    choose: '浏览…',
-    jumpLatest: '跳到最新',
-    expandLogs: '展开日志',
-    collapseLogs: '收起日志',
-
-    // States
-    state_running: '运行中',
-    state_stopped: '已停止',
-    state_starting: '启动中',
-    state_stopping: '停止中',
-    state_broken: '出错',
-
-    // VM page
-    pendingTitle: '下次启动生效',
-    restartToApply: '重启以应用',
-    guideTitle: '恢复模式',
-    guideStartHint: '启动后在虚拟机窗口查看安装引导',
-    guideKindBuiltIn: '内置恢复',
-    guideKindOffline: '离线完整安装',
-    guideKindOnline: '在线恢复安装',
-    guideBuiltIn1: '启动后在 OpenCore 引导菜单选择「Recovery」',
-    guideBuiltIn2: '恢复模式可以联网重装；要离线安装就点「挂载离线镜像」',
-    guideBuiltIn3: '完成后点「退出恢复模式」',
-    guideStep1: '打开「磁盘工具」，选中最大的「QEMU HARDDISK Media」（看不到就选 View › Show All Devices），点 Erase：名称 Macintosh HD，格式 APFS，方案 GUID。抹除时可能停顿 10–30 秒，不要强制关机',
-    guideStep2: '回到恢复主界面，选「Reinstall macOS Tahoe」，装到刚抹好的磁盘，中途会重启几次',
-    guideStep3: '看到「设置助理」后，点「退出恢复模式」弹出安装盘',
-    guideOffline1: '不要点「Reinstall macOS Tahoe」，从菜单栏打开「Utilities › Terminal」',
-    guideOffline2: '运行下面的命令（点键盘图标可直接键入）。它会把空白磁盘抹成 APFS 并开始安装，中途会重启几次：',
-    guideOffline3: '看到「设置助理」后，点「退出恢复模式」弹出安装盘并恢复网络',
-    finishInstall: '退出恢复模式',
-    enterRecovery: '进入恢复模式',
-    attachInstaller: '挂载离线镜像',
-    pickRecoveryTitle: '选择离线镜像（.img / .dmg）',
-    guestToolsTitle: 'Guest Tools',
-    guestToolsConnected: '已连接',
-    guestToolsReady: '已配置',
-    attachGuestTools: '挂载 Guest Tools',
-    detachGuestTools: '弹出工具盘',
-    openSharedFolder: '打开共享文件夹',
-    upgradeToNVMe: '升级到 NVMe',
-    exportDiagnostics: '导出排障日志 (.zip)',
-    cloneVM: '秒级派生副本 (CoW)',
-    diagExternalDriveWarn: '数据目录在外置或网络盘上（{dir}），读写会明显变慢',
-    factBackingChain: 'CoW 派生链',
-    diagBackingChainWarn: '当前系统盘 CoW 派生链深度为 {depth} 层（≥ 2），未分配簇读穿透会拖慢小文件 I/O，建议合并为独立镜像或基于基础镜像重新派生',
-    diagBackingChainBroken: '当前系统盘 CoW 派生链（{depth} 层）存在缺失或无法读取的父镜像，请检查源虚拟机磁盘',
-    diagHighMemWarn: '宿主内存已用 {pct}%，虚拟机可能会卡顿',
-    diagAhciUpgradeHint: '系统盘还是 SATA，改成 NVMe 读写更快',
-    cloneTitle: '从「{name}」派生 CoW 副本',
-    cloneDesc: '用写时复制瞬间创建副本，几乎不占空间，原虚拟机不受影响',
-    cloneNameLabel: '新虚拟机名称',
-    cloneConfirm: '立即派生',
-    typeClipboard: '粘贴剪贴板到虚拟机',
-    typeIntoVM: '在虚拟机里键入',
-    typeUntypeable: '未连接 Guest Tools 时仅支持美式键盘 ASCII 字符；安装并连接 Guest Tools 后即可输入中文与任意 Unicode 文本',
-    sendText: '发送文本到虚拟机…',
-    sendTextTitle: '发送文本到「{name}」',
-    sendTextDesc: '支持中文、Emoji、宿主机输入法与语音输入，按 Ctrl+Enter 发送到 macOS 当前输入框。',
-    sendTextDescNoGT: '当前未连接 Guest Tools，仅支持英文/数字等美式键盘字符；安装 Guest Tools 后支持中文与任意文本。',
-    sendTextPlaceholder: '在这里输入或粘贴要发送到虚拟机的文字…',
-    sendTextConfirm: '发送 (Ctrl+Enter)',
-    brokenHint: '这台虚拟机的配置无法读取',
-    techInfo: '技术信息',
-    factCPU: '处理器',
-    factMemory: '内存',
-    factDisk: '存储',
-    factGraphics: '图形',
-    cores: '{n} 核',
-    gpuAuto: '自动选择 GPU',
-    softwareGraphics: '软件渲染',
-    fieldKind: '类型',
-    fieldCPUModel: 'CPU 型号',
-    fieldDisk: '磁盘',
-    fieldController: '磁盘控制器',
-    fieldGraphicsBackend: '图形后端',
-    fieldICD: 'Vulkan ICD',
-    fieldNetwork: '网络',
-    fieldAudio: '音频',
-    fieldDir: '目录',
-    off: '关闭',
-
-    // Logs
-    logActivity: '活动',
-    logSerial: '串口',
-    logQemu: 'QEMU',
-    logsEmpty: '暂无日志',
-
-    // Tasks
-    taskDownload: '下载 macOS {v}',
-    taskRecoveryDownload: '正在为 {name} 拉取并挂载在线恢复镜像',
-    taskCreate: '创建 {name}',
-    tasksRunning: '{n} 个任务进行中',
-    pauseDownload: '暂停下载',
-    toastInstallerReady: 'macOS {v} 安装包已就绪',
-    toastDownloadPaused: '已暂停，再次下载会从中断处继续',
-    failDownload: '下载失败',
-    taskRuntime: '安装运行时 {v}',
-    toastRuntimeReady: '运行时 {v} 已安装',
-    failRuntime: '运行时安装失败',
-
-    // First launch
-    setupTitle: '选择数据目录',
-    setupDesc: '虚拟机、安装包和运行时都放在这里',
-    setupOther: '其他位置…',
-    setupFree: '可用 {n} GB',
-    setupSystem: '系统盘',
-    setupExternal: '外置盘',
-    setupWarnExternal: '外置盘拔出时，正在运行的虚拟机会损坏',
-    setupRecommended: '推荐',
-    setupWarnSystem: '放在系统盘，空间紧张时会影响 Windows',
-    setupWarnSpace: '可用空间不足 60 GB：一个离线安装包约 20 GB，虚拟磁盘会随使用增长',
-    setupReuse: '这里已有 Reims-Go 数据，会直接沿用',
-    setupContinue: '继续',
-    setupRuntimeTitle: '检查环境并安装运行时',
-    setupCheck: '环境',
-    setupGPU: '显卡（Vulkan）',
-    setupNoGPU: '没有检测到 Vulkan 显卡，只能用软件渲染',
-    setupRecMem: '推荐 {n} GB',
-    setupRuntimeDesc: '运行虚拟机所需的 QEMU 与 reims-ctl，从 GitHub 下载并校验',
-    setupLater: '稍后',
-    setupDone: '完成',
-    setupImport: '导入本地包…',
-
-    // Online runtimes
-    runtimeOnline: '在线安装',
-    runtimeLatest: '最新：{v}',
-    runtimeNoneOnChannel: '这个通道还没有发布运行时',
-    runtimeUpToDate: '已是最新',
-    runtimeCurrent: '当前运行时',
-    runtimeUpdate: '更新',
-    runtimeNewer: '有新版本：{v}',
-    runtimeInstall: '安装',
-    runtimeAlpha: '接收 Alpha 版',
-    runtimeAlphaHint: 'Alpha 版由 CI 每天从上游自动构建，未经真实宿主冒烟测试',
-    runtimeChannel_alpha: 'Alpha 版',
-    runtimeChannel_stable: '稳定版',
-    runtimeLookupFailed: '无法读取运行时列表',
-    runtimeLookupRateLimit: 'GitHub 接口限流（HTTP 403），请稍后重试或手动导入',
-    runtimeRetry: '重试',
-
-    // Toasts & dialogs
-    toastStopped: '{name} 已关机',
-    toastEjected: '已弹出安装盘',
-    toastInstallFinished: '已退出恢复模式',
-    toastExitRecoveryNextStart: '已退出恢复模式，下次启动生效',
-    toastEnterRecovery: '已进入恢复模式，启动后可在引导菜单选 Recovery',
-    toastEnterRecoveryNextStart: '已准备进入恢复模式，重启后显示引导菜单',
-    toastInstallerAttached: '已挂载离线镜像：{name}',
-    toastInstallerAttachedNextStart: '已挂载离线镜像（重启后生效）：{name}',
-    toastOnlineRecoveryStarted: '正在拉取在线恢复镜像（约 1 GB），完成后自动挂载',
-    toastOnlineRecoveryAttached: '在线恢复镜像已挂载到 {name}',
-    toastGuestToolsAttached: '已挂载 Guest Tools 工具盘（REIMSTOOLS）',
-    toastGuestToolsAttachedNextStart: '已挂载 Guest Tools 工具盘，重启虚拟机后在访达中可见',
-    toastGuestToolsDetached: '已弹出工具盘',
-    toastGuestToolsDetachedNextStart: '已弹出工具盘，下次启动生效',
-    toastNVMeReady: '已升级到 NVMe 磁盘控制器',
-    toastNVMeNextStart: '已切换为 NVMe，下次启动生效',
-    toastDiagExported: '已导出脱敏排障日志包 (.zip)',
-    toastCloned: '已派生 CoW 副本「{name}」',
-    toastTyped: '已键入 {n} 个字符',
-    toastDeleted: '已删除 {name}',
-    toastSaved: '已保存',
-    toastSavedNextStart: '已保存，下次启动生效',
-    toastCopied: '已复制',
-    failStart: '启动失败',
-    failStop: '关机失败',
-    failRestart: '重启失败',
-    failEject: '弹出安装盘失败',
-    failFinishInstall: '退出恢复模式失败',
-    failEnterRecovery: '进入恢复模式失败',
-    failAttachInstaller: '挂载镜像失败',
-    failGuestTools: 'Guest Tools 操作失败',
-    failUpgradeNVMe: '升级到 NVMe 失败',
-    failExportDiagnostics: '导出排障日志失败',
-    failCloneVM: '派生 CoW 副本失败',
-    failType: '键入失败',
-    failDelete: '删除失败',
-    failOpenFolder: '无法打开文件夹',
-    failGeneric: '操作失败',
-    deleteTitle: '删除「{name}」？',
-    deleteDesc: '配置和虚拟磁盘会被移除，无法撤销',
-    deleteDescKeep: '只移除配置，磁盘文件留在原目录',
-    deleteKeepFiles: '保留磁盘文件',
-    deleteConfirm: '删除',
-    onlineRecoveryTitle: '拉取在线恢复镜像？',
-    onlineRecoveryDesc: '本地没有恢复镜像。要从 Apple 下载约 1 GB 的恢复镜像并挂载到「{name}」吗？',
-    onlineRecoveryConfirm: '拉取并挂载（约 1 GB）',
-    noRuntimeAlert: '先在「内核」导入运行时包',
-
-    // Host
-    hostRuntime: '运行时',
-    hostGPUs: '显卡',
-    language: '语言',
-    languageSub: '内置简体中文与英语，可通过插件扩展更多语言',
-    appVersionTitle: '客户端版本',
-    appUpToDate: '已是最新',
-    appUpdateAvailable: '发现新版本 {v}（稳定版）',
-    appCheckUpdate: '检查更新',
-    appDownloadUpdate: '前往下载',
-    appUpdateLookupFailed: '暂时无法连接 GitHub 检查更新',
-    aboutQQGroup: 'QQ 交流群',
-    aboutQQGroupSub: '点击直接拉起 QQ 加群，交流使用与问题反馈',
-    aboutQQNotInstalled: '未安装 QQ',
-    aboutQQNotInstalledSub: '未检测到本地 QQ，可复制群号手动搜索加入',
-    aboutQQLaunchFailed: '未能拉起 QQ，可复制群号手动搜索加入',
-    aboutCopyQQGroup: '复制群号',
-    aboutJoinQQGroup: '加入群聊',
-    whpxTitle: 'WHPX',
-    whpxReady: '就绪',
-    whpxNoHvShort: '未激活',
-    whpxMissingShort: '未启用',
-    whpxUnsupportedShort: '不支持',
-    whpxNoHv: '在 BIOS 中开启 Intel VT-x / AMD-V',
-    whpxMissing: '启用后需要重启 Windows',
-    whpxUnsupported: '当前不是 Windows 宿主',
-    hostWHPX: 'Windows 虚拟机监控程序平台',
-    enableWHPX: '启用',
-    hostCPU: '处理器',
-    hostCoresThreads: '{c} 核 · {t} 线程',
-    autoPinPCores: '启动后绑定到性能核',
-    hostRAM: '内存',
-    hostRAMAvail: '可用 {n} GB',
-    hostRAMTotal: '共 {n} GB',
-    hostDisk: '可用空间',
-    hostDataRoot: '数据目录',
-    importRuntime: '导入运行时包',
-    activate: '使用',
-    runtimeDelete: '删除运行时',
-    runtimeDeleteConfirm: '确认删除',
-    runtimeDeleted: '已删除运行时 {commit}',
-    gpuRecommended: '推荐',
-    gpuDiscrete: '独显',
-    gpuIntegrated: '核显',
-    gpuVirtual: '虚拟',
-    gpuUnknown: '未知',
-    gpuCompatWarn: '已知兼容风险',
-    gpuCompatUnsupported: '不支持加速',
-    gpuWarnAmdLegacy: 'AMD Vega/Polaris 在 Windows 闭源驱动下存在上游已知黑屏/设备丢失问题（{ref}）；若有其他独显请改选独显，否则建议暂用 VMware SVGA',
-    gpuWarnAmdRdna2: '该 AMD 显卡在 Windows 下存在上游已知设备丢失风险（{ref}）；若卡死黑屏请升级驱动或暂用 VMware SVGA',
-    gpuErrVulkanTooOld: 'Vulkan {ver} 低于 1.3 最低要求，请更新显卡驱动或改用 VMware SVGA',
-    gpuErrMissingExt: '缺少必需 Vulkan 扩展（{ext}），请更新显卡驱动或改用 VMware SVGA',
-    gpuErrVulkanCpu: '软件 Vulkan 实现不满足 vGPU 加速要求，请改用 VMware SVGA',
-    gpuSwitchSvga: '改用 VMware SVGA',
-
-    // Wizard
-    wizardTitle: '新建虚拟机',
-    srcOfflineTitle: '离线安装包',
-    srcOfflineSub: '完整安装包，装机时不联网',
-    srcAppleTitle: '从 Apple 下载',
-    srcAppleSub: '恢复镜像，系统在装机时在线下载',
-    srcInstallerTitle: '安装镜像',
-    srcInstallerSub: '本机上的 .img 或 .dmg',
-    srcDiskTitle: '已有磁盘',
-    srcDiskSub: '已装好 macOS 的 .qcow2 等磁盘',
-    wizChooseFile: '选择…',
-    wizNoFile: '还没有选择文件',
-    wizOptions: '选项',
-    useDefault: '恢复默认',
-    step1: '系统来源',
-    step2: '处理器与内存',
-    step3: '存储',
-    step4: '图形与选项',
-    step5: '确认',
-    vmName: '名称',
-    vmDir: '存放目录',
-    sourceInstaller: '本地安装器镜像（.img / .dmg）',
-    sourceDisk: '已有虚拟磁盘（.qcow2）',
-    offlineLoading: '正在读取 Apple 的版本列表…',
-    offlineListFailed: '无法读取 Apple 的版本列表',
-    offlineCached: '已下载',
-    offlineHint: '约 20 GB，安装时不联网',
-    offlineSpaceWarn: '可用空间 {free} GB，下载这个版本需要约 {need} GB',
-    networkOfflineHint: '离线安装默认关闭；看到「设置助理」后退出恢复模式并重启即可联网',
-    summaryOfflineSource: '离线安装包 · macOS {v}',
-    macosVersion: 'macOS 版本',
-    diskSize: '磁盘上限',
-    diskSizeHint: '按实际占用增长',
-    diskMode: '使用方式',
-    diskModeCopy: '复制一份，不改动原盘',
-    diskModeInPlace: '直接使用原盘',
-    memCommitHint: 'Windows 还能分配 {avail} GB · 推荐 {rec} GB',
-    graphicsBackend: '虚拟显卡',
-    gpuSelect: '显卡',
-    gpuAutoOption: '自动（优先独显）',
-    resolution: '分辨率',
-    displays: '显示器数量',
-    borderless: '无边框全屏',
-    enableAudio: '音频',
-    enableNetwork: '网络（NAT）',
-    sshPort: 'SSH 转发端口',
-    enableLogs: '记录图形与串口日志',
-    startAfterCreate: '创建后立即启动',
-    validationPassed: '可以创建',
-    validationChecking: '正在检查…',
-    issuesCount: '有 {n} 项需要修改',
-    summaryEdit: '修改',
-    summarySource: '来源',
-    summaryDefaultDir: '数据目录（默认）',
-    summaryAppleSource: '从 Apple 下载 · {v}',
-    summaryInstallerSource: '本地安装器 · {file}',
-    summaryDiskSource: '已有磁盘 · {file}',
-    summaryOn: '开',
-    summaryLogs: '图形与串口日志',
-    summarySSH: 'SSH 转发',
-    summarySSHPort: '端口 {n}',
-    summaryDiskGrow: '{size}，按实际占用增长',
-    commandToggle: '等效命令',
-    commandToggleHint: '在终端运行下面这条命令效果相同',
-    createNow: '创建',
-    createStartedHint: '创建后窗口会关闭，进度在底部状态栏',
-    toastCreated: '{name} 已创建',
-    failCreate: '{name} 创建失败',
-    backToEdit: '返回修改',
-
-    // Settings
-    settingsTitle: '{name}',
-    settingsEllipsis: '设置…',
-    specDiskUsage: '{ctl} · 已用 {used}，上限 {max}',
-    specLang: '语言',
-    connGroup: '连接',
-    gtNotInstalledDesc: '未安装：挂载工具盘后在 macOS 中运行安装命令',
-    gtInstallCmd: '安装命令',
-    sharedFolder: '共享文件夹',
-    deliverFileShort: '发送文件…',
-    openShort: '打开',
-    networkTitle: '网络',
-    logLevelDesc: '排查问题时再调高',
-    secondsUnit: '秒',
-    guestLangShort: '系统语言',
-    groupMacOS: 'macOS',
-    appliesNextStart: '下次启动生效',
-    catStorage: '存储',
-    catNetwork: '网络',
-    catGraphics: '图形与显示器',
-    catAudio: '音频',
-    catInput: '键盘与指针',
-    catLogs: '日志',
-    catAdvanced: '高级',
-    platformReadonly: '机型、序列号等平台身份信息不在界面显示',
-    catGeneral: '通用',
-    catCompute: '处理器与内存',
-    catStorageNet: '存储与网络',
-    catInputAudio: '输入与音频',
-    vcpus: '虚拟处理器',
-    coresUnit: '核',
-    cpuRecHint: '推荐 {rec} 核 · 本机共 {n} 线程',
-    cpuOverHint: '留给 Windows 的线程不足 2 个，电脑可能变卡',
-    guestMemory: '分配内存',
-    memRecHint: '推荐 {rec} GB · 本机共 {n} GB',
-    memOverHint: '超过推荐值，启动时可能分配失败',
-    graphicsReimsShort: 'Reims vGPU',
-    graphicsSvgaShort: 'VMware SVGA',
-    graphicsReimsDesc: '用宿主显卡加速 Metal，推荐',
-    graphicsSvgaDesc: '没有硬件加速，只用于排障',
-    graphicsRunningReason: '关机后才能切换',
-    gpuAutoTitle: '自动',
-    gpuAutoSub: '将使用 {name}',
-    gpuKindDiscrete: '独立显卡',
-    gpuKindIntegrated: '集成显卡',
-    gpuCustomIcd: '自定义 Vulkan ICD',
-    gpuSvgaReason: 'VMware SVGA 不使用宿主显卡',
-    groupGraphics: '图形',
-    displayGroup: '显示器',
-    resCustom: '自定义',
-    resCustomSub: '宽 × 高',
-    resFullscreen: '全屏',
-    resLooksLike: '看起来像 {w} × {h}',
-    resInvalid: '格式为 宽x高，例如 2560x1600',
-    driveShareTitle: 'Windows 盘符共享',
-    driveShareMaster: '共享 Windows 盘符',
-    driveShareMasterDesc: '在 macOS 访达中显示所选磁盘，立即生效',
-    driveShareReadOnly: '只读：macOS 可以打开和复制，不能修改',
-    driveShareSystem: '系统盘，含个人文件和登录信息，请谨慎共享',
-    driveShareNeedsTools: '需要 Guest Tools {version} 以上：重启虚拟机，再在 macOS 中重新运行安装命令',
-    driveShareNoDrives: '没有可共享的内部固定磁盘',
-    affinityTitle: '处理器核心',
-    affinityMenu: '处理器相关性…',
-    affinityConfigure: '配置…',
-    affinityRowDesc: '指定虚拟机在哪些核心上运行，立即生效',
-    affinitySubtitleRunning: '运行中（PID {pid}）· {vcpus} vCPU · 修改后立即生效',
-    affinitySubtitleStopped: '已停止 · {vcpus} vCPU · 下次启动时自动生效',
-    affinityModeAuto: '自动',
-    affinityModeAll: '所有处理器',
-    affinityModePCores: '仅 P 核',
-    affinityModeNonLPE: 'P + E 核',
-    affinityModeCustom: '自定义',
-    affinityModeAutoHint: '跟随全局策略，在混合大小核处理器上自动避开超售与低功耗核。',
-    affinityModeAllHint: '允许 Windows 将 QEMU 调度到全部宿主机逻辑处理器。',
-    affinityModePCoresHint: '仅在性能核（P-Core）上运行，减少大小核混调引起的抖动。',
-    affinityModeNonLPEHint: '在性能核与能效核（P + E）上运行，仅排除慢速低功耗核（LP-E）。',
-    affinityModeCustomHint: '勾选允许运行 QEMU 的逻辑处理器，等价于 Windows 任务管理器的处理器相关性。',
-    affinitySelectAll: '所有处理器',
-    affinityPhysicalOnly: '仅物理核',
-    affinityExcludeCPU0: '排除 CPU 0',
-    affinityOnlyPCores: '仅 P 核',
-    affinityAvoidLPE: '避开 LP-E',
-    affinitySelectedSummary: '已选 {selected} / {total} 个逻辑处理器 · 掩码 {mask}',
-    affinityLiveMask: 'Windows 当前生效：{mask}（{count} 线程）',
-    affinityOversubWarn: '当前只勾选了 {selected} 个逻辑处理器，少于虚拟机分配的 {vcpus} 个 vCPU，可能导致明显卡顿。',
-    affinityNeedOne: '请至少勾选 1 个逻辑处理器',
-    affinityEcoQoS: '禁用 Windows 效率模式节流 (EcoQoS)',
-    affinityEcoQoSDesc: '防止 Windows 11 在窗口失焦或后台运行时把 QEMU 线程压缩到 2 个低功耗核心',
-    affinityApplyNow: '立即应用',
-    affinitySave: '保存',
-    affinitySummaryAuto: '自动（{eff} · {count} 线程）',
-    affinitySummaryAll: '所有处理器（{count} 线程）',
-    affinitySummaryPCores: '仅 P 核（{count} 线程 · {mask}）',
-    affinitySummaryNonLPE: 'P + E 核（{count} 线程 · {mask}）',
-    affinitySummaryCustom: '自定义（{count} 线程 · {mask}）',
-    toastAffinityApplied: '处理器相关性已应用（{count} 个逻辑处理器 · {mask}）',
-    toastAffinitySaved: '处理器相关性已保存，下次启动时生效',
-    failAffinity: '设置处理器相关性失败',
-    networkDesc: '通过 Windows 的网络连接上网',
-    sshForward: 'SSH 端口转发',
-    sshOffDesc: '从 Windows 用 SSH 登录 macOS',
-    sshNeedsNetwork: '需要先开启网络',
-    audioDesc: '在 Windows 上播放 macOS 的声音',
-    logLevelCustom: '自定义',
-    groupPerformance: '性能',
-    groupQemu: 'QEMU',
-    extraArgsDesc: '原样追加到 QEMU 命令行',
-    navHasIssue: '这一页有需要修改的项',
-    pendingChanges: '{n} 项更改，下次启动生效',
-    noChanges: '没有更改',
-    resetAll: '全部还原',
-    resetField: '还原为当前值',
-    opencore: 'OpenCore',
-    configured: '已配置',
-    diskController: '磁盘接口',
-    diskControllerWarn: '切换前先弹出安装盘',
-    captureInput: '点击窗口时捕获键鼠',
-    captureInputHint: '开启后 ⌘Tab 等快捷键交给 macOS；关闭时 Win 键和 Alt+Tab 留给 Windows',
-    stopTimeout: '关机等待时间',
-    stopTimeoutHint: '0 表示一直等待',
-    extraArgs: '额外 QEMU 参数',
-    logLevel: '日志级别',
-
-    // Host optimization probes & guidance
-    optRecommended: '推荐',
-    optAvailable: '可用',
-    optExperimental: '实验性',
-    optAuto: '已自动开启',
-    optUnavailable: '不可用',
-    optPCoreSub: '仅调度到性能核（{detail}），减少卡顿',
-    optPCoreUnavailable: '当前处理器无大小核架构，无需开启',
-    optKernelIrqchipRec: '由 Windows 直接处理中断，磁盘和多核更流畅。「自动」即开启',
-    optKernelIrqchipExp: '实验性：开启可能更快，启动卡住就改回「自动」（Win10 上自动为关闭）',
-    optKernelIrqchipWin10NoPatch: 'Win10 上需要先更新运行时才能开启',
-    optKernelIrqchipNestedErr: '当前 Windows 不支持（{code}），「自动」会保持关闭',
-    optKernelIrqchipUnavailable: '当前电脑不支持',
-    optSchedTitle: 'Windows 处理器调度',
-    optSchedPrograms: '程序优先',
-    optSchedBackground: '后台服务',
-    optSchedSub: '选「后台服务」，虚拟机在后台时更稳定（影响整个 Windows）',
-    optSchedNowPrograms: '当前为「程序优先」，虚拟机在后台时可能变慢，建议改为「后台服务」（影响整个 Windows）',
-    optSchedNowBackground: '当前为「后台服务」，适合虚拟机在后台运行（影响整个 Windows）',
-    optSchedOpen: '更改…',
-    kernelIrqchipLabel: '中断加速',
-    kernelIrqchipAuto: '自动',
-    kernelIrqchipOn: '开启',
-    kernelIrqchipOff: '关闭',
-    diskControllerNvmeHint: 'NVMe 读写更快',
-    diskControllerInstallHint: '装机时保持 SATA，装完弹出安装盘再改 NVMe',
-    gpuUnavailableHint: '没有找到能加速的显卡，可改用 VMware SVGA',
-
-    // Tray, Guest Tools, displays, fullscreen & resource bar
-    minimizeToTray: '关闭窗口时最小化到系统托盘',
-    minimizeToTraySub: '关闭窗口后剪贴板和共享文件夹继续工作，可从托盘启停虚拟机',
-    hostDisplays: '物理显示器',
-    hostDisplayPrimary: '主屏',
-    hostDisplayHint: '主屏 {w}×{h}，{scale}% 缩放',
-    multiDisplayHint: '检测到 {n} 块显示器，排列方式在 macOS「系统设置 › 显示器」里调整',
-    hidpiPresetBadge: 'HiDPI',
-    hidpiTipFullscreen: '窗口里的 macOS 只能 1x，文字会发虚；改用全屏可得到 HiDPI',
-    hidpiTipScale: '这块屏幕上 macOS 只能 1x，文字会发虚；把 Windows 缩放调到 150% 或以上可得到 HiDPI',
-    hidpiTipUnavailable: '这块屏幕像素不够，macOS 只能以 1x 显示',
-    recommendedBadge: '推荐',
-    fullscreenLaunch: '无边框全屏启动',
-    fullscreenLaunchHint: '启动后直接进入无边框全屏',
-    shortcutBarFullscreen: '切换全屏',
-    shortcutBarRelease: '释放键盘和鼠标',
-    guestToolsModeWebDAV: 'WebDAV 挂载',
-    guestToolsModeSync: '文件同步模式',
-    guestToolsUpgradeHint: 'macOS 里的工具是旧版，重新运行安装命令即可升级',
-    guestToolsPreventSleep: '防止 macOS 睡眠',
-    guestToolsPreventSleepSub: '闲置时让 macOS 保持唤醒，立即生效',
-    guestToolsSleepActive: '正在保持唤醒',
-    toastFileDelivered: '已发送 {name}',
-    toastPreventSleepOn: '已开启 macOS 防休眠守护',
-    guestLang: 'macOS 系统语言',
-    guestLangHint: '恢复模式、设置助理和登录界面使用的语言；选美式键盘，在终端输命令不易出错',
-    guestLangSettingsHint: '恢复模式、设置助理和登录界面使用的语言',
-    diskControllerVirtioHint: 'VirtIO 开销更低，仍属实验性；遇到问题请改回 NVMe',
-    diskControllerNvmeReadyHint: 'NVMe 速度快，也兼容恢复模式，推荐',
-    diskUsageSummary: '已占用 {actual}，上限 {virtual}',
-    diskResizeTitle: '扩大磁盘',
-    diskResizeDesc: '只能增大。扩大后在 macOS 终端运行提示的命令，新空间才能使用',
-    diskResizeAction: '扩容',
-    diskResizeDone: '已扩大到 {size}。在 macOS 终端运行：',
-    diskCompactTitle: '回收空间',
-    diskCompactDesc: '把 macOS 里已删除文件占用的空间还给 Windows，过程中需要与当前占用差不多的空闲空间',
-    diskCompactAction: '立即回收',
-    diskCompactDone: '已回收 {reclaimed}（{before} → {after}）',
-    diskCompactNoGain: '没有可回收的空间',
-    diskCompactQcow2Only: '这块磁盘不支持回收空间',
-    stopBeforeDiskOp: '关机后才能操作',
-    audioBackendTitle: '声音输出',
-    audioBackendDesc: '「静音」保留 macOS 的声卡但不出声，适合排查音频问题',
-    audioBackendAuto: '自动',
-    audioBackendDsound: 'DirectSound',
-    audioBackendNone: '静音',
-    audioDisabledReason: '请先开启音频',
-    hostAudioOutput: 'Windows 播放设备',
-    hostAudioInput: 'Windows 麦克风',
-    hostAudioMissingOut: '没有检测到扬声器或耳机，虚拟机将没有声音',
-    hostAudioMissingIn: '没有检测到麦克风，macOS 录不到声音',
-    audioTroubleshootNote: '有爆音时，把 Windows 声音格式设为 48000 Hz；麦克风没声音时，检查 Windows「隐私 › 麦克风」权限',
-    toastPreventSleepOff: '已关闭 macOS 防休眠守护',
-    toastBorderlessUpdated: '已保存全屏启动偏好',
-    toastBorderlessNextStart: '已保存全屏启动偏好，重启虚拟机后生效',
-    statsCPU: 'QEMU CPU',
-    statsMemory: '宿主机内存',
-    statsDisk: '磁盘占用',
-    statsUptime: '运行时长',
-    statsDiskSub: '实际 {actual} / 上限 {virtual}',
-    // VM page (2026-11-29 redesign)
-    on: '开启',
-    netShared: '共享网络',
-    netOff: '无网络',
-    specCPUTip: '处理器 {n} 核',
-    specCPULiveTip: '处理器 {n} 核，当前占用 {pct}%',
-    specMemTip: '内存 {mem}',
-    specMemLiveTip: '内存 {mem}，虚拟机在宿主上占用 {used}',
-    specNetTip: '与宿主共享网络连接',
-    specNetSSHTip: '与宿主共享网络连接，SSH 端口 {port}',
-    specNetOffTip: '虚拟机没有网络',
-    gtStatusConnected: '已连接',
-    gtStatusWaiting: '未连接',
-    gtStatusWaitingTip: '在 macOS 里运行安装命令后会自动连接',
-    gtStatusEnabled: '已启用',
-    gtStatusNone: '未安装',
-    gtStatusOff: '已停用',
-    gtStatusOffTip: 'Guest Tools 传输服务已在插件页停用，剪贴板、共享文件夹与防休眠都不可用',
-    gtStatusUpgrade: '需要更新',
-    gtInstall: '安装…',
-    gtUpdate: '更新…',
-    gtInstallSub: '在 macOS 终端里运行',
-    pendingRestartHint: '重启虚拟机后生效',
-
-    // Safe mode, drivers & plugins
-    safeModeBanner: '安全模式已启用：已跳过全部第三方插件并回退至内置默认主题',
-    safeModeManagePlugins: '管理插件',
-    wizardDriverGroup: '客体平台驱动',
-    wizardDriverType: '驱动类型',
-    wizardBasics: '基本信息',
-    panelLoadFailed: '面板加载失败',
-    effectImmediate: '立即生效',
-    effectNextStart: '下次启动生效',
-    pluginSettings: '插件设置',
-    pluginGlobalSettings: '插件全局设置',
-    pluginFailLoad: '加载插件列表失败',
-    pluginFailToggle: '切换插件状态失败',
-    pluginFailEnable: '启用插件失败',
-    pluginImportTitle: '导入本地插件包 (.zip)',
-    pluginFailImport: '导入插件包失败',
-    pluginLinkDevTitle: '链接本地开发插件目录',
-    pluginFailLinkDev: '链接开发插件失败',
-    pluginFailRemove: '卸载插件失败',
-    pluginFailLoadSettings: '读取插件设置失败',
-    pluginFailSaveSettings: '保存插件设置失败',
-    pluginLogEmpty: '暂无日志记录',
-    pluginFailReadLog: '读取插件日志失败',
-    pluginFailSwitchTheme: '切换主题失败',
-    pluginFailSaveScheme: '保存配色方案失败',
-    pluginFailDeleteScheme: '删除配色方案失败',
-    pluginTrustOfficial: '官方',
-    pluginTrustVerified: '已审核',
-    pluginTrustDev: '开发',
-    pluginTrustCommunity: '社区',
-    pluginStateDegraded: '已降级',
-    pluginStateFailed: '故障',
-    pluginStatePending: '等待依赖',
-    pluginPermissionsLabel: '权限：{list}',
-    pluginHighRiskNotice: '包含高危权限，启用前需确认',
-    pluginViewLog: '查看日志',
-    pluginInUse: '使用中不可卸载',
-    pluginRemove: '卸载',
-    pluginThemeSection: '主题扩展',
-    pluginActiveTheme: '当前主题包',
-    pluginThemeSafeModeHint: '安全模式下固定使用内置默认主题',
-    pluginThemeHint: '同一时刻仅启用一个主题包，停用后自动回退默认主题',
-    pluginThemePackLabel: '主题包',
-    pluginNewScheme: '新建配色方案',
-    pluginColorSchemes: '配色方案',
-    pluginColorSchemesHint: '修改种子色派生整套界面色阶',
-    pluginDeleteScheme: '删除方案',
-    pluginExternalSection: '已安装插件',
-    pluginLinkDevBtn: '链接插件开发目录',
-    pluginImportBtn: '导入插件',
-    pluginBuiltinSection: '内置插件',
-    pluginPanelsSection: '插件面板',
-    pluginApproveTitle: '高危权限确认',
-    pluginApproveL3Warn: '此插件为原生可执行程序（L3 Sidecar），能够以当前 Windows 账户身份执行任意操作',
-    pluginPublisherLicense: '发布者 / 许可',
-    pluginEntryPath: '入口路径',
-    pluginRequestedPerms: '请求权限',
-    pluginApproveCheckbox: '我已核对来源与权限，确认启用此插件',
-    pluginApproveConfirm: '确认启用',
-    pluginDone: '完成',
-    pluginLogTitle: '{id} — 日志',
-    pluginSchemeModalTitle: '新建配色方案',
-    pluginSchemeName: '方案名称',
-    pluginSchemePlaceholder: '如：柔蓝',
-    pluginAccentSeed: '强调种子色',
-    pluginSurfaceSeed: '画布种子色（可选）',
-    pluginSafeModeShort: '安全模式',
-    pluginSearchPlaceholder: '筛选插件',
-    pluginSearchEmpty: '没有匹配的插件',
-    pluginAlwaysOn: '核心组件，始终启用',
-    pluginSchemeDefault: '默认',
-    pluginThemeEmptyHint: '导入本地主题包（.zip）后可在此切换外观与配色方案',
-    pluginActiveCount: '已启用 {active} / {total}',
-    pluginPermCount: '{count} 项权限',
-    themePluginDarkDisabled: '默认主题插件已停用，深色与跟随系统外观不可用',
-    themePluginLightDisabled: '当前主题仅支持深色外观',
-
-    // Locale-aware composite labels
-    offlineListFailedDetail: '无法读取 Apple 的版本列表：{err}',
-    specDiskTip: '存储：{ctl}',
-    specGraphicsTip: '图形：{gfx}',
-    specLangTip: 'macOS 系统语言：{label}',
-    specLangTipDetail: 'macOS 系统语言：{label}（{detail}）',
-    sidebarItemAria: '{label}，{state}',
-  },
-  'en-US': {
-    sidebarVMs: 'Virtual machines',
-    sidebarSystem: 'System',
-    sidebarHost: 'Engine',
-    sidebarPlugins: 'Plugins',
-    sidebarSettings: 'Settings',
-    sidebarInstallers: 'Installers',
-    installersTitle: 'Installers',
-    installersDownloaded: 'Downloaded',
-    installersAvailable: 'Releases from Apple',
-    installersLatest: 'Latest',
-    installersOlder: '{count} older versions',
-    installersRetry: 'Retry',
-    installersEmpty: 'No installers downloaded yet',
-    installersPartial: 'Partly downloaded',
-    installersResume: 'Resume',
-    installersDownload: 'Download',
-    installersDelete: 'Delete',
-    installersDeleteConfirm: 'Confirm delete',
-    installersNoSpace: 'Not enough space: needs about {need} GB, {free} GB free',
-    installersHint: 'Downloaded installers can be reused for new VMs',
-    installersCreateVM: 'Create VM',
-    installersKindOffline: 'Offline installer',
-    installersKindOnline: 'Online recovery',
-    emptyVMs: 'No virtual machines',
-    hostReady: 'Ready',
-    hostNeedsAction: 'Needs attention',
-    minimize: 'Minimize',
-    maximize: 'Maximize',
-    closeWindow: 'Close',
-    themeSwitchDark: 'Switch to dark appearance',
-    themeSwitchLight: 'Switch to light appearance',
-    copyTechInfo: 'Copy technical details',
-    resizeLogPanel: 'Drag to resize log panel',
-    logButton: 'Logs',
-    footerMem: 'Memory {pct}%',
-    footerMemAvail: '{avail} GB free',
-    footerMemTip: 'System memory: {used} GB used / {total} GB total ({avail} GB free)',
-    footerDisk: 'Disk {gb} GB free',
-    footerRunningVMs: '{n} running',
-    footerMemLabel: 'Memory',
-    footerMemValue: '{used} / {total} GB',
-    footerDiskLabel: 'Disk',
-    footerDiskValue: '{gb} GB free',
-    footerDiskTip: 'VM data folder: {dir}',
-    footerHostIssue: 'Virtualization not ready',
-    footerHostIssueTip: 'Open the Engine page to see what needs attention',
-    menuBar: 'Menu bar',
-    menuVM: 'VM',
-    menuView: 'View',
-    menuHelp: 'Help',
-    newVMEllipsis: 'New Virtual Machine…',
-    deleteEllipsis: 'Delete…',
-    sidebarLabel: 'Sidebar',
-    showSidebar: 'Show sidebar',
-    hideSidebar: 'Hide sidebar',
-    appearance: 'Appearance',
-    helpProjectPage: 'Project Page',
-    helpReportIssue: 'Report an Issue',
-    helpCheckUpdate: 'Check for Updates…',
-    helpAbout: 'About Reims-Go',
-    updateCapsuleAvailable: '{v} available',
-    updateCapsuleDownloading: 'Downloading update',
-    updateCapsuleDownloadingPct: 'Downloading {p}%',
-    updateCapsuleReady: '{v} ready',
-    updateCapsuleFailed: 'Update download failed',
-    updateCapsuleOpen: 'Update details',
-    updateDownload: 'Download',
-    updateDownloadInstall: 'Download and install',
-    updateRestart: 'Restart to install',
-    updateRetry: 'Retry',
-    updateCancel: 'Cancel download',
-    updateLater: 'Remind me later',
-    updateReleaseNotes: 'Release notes',
-    updateDownloadingSub: 'Downloading {v}',
-    updateReadySub: '{v} is downloaded and verified; restart Reims-Go to finish',
-    updateFailedSub: 'Download or verification failed; try again',
-    updateFailed: 'Update failed',
-    updateDoneToast: 'Updated to {v}',
-    updateConfirmTitle: 'Restart to install {v}',
-    updateConfirmBody: '{n} VM(s) are running. They keep running, but clipboard, shared folders and the IME bridge pause for the few seconds Reims-Go takes to restart, then reconnect.',
-    updateConfirmWin10: 'This Windows 10 host relies on the cold-reboot workaround: the next time macOS in these VMs restarts, start the VM again by hand.',
-    taskAppUpdate: 'Downloading Reims-Go {v}',
-    aboutTagline: 'Run a GPU-accelerated macOS virtual machine on Windows — prebuilt, ready out of the box.',
-    aboutCommunity: 'Community & support',
-    aboutProjectSub: 'Source code, releases and docs on GitHub',
-    aboutIssueSub: 'Report a problem or suggest a feature on GitHub',
-    aboutLicensesTitle: 'Open-source licenses',
-    aboutLicensesSub: 'Apache-2.0 license and third-party notices (available offline)',
-    aboutLicensesView: 'View',
-    aboutLicensesTabNotice: 'Third-party notices',
-    aboutLicensesTabLicense: 'Apache-2.0 License',
-    aboutLicensesOpenGitHub: 'View on GitHub',
-    settingsGeneral: 'General',
-    settingsAppearance: 'Appearance & language',
-    settingsAbout: 'About',
-    themeLabel: 'Appearance',
-    themeLight: 'Light',
-    themeDark: 'Dark',
-    themeSystem: 'System',
-    showWindow: 'Show window',
-    showInstallGuide: 'Show install guide',
-    copyScreenshot: 'Copy screenshot',
-    toastScreenshotCopied: 'VM screenshot copied',
-    failFocus: 'Could not focus VM window',
-    failScreenshot: 'Screenshot failed',
-    dropFilesHint: 'Drop files to send to macOS shared folder',
-    toastFilesDelivered: 'Sent {n} files to shared folder',
-    sshOpenTerminal: 'Terminal',
-    sshMore: 'SSH tools',
-    sshWriteConfig: 'Write ~/.ssh/config',
-    sshOpenVSCode: 'Open in VS Code',
-    sshSetUser: 'Set SSH username…',
-    sshUserTitle: 'SSH login username',
-    sshUserDesc: 'Used for Terminal, ~/.ssh/config, and VS Code Remote-SSH (leave empty to omit user)',
-    sshUserPlaceholder: 'e.g. admin',
-    toastSSHConfigWritten: 'Wrote Host {alias}',
-    toastSSHUserSaved: 'Saved SSH username',
-    failSSH: 'SSH action failed',
-    snapshotsTitle: 'Restore points',
-    snapshotCreate: 'New restore point',
-    snapshotEmpty: 'No restore points yet — save one before OS updates or major changes',
-    snapshotHint: 'Offline snapshots · Not a backup',
-    snapshotNamePlaceholder: 'e.g. before-macos-update',
-    snapshotRestore: 'Restore',
-    snapshotRestoreTitle: 'Restore "{name}"?',
-    snapshotRestoreDesc: 'Disk changes made after this restore point will be overwritten and cannot be undone.',
-    snapshotDelete: 'Delete restore point',
-    snapshotStopFirst: 'Stop the VM before managing restore points',
-    toastSnapshotCreated: 'Created restore point {name}',
-    toastSnapshotRestored: 'Restored to {name}',
-    toastSnapshotDeleted: 'Deleted restore point {name}',
-    failSnapshot: 'Restore point failed',
-    displayNameEdit: 'Click to change the display name',
-    displayNameLabel: 'Display name',
-    displayNameEditEllipsis: 'Change Display Name…',
-    displayNameTip: 'Display name · VM name is {name} (click to change)',
-    fieldVMName: 'VM name',
-    logSearchPlaceholder: 'Filter logs…',
-    logErrorsOnly: 'Errors & warnings',
-    logCopy: 'Copy logs',
-    storageBreakdownTitle: 'Storage breakdown',
-    storageVMs: 'VM files',
-    storageInstallers: 'Installers',
-    storageRuntimes: 'Reims-Go',
-    welcomeTitle: 'Create your first macOS VM',
-    welcomeSub: 'Pick an installer, assign cores and GPU, and launch in minutes',
-    welcomeCheckHost: 'Set up Engine first →',
-
-    newVM: 'New virtual machine',
-    start: 'Start',
-    starting: 'Starting',
-    stop: 'Shut down',
-    restart: 'Restart',
-    forceStop: 'Force shut down',
-    eject: 'Eject installer',
-    settings: 'Settings',
-    more: 'More',
-    openFolder: 'Show in folder',
-    delete: 'Delete…',
-    viewLogs: 'View logs',
-    refresh: 'Refresh',
-    copy: 'Copy',
-    clear: 'Clear',
-    cancel: 'Cancel',
-    close: 'Close',
-    back: 'Back',
-    next: 'Next',
-    save: 'Save',
-    choose: 'Browse…',
-    jumpLatest: 'Jump to latest',
-    expandLogs: 'Show logs',
-    collapseLogs: 'Hide logs',
-
-    state_running: 'Running',
-    state_stopped: 'Stopped',
-    state_starting: 'Starting',
-    state_stopping: 'Stopping',
-    state_broken: 'Error',
-
-    pendingTitle: 'Applies on next start',
-    restartToApply: 'Restart to apply',
-    guideTitle: 'Recovery mode',
-    guideStartHint: 'Start the VM to open the installation guide in its window',
-    guideKindBuiltIn: 'Built-in recovery',
-    guideKindOffline: 'Offline install',
-    guideKindOnline: 'Online recovery',
-    guideBuiltIn1: 'After starting, choose “Recovery” in the OpenCore boot menu',
-    guideBuiltIn2: 'Recovery can reinstall over the network; for an offline install, click “Attach offline image”',
-    guideBuiltIn3: 'When you are done, click “Exit recovery mode”',
-    guideStep1: 'Open Disk Utility and select the largest “QEMU HARDDISK Media” (View › Show All Devices if it is hidden). Click Erase: name Macintosh HD, format APFS, scheme GUID. It may pause for 10–30 seconds; don’t force it off',
-    guideStep2: 'Back in Recovery, choose “Reinstall macOS Tahoe” and install to the disk you erased. It restarts a few times',
-    guideStep3: 'When Setup Assistant appears, click “Exit recovery mode” to eject the installer',
-    guideOffline1: 'Don’t click “Reinstall macOS Tahoe”; open Utilities › Terminal from the menu bar',
-    guideOffline2: 'Run the command below (the keyboard icon types it for you). It erases the blank disk as APFS and starts the install; it restarts a few times:',
-    guideOffline3: 'When Setup Assistant appears, click “Exit recovery mode” to eject the installer and turn the network back on',
-    finishInstall: 'Exit recovery mode',
-    enterRecovery: 'Enter recovery mode',
-    attachInstaller: 'Attach offline image',
-    pickRecoveryTitle: 'Choose an offline image (.img / .dmg)',
-    guestToolsTitle: 'Guest Tools',
-    guestToolsConnected: 'Connected',
-    guestToolsReady: 'Configured',
-    attachGuestTools: 'Attach Guest Tools',
-    detachGuestTools: 'Eject tools disk',
-    openSharedFolder: 'Open shared folder',
-    upgradeToNVMe: 'Upgrade to NVMe',
-    exportDiagnostics: 'Export diagnostics (.zip)',
-    cloneVM: 'Derive CoW clone',
-    diagExternalDriveWarn: 'The data folder is on an external or network drive ({dir}); disk access will be slow',
-    factBackingChain: 'CoW Backing Chain',
-    diagBackingChainWarn: 'System disk CoW backing chain is {depth} layers deep (>= 2); read-through slows small-file I/O — consider flattening or re-deriving from the base image',
-    diagBackingChainBroken: 'System disk CoW backing chain ({depth} layers) has a missing or unreadable parent image; check the source VM disk',
-    diagHighMemWarn: 'Host memory is {pct}% used; the VM may stutter',
-    diagAhciUpgradeHint: 'The system disk still uses SATA; NVMe is faster',
-    cloneTitle: 'Derive CoW clone from “{name}”',
-    cloneDesc: 'Makes an instant copy-on-write clone that takes almost no space and leaves the original untouched',
-    cloneNameLabel: 'New VM name',
-    cloneConfirm: 'Create clone',
-    typeClipboard: 'Send clipboard to VM',
-    typeIntoVM: 'Type into the VM',
-    typeUntypeable: 'Only US-keyboard ASCII characters work without Guest Tools; connect Guest Tools for Chinese and Unicode text',
-    sendText: 'Send text to VM…',
-    sendTextTitle: 'Send text to “{name}”',
-    sendTextDesc: 'Supports Chinese, emoji, host IME, and dictation. Press Ctrl+Enter to inject into the focused macOS field.',
-    sendTextDescNoGT: 'Guest Tools is not connected; only US-keyboard ASCII characters are supported until Guest Tools is connected.',
-    sendTextPlaceholder: 'Type or paste text to send to the VM…',
-    sendTextConfirm: 'Send (Ctrl+Enter)',
-    brokenHint: 'This VM’s configuration can’t be read',
-    techInfo: 'Technical details',
-    factCPU: 'CPU',
-    factMemory: 'Memory',
-    factDisk: 'Storage',
-    factGraphics: 'Graphics',
-    cores: '{n} cores',
-    gpuAuto: 'Automatic GPU',
-    softwareGraphics: 'Software rendering',
-    fieldKind: 'Kind',
-    fieldCPUModel: 'CPU model',
-    fieldDisk: 'Disk',
-    fieldController: 'Disk controller',
-    fieldGraphicsBackend: 'Graphics backend',
-    fieldICD: 'Vulkan ICD',
-    fieldNetwork: 'Network',
-    fieldAudio: 'Audio',
-    fieldDir: 'Directory',
-    off: 'Off',
-
-    logActivity: 'Activity',
-    logSerial: 'Serial',
-    logQemu: 'QEMU',
-    logsEmpty: 'No logs yet',
-
-    taskDownload: 'Downloading macOS {v}',
-    taskRecoveryDownload: 'Downloading online recovery for {name}',
-    taskCreate: 'Creating {name}',
-    tasksRunning: '{n} tasks running',
-    pauseDownload: 'Pause download',
-    toastInstallerReady: 'macOS {v} installer ready',
-    toastDownloadPaused: 'Paused — downloading again continues where it stopped',
-    failDownload: 'Download failed',
-    taskRuntime: 'Installing runtime {v}',
-    toastRuntimeReady: 'Runtime {v} installed',
-    failRuntime: 'Runtime install failed',
-
-    setupTitle: 'Choose a data folder',
-    setupDesc: 'VMs, installers and runtimes all live here',
-    setupOther: 'Other location…',
-    setupFree: '{n} GB free',
-    setupSystem: 'System drive',
-    setupExternal: 'External',
-    setupWarnExternal: 'Unplugging an external drive corrupts running VMs',
-    setupRecommended: 'Recommended',
-    setupWarnSystem: 'On the system drive, low space can affect Windows',
-    setupWarnSpace: 'Under 60 GB free: an offline installer is about 20 GB and virtual disks grow with use',
-    setupReuse: 'This folder already has Reims-Go data; it will be reused',
-    setupContinue: 'Continue',
-    setupRuntimeTitle: 'Check the host and install the runtime',
-    setupCheck: 'Host',
-    setupGPU: 'Graphics (Vulkan)',
-    setupNoGPU: 'No Vulkan GPU found; only software rendering will work',
-    setupRecMem: '{n} GB recommended',
-    setupRuntimeDesc: 'QEMU and reims-ctl, downloaded from GitHub and verified',
-    setupLater: 'Later',
-    setupDone: 'Done',
-    setupImport: 'Import a local package…',
-
-    runtimeOnline: 'Online install',
-    runtimeLatest: 'Latest: {v}',
-    runtimeNoneOnChannel: 'No runtime published on this channel yet',
-    runtimeUpToDate: 'Up to date',
-    runtimeCurrent: 'Current runtime',
-    runtimeUpdate: 'Update',
-    runtimeNewer: 'New version: {v}',
-    runtimeInstall: 'Install',
-    runtimeAlpha: 'Receive alpha builds',
-    runtimeAlphaHint: 'Built daily from upstream by CI; not smoke-tested on a real host',
-    runtimeChannel_alpha: 'Alpha',
-    runtimeChannel_stable: 'Stable',
-    runtimeLookupFailed: 'Couldn’t read the runtime list',
-    runtimeLookupRateLimit: 'GitHub API rate limit reached (HTTP 403); retry later or import a local bundle',
-    runtimeRetry: 'Retry',
-
-    toastStopped: '{name} shut down',
-    toastEjected: 'Installer ejected',
-    toastInstallFinished: 'Exited recovery mode',
-    toastExitRecoveryNextStart: 'Exited recovery mode — applies at next start',
-    toastEnterRecovery: 'Recovery mode ready — pick Recovery in OpenCore on next start',
-    toastEnterRecoveryNextStart: 'Recovery mode ready — restart to open the boot menu',
-    toastInstallerAttached: 'Offline image attached: {name}',
-    toastInstallerAttachedNextStart: 'Offline image attached (applies on restart): {name}',
-    toastOnlineRecoveryStarted: 'Downloading online recovery image (~1 GB); will attach when ready',
-    toastOnlineRecoveryAttached: 'Online recovery image attached to {name}',
-    toastGuestToolsAttached: 'Guest Tools disk (REIMSTOOLS) attached',
-    toastGuestToolsAttachedNextStart: 'Guest Tools disk attached — restart VM to mount in Finder',
-    toastGuestToolsDetached: 'Tools disk ejected',
-    toastGuestToolsDetachedNextStart: 'Tools disk ejected; applies on next start',
-    toastNVMeReady: 'Upgraded disk controller to NVMe',
-    toastNVMeNextStart: 'Switched to NVMe — applies on next start',
-    toastDiagExported: 'Redacted diagnostics archive exported (.zip)',
-    toastCloned: 'CoW clone “{name}” created',
-    toastTyped: 'Typed {n} characters',
-    toastDeleted: '{name} deleted',
-    toastSaved: 'Saved',
-    toastSavedNextStart: 'Saved — applies on next start',
-    toastCopied: 'Copied',
-    failStart: 'Couldn’t start',
-    failStop: 'Couldn’t shut down',
-    failRestart: 'Couldn’t restart',
-    failEject: 'Couldn’t eject the installer',
-    failFinishInstall: 'Couldn’t exit recovery mode',
-    failEnterRecovery: 'Couldn’t enter recovery mode',
-    failAttachInstaller: 'Couldn’t attach the image',
-    failGuestTools: 'Guest Tools operation failed',
-    failUpgradeNVMe: 'Couldn’t upgrade to NVMe',
-    failExportDiagnostics: 'Couldn’t export diagnostics',
-    failCloneVM: 'Couldn’t create CoW clone',
-    failType: 'Couldn’t type into the VM',
-    failDelete: 'Couldn’t delete',
-    failOpenFolder: 'Couldn’t open the folder',
-    failGeneric: 'Something went wrong',
-    deleteTitle: 'Delete "{name}"?',
-    deleteDesc: 'Its configuration and virtual disk are removed. This can’t be undone',
-    deleteDescKeep: 'Only the configuration is removed; disk files stay in place',
-    deleteKeepFiles: 'Keep disk files',
-    deleteConfirm: 'Delete',
-    onlineRecoveryTitle: 'Download online recovery image?',
-    onlineRecoveryDesc: 'No recovery image is on this PC. Download Apple’s recovery image (about 1 GB) and attach it to “{name}”?',
-    onlineRecoveryConfirm: 'Download & attach (~1 GB)',
-    noRuntimeAlert: 'Import a runtime under Engine first',
-
-    hostRuntime: 'Runtime',
-    hostGPUs: 'Graphics cards',
-    language: 'Language',
-    languageSub: 'Simplified Chinese and English built in; add more via plugins',
-    appVersionTitle: 'App version',
-    appUpToDate: 'Up to date',
-    appUpdateAvailable: 'New stable release {v} available',
-    appCheckUpdate: 'Check for updates',
-    appDownloadUpdate: 'Download',
-    appUpdateLookupFailed: 'Couldn’t check GitHub for updates',
-    aboutQQGroup: 'QQ Group',
-    aboutQQGroupSub: 'Launch QQ directly to join for community support and feedback',
-    aboutQQNotInstalled: 'QQ not installed',
-    aboutQQNotInstalledSub: 'Local QQ wasn’t detected — copy the group ID to join manually',
-    aboutQQLaunchFailed: 'Couldn’t launch QQ — copy the group ID to join manually',
-    aboutCopyQQGroup: 'Copy group ID',
-    aboutJoinQQGroup: 'Join group',
-    whpxTitle: 'WHPX',
-    whpxReady: 'Ready',
-    whpxNoHvShort: 'Inactive',
-    whpxMissingShort: 'Off',
-    whpxUnsupportedShort: 'Unsupported',
-    whpxNoHv: 'Turn on Intel VT-x / AMD-V in BIOS',
-    whpxMissing: 'Windows restarts after enabling',
-    whpxUnsupported: 'This host isn’t Windows',
-    hostWHPX: 'Windows Hypervisor Platform',
-    enableWHPX: 'Enable',
-    hostCPU: 'CPU',
-    hostCoresThreads: '{c} cores · {t} threads',
-    autoPinPCores: 'Pin to performance cores on start',
-    hostRAM: 'Memory',
-    hostRAMAvail: '{n} GB free',
-    hostRAMTotal: '{n} GB total',
-    hostDisk: 'Free space',
-    hostDataRoot: 'Data folder',
-    importRuntime: 'Import runtime',
-    activate: 'Use',
-    runtimeDelete: 'Delete runtime',
-    runtimeDeleteConfirm: 'Confirm delete',
-    runtimeDeleted: 'Removed runtime {commit}',
-    gpuRecommended: 'Recommended',
-    gpuDiscrete: 'Discrete',
-    gpuIntegrated: 'Integrated',
-    gpuVirtual: 'Virtual',
-    gpuUnknown: 'Unknown',
-    gpuCompatWarn: 'Known issue',
-    gpuCompatUnsupported: 'Unsupported',
-    gpuWarnAmdLegacy: 'AMD Vega/Polaris on Windows hits known upstream black-screen/device-loss issues ({ref}); prefer another discrete GPU or use VMware SVGA for now',
-    gpuWarnAmdRdna2: 'This AMD GPU hits known Windows device-loss issues upstream ({ref}); update drivers or use VMware SVGA if it freezes',
-    gpuErrVulkanTooOld: 'Vulkan {ver} is below the required 1.3 floor; update GPU drivers or use VMware SVGA',
-    gpuErrMissingExt: 'Missing required Vulkan extensions ({ext}); update GPU drivers or use VMware SVGA',
-    gpuErrVulkanCpu: 'Software Vulkan implementation cannot accelerate vGPU; use VMware SVGA',
-    gpuSwitchSvga: 'Use VMware SVGA',
-
-    wizardTitle: 'New virtual machine',
-    srcOfflineTitle: 'Offline installer',
-    srcOfflineSub: 'The full installer; installs with no network',
-    srcAppleTitle: 'Download from Apple',
-    srcAppleSub: 'A recovery image; macOS downloads during install',
-    srcInstallerTitle: 'Installer image',
-    srcInstallerSub: 'An .img or .dmg on this PC',
-    srcDiskTitle: 'Existing disk',
-    srcDiskSub: 'A .qcow2 or other disk with macOS installed',
-    wizChooseFile: 'Choose…',
-    wizNoFile: 'No file chosen',
-    wizOptions: 'Options',
-    useDefault: 'Use Default',
-    step1: 'Source',
-    step2: 'CPU & memory',
-    step3: 'Storage',
-    step4: 'Graphics & options',
-    step5: 'Review',
-    vmName: 'Name',
-    vmDir: 'Folder',
-    sourceInstaller: 'Local installer image (.img / .dmg)',
-    sourceDisk: 'Existing virtual disk (.qcow2)',
-    offlineLoading: 'Reading Apple’s release list…',
-    offlineListFailed: 'Couldn’t read Apple’s release list',
-    offlineCached: 'Downloaded',
-    offlineHint: 'About 20 GB; installs with no network',
-    offlineSpaceWarn: '{free} GB free; this release needs about {need} GB',
-    networkOfflineHint: 'Off by default for offline installs. Exit recovery and restart when Setup Assistant appears to enable networking',
-    summaryOfflineSource: 'Offline installer · macOS {v}',
-    macosVersion: 'macOS version',
-    diskSize: 'Disk size',
-    diskSizeHint: 'Grows as it fills',
-    diskMode: 'Use disk as',
-    diskModeCopy: 'A copy — original untouched',
-    diskModeInPlace: 'In place',
-    memCommitHint: 'Windows can allocate {avail} GB more · {rec} GB recommended',
-    graphicsBackend: 'Virtual graphics',
-    gpuSelect: 'GPU',
-    gpuAutoOption: 'Automatic (prefers discrete)',
-    resolution: 'Resolution',
-    displays: 'Displays',
-    borderless: 'Borderless full screen',
-    enableAudio: 'Audio',
-    enableNetwork: 'Network (NAT)',
-    sshPort: 'SSH forward port',
-    enableLogs: 'Keep graphics and serial logs',
-    startAfterCreate: 'Start after creating',
-    validationPassed: 'Ready to create',
-    validationChecking: 'Checking…',
-    issuesCount: '{n} item(s) need fixing',
-    summaryEdit: 'Edit',
-    summarySource: 'Source',
-    summaryDefaultDir: 'Data folder (default)',
-    summaryAppleSource: 'Download from Apple · {v}',
-    summaryInstallerSource: 'Local installer · {file}',
-    summaryDiskSource: 'Existing disk · {file}',
-    summaryOn: 'On',
-    summaryLogs: 'Graphics & serial logs',
-    summarySSH: 'SSH forwarding',
-    summarySSHPort: 'Port {n}',
-    summaryDiskGrow: '{size}, grows with use',
-    commandToggle: 'Equivalent command',
-    commandToggleHint: 'Running this in a terminal does the same thing',
-    createStartedHint: 'The window closes once creation starts; progress shows in the status bar',
-    toastCreated: '{name} created',
-    failCreate: 'Couldn’t create {name}',
-    backToEdit: 'Edit and retry',
-    createNow: 'Create',
-
-    settingsTitle: '{name}',
-    settingsEllipsis: 'Settings…',
-    specDiskUsage: '{ctl} · {used} of {max} used',
-    specLang: 'Language',
-    connGroup: 'Connection',
-    gtNotInstalledDesc: 'Not installed: attach the tools disk and run the installer in macOS',
-    gtInstallCmd: 'Install command',
-    sharedFolder: 'Shared folder',
-    deliverFileShort: 'Send File…',
-    openShort: 'Open',
-    networkTitle: 'Network',
-    logLevelDesc: 'Raise only when troubleshooting',
-    secondsUnit: 's',
-    guestLangShort: 'System language',
-    groupMacOS: 'macOS',
-    appliesNextStart: 'Applies on next start',
-    catStorage: 'Storage',
-    catNetwork: 'Network',
-    catGraphics: 'Graphics & displays',
-    catAudio: 'Audio',
-    catInput: 'Keyboard & pointer',
-    catLogs: 'Logs',
-    catAdvanced: 'Advanced',
-    platformReadonly: 'Model, serial number and other platform identity are never shown',
-    catGeneral: 'General',
-    catCompute: 'CPU & Memory',
-    catStorageNet: 'Storage & Network',
-    catInputAudio: 'Input & Audio',
-    vcpus: 'Virtual CPUs',
-    coresUnit: 'cores',
-    cpuRecHint: '{rec} cores recommended · this PC has {n} threads',
-    cpuOverHint: 'Leaves Windows fewer than 2 threads; your PC may slow down',
-    guestMemory: 'Memory',
-    memRecHint: '{rec} GB recommended · this PC has {n} GB',
-    memOverHint: 'Above the recommendation; the VM may fail to start',
-    graphicsReimsShort: 'Reims vGPU',
-    graphicsSvgaShort: 'VMware SVGA',
-    graphicsReimsDesc: 'Accelerates Metal on the host GPU. Recommended',
-    graphicsSvgaDesc: 'No acceleration; for troubleshooting only',
-    graphicsRunningReason: 'Shut down the VM to change this',
-    gpuAutoTitle: 'Automatic',
-    gpuAutoSub: 'Will use {name}',
-    gpuKindDiscrete: 'Discrete',
-    gpuKindIntegrated: 'Integrated',
-    gpuCustomIcd: 'Custom Vulkan ICD',
-    gpuSvgaReason: 'VMware SVGA does not use the host GPU',
-    groupGraphics: 'Graphics',
-    displayGroup: 'Displays',
-    resCustom: 'Custom',
-    resCustomSub: 'Width × height',
-    resFullscreen: 'Full screen',
-    resLooksLike: 'Looks like {w} × {h}',
-    resInvalid: 'Use WIDTHxHEIGHT, e.g. 2560x1600',
-    driveShareTitle: 'Windows drive sharing',
-    driveShareMaster: 'Share Windows drives',
-    driveShareMasterDesc: 'Shows the selected drives in macOS Finder. Applies immediately',
-    driveShareReadOnly: 'Read-only: macOS can open and copy files but not change them',
-    driveShareSystem: 'System drive with personal files and sign-in data; share with care',
-    driveShareNeedsTools: 'Needs Guest Tools {version} or later: restart the VM, then run the install command in macOS again',
-    driveShareNoDrives: 'No internal fixed disks are available to share',
-    affinityTitle: 'CPU cores',
-    affinityMenu: 'Processor Affinity…',
-    affinityConfigure: 'Configure…',
-    affinityRowDesc: 'Choose which cores the VM runs on. Applies immediately',
-    affinitySubtitleRunning: 'Running (PID {pid}) · {vcpus} vCPU · Applies immediately',
-    affinitySubtitleStopped: 'Stopped · {vcpus} vCPU · Applied on next start',
-    affinityModeAuto: 'Auto',
-    affinityModeAll: 'All CPUs',
-    affinityModePCores: 'P-Cores',
-    affinityModeNonLPE: 'P + E',
-    affinityModeCustom: 'Custom',
-    affinityModeAutoHint: 'Follows global policy and avoids oversubscription and slow LP-E cores on hybrid CPUs.',
-    affinityModeAllHint: 'Allows Windows to schedule QEMU across all host logical processors.',
-    affinityModePCoresHint: 'Restricts QEMU to performance cores (P-cores) to minimize scheduling jitter.',
-    affinityModeNonLPEHint: 'Runs QEMU on P + E cores while excluding slow SoC LP-E cores.',
-    affinityModeCustomHint: 'Check the host logical CPUs allowed to run QEMU — identical to Windows Task Manager affinity.',
-    affinitySelectAll: 'All CPUs',
-    affinityPhysicalOnly: 'Physical cores only',
-    affinityExcludeCPU0: 'Exclude CPU 0',
-    affinityOnlyPCores: 'P-cores only',
-    affinityAvoidLPE: 'Exclude LP-E',
-    affinitySelectedSummary: '{selected} / {total} logical CPUs selected · Mask {mask}',
-    affinityLiveMask: 'Active in Windows: {mask} ({count} threads)',
-    affinityOversubWarn: 'Only {selected} logical CPUs selected for {vcpus} guest vCPUs; this may cause noticeable stalls.',
-    affinityNeedOne: 'Select at least 1 logical CPU',
-    affinityEcoQoS: 'Disable Windows EcoQoS power throttling',
-    affinityEcoQoSDesc: 'Prevents Windows 11 from parking unfocused/background QEMU threads onto 2 low-power cores',
-    affinityApplyNow: 'Apply Now',
-    affinitySave: 'Save',
-    affinitySummaryAuto: 'Auto ({eff} · {count}T)',
-    affinitySummaryAll: 'All CPUs ({count}T)',
-    affinitySummaryPCores: 'P-Cores ({count}T · {mask})',
-    affinitySummaryNonLPE: 'P + E ({count}T · {mask})',
-    affinitySummaryCustom: 'Custom ({count}T · {mask})',
-    toastAffinityApplied: 'Processor affinity applied ({count} logical CPUs · {mask})',
-    toastAffinitySaved: 'Processor affinity saved for next start',
-    failAffinity: 'Could not update processor affinity',
-    networkDesc: 'Uses the Windows network connection',
-    sshForward: 'SSH port forwarding',
-    sshOffDesc: 'Log in to macOS over SSH from Windows',
-    sshNeedsNetwork: 'Turn on the network first',
-    audioDesc: 'Plays macOS sound through Windows',
-    logLevelCustom: 'Custom',
-    groupPerformance: 'Performance',
-    groupQemu: 'QEMU',
-    extraArgsDesc: 'Appended to the QEMU command line as is',
-    navHasIssue: 'This page has settings to fix',
-    pendingChanges: '{n} changes, applied on next start',
-    noChanges: 'No changes',
-    resetAll: 'Revert all',
-    resetField: 'Revert to current value',
-    opencore: 'OpenCore',
-    configured: 'Configured',
-    diskController: 'Disk interface',
-    diskControllerWarn: 'Eject the installer before switching',
-    captureInput: 'Capture keyboard and mouse on click',
-    captureInputHint: 'When on, shortcuts like ⌘Tab go to macOS; when off, Win and Alt+Tab stay with Windows',
-    stopTimeout: 'Shutdown timeout',
-    stopTimeoutHint: '0 waits indefinitely',
-    extraArgs: 'Extra QEMU arguments',
-    logLevel: 'Log level',
-
-    // Host optimization probes & guidance
-    optRecommended: 'Recommended',
-    optAvailable: 'Available',
-    optExperimental: 'Experimental',
-    optAuto: 'Automatic',
-    optUnavailable: 'Unavailable',
-    optPCoreSub: 'Schedule QEMU on performance cores only ({detail})',
-    optPCoreUnavailable: 'CPU has no hybrid P/E cores',
-    optKernelIrqchipRec: 'Windows handles interrupts directly for smoother disk and multi-core work. Auto turns it on',
-    optKernelIrqchipExp: 'Experimental: may be faster. If startup hangs, go back to Auto (off on Windows 10)',
-    optKernelIrqchipWin10NoPatch: 'On Windows 10, update the runtime to turn this on',
-    optKernelIrqchipNestedErr: 'Not supported by this Windows ({code}); Auto keeps it off',
-    optKernelIrqchipUnavailable: 'Not supported on this PC',
-    optSchedTitle: 'Windows processor scheduling',
-    optSchedPrograms: 'Programs',
-    optSchedBackground: 'Background services',
-    optSchedSub: 'Background services keeps the VM steady in the background (affects all of Windows)',
-    optSchedNowPrograms: 'Set to Programs, so the VM may slow down in the background. Background services is recommended (affects all of Windows)',
-    optSchedNowBackground: 'Set to Background services, which suits a VM running in the background (affects all of Windows)',
-    optSchedOpen: 'Change…',
-    kernelIrqchipLabel: 'Interrupt acceleration',
-    kernelIrqchipAuto: 'Auto',
-    kernelIrqchipOn: 'On',
-    kernelIrqchipOff: 'Off',
-    diskControllerNvmeHint: 'NVMe is faster',
-    diskControllerInstallHint: 'Keep SATA while installing; switch to NVMe after ejecting the installer',
-    gpuUnavailableHint: 'No GPU available for acceleration; try VMware SVGA',
-
-    // Tray, Guest Tools, displays, fullscreen & resource bar
-    minimizeToTray: 'Minimize to system tray on close',
-    minimizeToTraySub: 'Clipboard and shared folders keep working; start and stop VMs from the tray',
-    hostDisplays: 'Physical displays',
-    hostDisplayPrimary: 'Primary',
-    hostDisplayHint: 'Main display {w}×{h} at {scale}%',
-    multiDisplayHint: '{n} displays found; arrange them in macOS System Settings › Displays',
-    hidpiPresetBadge: 'HiDPI',
-    hidpiTipFullscreen: 'In a window macOS runs at 1x with rough text; full screen gives HiDPI',
-    hidpiTipScale: 'macOS runs at 1x on this screen, with rough text; Windows scaling at 150% or more gives HiDPI',
-    hidpiTipUnavailable: 'This screen has too few pixels; macOS runs at 1x',
-    recommendedBadge: 'Recommended',
-    fullscreenLaunch: 'Launch borderless fullscreen',
-    fullscreenLaunchHint: 'Opens macOS in borderless full screen',
-    shortcutBarFullscreen: 'Toggle full screen',
-    shortcutBarRelease: 'Release keyboard and mouse',
-    guestToolsModeWebDAV: 'WebDAV mount',
-    guestToolsModeSync: 'Folder sync',
-    guestToolsUpgradeHint: 'The tools in macOS are out of date; run the install command again to update',
-    guestToolsPreventSleep: 'Prevent macOS sleep',
-    guestToolsPreventSleepSub: 'Keeps macOS awake while idle; applies immediately',
-    guestToolsSleepActive: 'Keeping macOS awake',
-    toastFileDelivered: 'Sent {name}',
-    toastPreventSleepOn: 'Prevent-sleep guard enabled',
-    guestLang: 'macOS system language',
-    guestLangHint: 'Used by Recovery, Setup Assistant and the login window; a US keyboard layout keeps Terminal input reliable',
-    guestLangSettingsHint: 'Used by Recovery, Setup Assistant and the login window',
-    diskControllerVirtioHint: 'Lower overhead but experimental; switch back to NVMe if you hit problems',
-    diskControllerNvmeReadyHint: 'Fast and works with Recovery. Recommended',
-    diskUsageSummary: '{actual} used of {virtual}',
-    diskResizeTitle: 'Expand disk',
-    diskResizeDesc: 'Grow only. Afterwards, run the command shown in macOS Terminal to use the new space',
-    diskResizeAction: 'Expand',
-    diskResizeDone: 'Expanded to {size}. Run this in macOS Terminal:',
-    diskCompactTitle: 'Reclaim space',
-    diskCompactDesc: 'Gives space from files deleted in macOS back to Windows. Needs about as much free space as the disk uses now',
-    diskCompactAction: 'Reclaim now',
-    diskCompactDone: 'Reclaimed {reclaimed} ({before} → {after})',
-    diskCompactNoGain: 'Nothing to reclaim',
-    diskCompactQcow2Only: 'This disk does not support reclaiming space',
-    stopBeforeDiskOp: 'Shut down the VM first',
-    audioBackendTitle: 'Sound output',
-    audioBackendDesc: 'Silent keeps the macOS sound card but plays nothing; useful for troubleshooting',
-    audioBackendAuto: 'Auto',
-    audioBackendDsound: 'DirectSound',
-    audioBackendNone: 'Silent',
-    audioDisabledReason: 'Enable audio first',
-    hostAudioOutput: 'Windows playback',
-    hostAudioInput: 'Windows microphone',
-    hostAudioMissingOut: 'No speakers or headphones found; the VM will be silent',
-    hostAudioMissingIn: 'No microphone found; macOS will record silence',
-    audioTroubleshootNote: 'If audio crackles, set the Windows sound format to 48000 Hz. If the mic is silent, check Windows Privacy › Microphone',
-    toastPreventSleepOff: 'Prevent-sleep guard disabled',
-    toastBorderlessUpdated: 'Fullscreen launch preference saved',
-    toastBorderlessNextStart: 'Fullscreen launch saved — applies on next restart',
-    statsCPU: 'QEMU CPU',
-    statsMemory: 'Host RAM',
-    on: 'On',
-    netShared: 'Shared network',
-    netOff: 'No network',
-    specCPUTip: '{n} CPU cores',
-    specCPULiveTip: '{n} CPU cores, {pct}% in use',
-    specMemTip: '{mem} memory',
-    specMemLiveTip: '{mem} memory; the VM uses {used} on this PC',
-    specNetTip: 'Shares this PC’s network connection',
-    specNetSSHTip: 'Shares this PC’s network connection; SSH on port {port}',
-    specNetOffTip: 'The VM has no network',
-    gtStatusConnected: 'Connected',
-    gtStatusWaiting: 'Not connected',
-    gtStatusWaitingTip: 'Connects once the install command has run in macOS',
-    gtStatusEnabled: 'Enabled',
-    gtStatusNone: 'Not installed',
-    gtStatusOff: 'Off',
-    gtStatusOffTip: 'Guest Tools Transport is turned off on the Plugins page; clipboard, shared folders and keep-awake are unavailable',
-    gtStatusUpgrade: 'Update needed',
-    gtInstall: 'Install…',
-    gtUpdate: 'Update…',
-    gtInstallSub: 'Run in macOS Terminal',
-    pendingRestartHint: 'Takes effect after a restart',
-    statsDisk: 'Disk usage',
-    statsUptime: 'Uptime',
-    statsDiskSub: '{actual} actual / {virtual} max',
-
-    // Safe mode, drivers & plugins
-    safeModeBanner: 'Safe mode is active: all third-party plugins are disabled and the built-in theme is restored',
-    safeModeManagePlugins: 'Manage plugins',
-    wizardDriverGroup: 'Guest driver',
-    wizardDriverType: 'Driver',
-    wizardBasics: 'Basics',
-    panelLoadFailed: 'Panel failed to load',
-    effectImmediate: 'Immediate',
-    effectNextStart: 'Next start',
-    pluginSettings: 'Plugin settings',
-    pluginGlobalSettings: 'Plugin settings',
-    pluginFailLoad: 'Couldn’t load plugins',
-    pluginFailToggle: 'Couldn’t toggle plugin',
-    pluginFailEnable: 'Couldn’t enable plugin',
-    pluginImportTitle: 'Import plugin package (.zip)',
-    pluginFailImport: 'Couldn’t import plugin package',
-    pluginLinkDevTitle: 'Link local dev plugin folder',
-    pluginFailLinkDev: 'Couldn’t link dev plugin',
-    pluginFailRemove: 'Couldn’t remove plugin',
-    pluginFailLoadSettings: 'Couldn’t load plugin settings',
-    pluginFailSaveSettings: 'Couldn’t save plugin settings',
-    pluginLogEmpty: 'No log entries yet',
-    pluginFailReadLog: 'Couldn’t read plugin log',
-    pluginFailSwitchTheme: 'Couldn’t switch theme',
-    pluginFailSaveScheme: 'Couldn’t save color scheme',
-    pluginFailDeleteScheme: 'Couldn’t delete color scheme',
-    pluginTrustOfficial: 'Official',
-    pluginTrustVerified: 'Verified',
-    pluginTrustDev: 'Dev',
-    pluginTrustCommunity: 'Community',
-    pluginStateDegraded: 'Degraded',
-    pluginStateFailed: 'Failed',
-    pluginStatePending: 'Pending',
-    pluginPermissionsLabel: 'Permissions: {list}',
-    pluginHighRiskNotice: 'Contains high-risk permissions; approval required before enabling',
-    pluginViewLog: 'View log',
-    pluginInUse: 'In use',
-    pluginRemove: 'Remove',
-    pluginThemeSection: 'Theme extensions',
-    pluginActiveTheme: 'Active theme pack',
-    pluginThemeSafeModeHint: 'Built-in default theme is enforced in safe mode',
-    pluginThemeHint: 'One active theme pack at a time; disabling falls back to the built-in default',
-    pluginThemePackLabel: 'Theme pack',
-    pluginNewScheme: 'New scheme',
-    pluginColorSchemes: 'Color schemes',
-    pluginColorSchemesHint: 'Seed colors derive the full surface, text, and accent ramp',
-    pluginDeleteScheme: 'Delete scheme',
-    pluginExternalSection: 'Installed plugins',
-    pluginLinkDevBtn: 'Link plugin dev folder',
-    pluginImportBtn: 'Import plugin',
-    pluginBuiltinSection: 'Built-in plugins',
-    pluginPanelsSection: 'Plugin panels',
-    pluginApproveTitle: 'Approve high-risk permissions',
-    pluginApproveL3Warn: 'This plugin runs native code (L3 Sidecar) and can perform arbitrary actions as your Windows user',
-    pluginPublisherLicense: 'Publisher / License',
-    pluginEntryPath: 'Entry path',
-    pluginRequestedPerms: 'Requested permissions',
-    pluginApproveCheckbox: 'I have reviewed the source and permissions and confirm enabling this plugin',
-    pluginApproveConfirm: 'Confirm enable',
-    pluginDone: 'Done',
-    pluginLogTitle: '{id} — Log',
-    pluginSchemeModalTitle: 'New color scheme',
-    pluginSchemeName: 'Scheme name',
-    pluginSchemePlaceholder: 'e.g. Soft Blue',
-    pluginAccentSeed: 'Accent seed',
-    pluginSurfaceSeed: 'Surface seed (optional)',
-    pluginSafeModeShort: 'Safe mode',
-    pluginSearchPlaceholder: 'Filter plugins',
-    pluginSearchEmpty: 'No matching plugins',
-    pluginAlwaysOn: 'Core component, always on',
-    pluginSchemeDefault: 'Default',
-    pluginThemeEmptyHint: 'Import a local theme package (.zip) to switch visual themes and color schemes',
-    pluginActiveCount: '{active} / {total} active',
-    pluginPermCount: '{count} permissions',
-    themePluginDarkDisabled: 'Default theme plugin is disabled; dark and system appearances are unavailable',
-    themePluginLightDisabled: 'The active theme supports dark appearance only',
-
-    // Locale-aware composite labels
-    offlineListFailedDetail: 'Couldn’t read Apple’s release list: {err}',
-    specDiskTip: 'Storage: {ctl}',
-    specGraphicsTip: 'Graphics: {gfx}',
-    specLangTip: 'macOS system language: {label}',
-    specLangTipDetail: 'macOS system language: {label} ({detail})',
-    sidebarItemAria: '{label}, {state}',
-  },
-} as const
-
-type ZhKeys = keyof (typeof dict)['zh-CN']
-type EnKeys = keyof (typeof dict)['en-US']
-type AssertEqualKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never
-const _assertI18nParity: AssertEqualKeys<ZhKeys, EnKeys> = true
-void _assertI18nParity
-
-export type I18nKey = ZhKeys
+export type { I18nKey }
+export { registerBuiltinDomain }
 
 export interface LocaleOption {
   value: Locale
@@ -1618,29 +13,217 @@ export interface LocaleOption {
   builtin?: boolean
 }
 
-export const BUILTIN_LOCALES: readonly LocaleOption[] = [
+export interface ParsedAppError {
+  summary: string
+  code?: string
+  rawDetail?: string
+}
+
+const BUILTIN_LOCALES: readonly LocaleOption[] = [
   { value: 'zh-CN', label: '简体中文', builtin: true },
   { value: 'en-US', label: 'English', builtin: true },
 ]
 
+// Active plugin-contributed language packs keyed by canonical BCP-47 locale tag.
 const pluginLocaleMap = new Map<string, ResolvedLocalePack>()
 
-/** Synchronizes active plugin-contributed language packs into the runtime lookup table. */
+// Per-plugin private message namespaces (`plugin:<pluginId>:<key>`) merged with language pack overrides.
+const pluginPrivateBundles = new Map<string, Record<string, Record<string, string>>>()
+
+function hasHostUIMessages(pack: ResolvedLocalePack | undefined): boolean {
+  if (!pack) return false
+  if (pack.has_ui_messages) return true
+  return Boolean(pack.messages && Object.keys(pack.messages).length > 0)
+}
+
 export function setPluginLocales(packs: ResolvedLocalePack[] | null | undefined): void {
   pluginLocaleMap.clear()
+  pluginPrivateBundles.clear()
   if (!packs) return
   for (const pack of packs) {
-    if (pack?.locale) {
+    if (!pack?.locale) continue
+    if (hasHostUIMessages(pack)) {
       pluginLocaleMap.set(pack.locale, pack)
+    }
+    const perPlugin = (pack as ResolvedLocalePack & { plugin_messages?: Record<string, Record<string, string>> }).plugin_messages
+    if (perPlugin) {
+      for (const [pid, table] of Object.entries(perPlugin)) {
+        let langMap = pluginPrivateBundles.get(pid)
+        if (!langMap) {
+          langMap = {}
+          pluginPrivateBundles.set(pid, langMap)
+        }
+        langMap[pack.locale] = { ...(langMap[pack.locale] ?? {}), ...table }
+      }
     }
   }
 }
 
-/** Returns all selectable UI languages: built-in zh-CN & en-US plus active plugin packs. */
-export function getLocaleOptions(packs?: ResolvedLocalePack[] | null): LocaleOption[] {
-  const out: LocaleOption[] = BUILTIN_LOCALES.map((o) => ({ ...o }))
+function primarySubtag(tag: string): string {
+  const s = tag.trim().toLowerCase()
+  const idx = s.search(/[-_]/)
+  return idx >= 0 ? s.slice(0, idx) : s
+}
+
+export function isZhLocale(locale: Locale): boolean {
+  return primarySubtag(locale) === 'zh'
+}
+
+export function isCJKLocale(locale: Locale): boolean {
+  const p = primarySubtag(locale)
+  return p === 'zh' || p === 'ja' || p === 'ko'
+}
+
+export function isRTLLocale(locale: Locale): boolean {
+  const p = primarySubtag(locale)
+  return p === 'ar' || p === 'he' || p === 'iw' || p === 'fa' || p === 'ur' || p === 'ps' || p === 'dv' || p === 'yi'
+}
+
+export function localeDir(locale: Locale): 'ltr' | 'rtl' {
+  return isRTLLocale(locale) ? 'rtl' : 'ltr'
+}
+
+function isBuiltinLocale(locale: string): locale is BuiltinLocale {
+  return locale === 'zh-CN' || locale === 'en-US'
+}
+
+export function canonicalizeTag(raw: string | undefined): string {
+  if (!raw) return ''
+  const clean = raw.trim().split(/[.@]/)[0].replaceAll('_', '-')
+  const low = clean.toLowerCase()
+  if (low === 'auto') return 'auto'
+  if (low === 'zh' || low === 'zh-cn' || low === 'zh-hans' || low === 'zh-hans-cn') return 'zh-CN'
+  if (low === 'en' || low === 'en-us') return 'en-US'
+  if (low === 'en-xa' || low === 'qps-ploc') return 'en-XA'
+  const parts = clean.split('-').filter(Boolean)
+  if (parts.length === 0) return ''
+  return parts
+    .map((p, idx) => {
+      if (idx === 0) return p.toLowerCase()
+      if (p.length === 4 && /^[a-zA-Z]+$/.test(p)) return p[0].toUpperCase() + p.slice(1).toLowerCase()
+      if (p.length === 2 && /^[a-zA-Z]+$/.test(p)) return p.toUpperCase()
+      return p.toLowerCase()
+    })
+    .join('-')
+}
+
+/**
+ * Builds the 8-hop cycle-free fallback chain matching Go's i18n.FallbackChain.
+ */
+export function buildFallbackChain(locale: Locale, packs?: ResolvedLocalePack[] | null): string[] {
+  const maxHops = 8
+  const start = canonicalizeTag(locale) || 'zh-CN'
+  const out: string[] = []
+  const seen = new Set<string>()
+  const add = (cand: string) => {
+    if (!cand || cand === 'auto' || out.length >= maxHops || seen.has(cand)) return
+    seen.add(cand)
+    out.push(cand)
+  }
+
+  add(start)
+  if (start === 'en-XA') {
+    add('en-US')
+    add('zh-CN')
+    return out
+  }
+
+  const lookupPack = (tag: string): ResolvedLocalePack | undefined => {
+    if (packs) return packs.find((p) => p.locale === tag)
+    return pluginLocaleMap.get(tag)
+  }
+
+  let cur = start
+  for (let i = 0; i < 4; i++) {
+    const fb = canonicalizeTag(lookupPack(cur)?.fallback)
+    if (!fb || seen.has(fb)) break
+    add(fb)
+    cur = fb
+  }
+
+  const low = start.toLowerCase()
+  if (low === 'zh-hk' || low === 'zh-mo' || low.startsWith('zh-hant-hk') || low.startsWith('zh-hant-mo')) {
+    add('zh-Hant')
+    add('zh-TW')
+    add('zh-CN')
+  } else if (low === 'zh-tw' || low === 'zh-hant' || low.startsWith('zh-hant')) {
+    add('zh-Hant')
+    add('zh-TW')
+    add('zh-CN')
+  } else if (low.startsWith('zh')) {
+    add('zh-CN')
+  }
+
+  const parts = start.split('-')
+  for (let n = parts.length - 1; n >= 1; n--) {
+    const parent = canonicalizeTag(parts.slice(0, n).join('-'))
+    if (parent) add(parent)
+  }
+
+  if (primarySubtag(start) === 'zh') {
+    add('zh-CN')
+    add('en-US')
+  } else {
+    add('en-US')
+    add('zh-CN')
+  }
+  return out
+}
+
+/**
+ * Resolves the configured locale ("auto" or concrete tag) against built-in +
+ * active plugin locales so installing a language pack activates automatically
+ * when set to System Default, and disabling a pack falls back cleanly.
+ */
+export function resolveActiveLocale(
+  raw: string | undefined,
+  packs?: ResolvedLocalePack[] | null,
+  detectedOSLocale?: string,
+): Locale {
+  const list = (packs ?? Array.from(pluginLocaleMap.values())).filter(hasHostUIMessages)
+  const hasPack = (tag: string) => list.some((p) => p.locale === tag)
+
+  let target = canonicalizeTag(raw)
+  if (!target || target === 'auto') {
+    const browserTag = typeof navigator !== 'undefined' ? navigator.language : ''
+    target = canonicalizeTag(detectedOSLocale || browserTag) || 'zh-CN'
+  }
+  if (target === 'en-XA' || isBuiltinLocale(target) || hasPack(target)) {
+    return target
+  }
+  for (const cand of buildFallbackChain(target, list)) {
+    if (isBuiltinLocale(cand) || hasPack(cand)) {
+      return cand
+    }
+  }
+  return isZhLocale(target) ? 'zh-CN' : 'en-US'
+}
+
+/**
+ * Returns selectable UI languages: System Default ("auto"), built-in zh-CN & en-US,
+ * active plugin language packs, and (in dev mode or when active) en-XA pseudo-locale.
+ */
+export function getLocaleOptions(
+  packs?: ResolvedLocalePack[] | null,
+  activeLocale: Locale = 'zh-CN',
+  detectedOSLocale?: string,
+  includeAuto = true,
+): LocaleOption[] {
+  const out: LocaleOption[] = []
+  if (includeAuto) {
+    const sysTag = canonicalizeTag(detectedOSLocale || (typeof navigator !== 'undefined' ? navigator.language : '')) || activeLocale
+    out.push({
+      value: 'auto',
+      label: t(activeLocale, 'localeAuto'),
+      detail: t(activeLocale, 'localeAutoDetail', { tag: sysTag }),
+      builtin: true,
+    })
+  }
+  for (const b of BUILTIN_LOCALES) {
+    out.push({ ...b })
+  }
   const seen = new Set<string>(out.map((o) => o.value))
-  const list = packs ?? Array.from(pluginLocaleMap.values())
+  const list = (packs ?? Array.from(pluginLocaleMap.values())).filter(hasHostUIMessages)
   for (const pack of list) {
     if (!pack?.locale || seen.has(pack.locale)) continue
     seen.add(pack.locale)
@@ -1651,69 +234,169 @@ export function getLocaleOptions(packs?: ResolvedLocalePack[] | null): LocaleOpt
       detail: label !== pack.locale ? pack.locale : undefined,
     })
   }
+  const isDev = Boolean((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV)
+  if ((isDev || activeLocale === 'en-XA') && !seen.has('en-XA')) {
+    out.push({
+      value: 'en-XA',
+      label: '⟦Þśëüďô-Ľôčàľë⟧',
+      detail: 'en-XA (QA)',
+      builtin: true,
+    })
+  }
   return out
 }
 
-export function isZhLocale(locale: Locale): boolean {
-  return locale.toLowerCase().startsWith('zh')
-}
+export function t(locale: Locale, key: I18nKey, vars?: ICUVars): string {
+  const chain = buildFallbackChain(locale)
+  const hasVars = Boolean(vars && Object.keys(vars).length > 0)
 
-function isBuiltinLocale(locale: string): locale is BuiltinLocale {
-  return locale === 'zh-CN' || locale === 'en-US'
-}
+  for (const step of chain) {
+    if (step === 'en-XA') {
+      const enRaw = builtinDict['en-US'][key]
+      if (enRaw !== undefined) {
+        const pseudo = pseudoLocalizeICU(enRaw)
+        return formatICU('en-US', pseudo, vars, false) ?? pseudo
+      }
+      continue
+    }
 
-/**
- * Resolves the configured locale against built-in + active plugin locales so
- * disabling a language plugin falls back cleanly without leaving an orphaned selection.
- */
-export function resolveActiveLocale(raw: string | undefined, packs?: ResolvedLocalePack[] | null): Locale {
-  if (!raw) return 'zh-CN'
-  if (isBuiltinLocale(raw)) return raw
-  const list = packs ?? Array.from(pluginLocaleMap.values())
-  if (list.some((p) => p.locale === raw)) return raw
-  return isZhLocale(raw) ? 'zh-CN' : 'en-US'
-}
+    const pluginMsg = pluginLocaleMap.get(step)?.messages?.[key]
+    if (pluginMsg) {
+      const formatted = formatICU(step, pluginMsg, vars, hasVars)
+      if (formatted !== null) return formatted
+      // Fault isolation: broken plugin ICU template falls through to next locale in chain.
+    }
 
-function lookupMessage(locale: Locale, key: I18nKey): string {
-  const pluginPack = pluginLocaleMap.get(locale)
-  const pluginHit = pluginPack?.messages?.[key]
-  if (pluginHit) return pluginHit
-
-  if (isBuiltinLocale(locale)) {
-    return dict[locale][key]
-  }
-
-  const fb: Locale = pluginPack?.fallback || (isZhLocale(locale) ? 'zh-CN' : 'en-US')
-  if (fb !== locale) {
-    const fbPlugin = pluginLocaleMap.get(fb)?.messages?.[key]
-    if (fbPlugin) return fbPlugin
-    if (isBuiltinLocale(fb)) {
-      return dict[fb][key]
+    if (isBuiltinLocale(step)) {
+      const baseMsg = builtinDict[step][key]
+      if (baseMsg !== undefined) {
+        return formatICU(step, baseMsg, vars, false) ?? baseMsg
+      }
     }
   }
-  return dict['en-US'][key] ?? dict['zh-CN'][key] ?? key
+  return key
 }
 
-export function t(locale: Locale, key: I18nKey, vars?: Record<string, string | number>): string {
-  let s: string = lookupMessage(locale, key)
-  if (vars) {
-    for (const [k, v] of Object.entries(vars)) {
-      s = s.replaceAll(`{${k}}`, String(v))
+/** Looks up a message in a specific plugin's private namespace (`plugin:<id>:<key>`). */
+export function tPlugin(pluginId: string, locale: Locale, key: string, vars?: ICUVars, fallback = ''): string {
+  const byLang = pluginPrivateBundles.get(pluginId)
+  const chain = buildFallbackChain(locale)
+  const hasVars = Boolean(vars && Object.keys(vars).length > 0)
+  for (const step of chain) {
+    if (step === 'en-XA') {
+      const enBase =
+        byLang?.['en-US']?.[key] ??
+        pluginLocaleMap.get('en-US')?.messages?.[`plugin:${pluginId}:${key}`] ??
+        fallback
+      if (enBase) {
+        const pseudo = pseudoLocalizeICU(enBase)
+        return formatICU('en-US', pseudo, vars, false) ?? pseudo
+      }
+      continue
+    }
+    const msg = byLang?.[step]?.[key] ?? pluginLocaleMap.get(step)?.messages?.[`plugin:${pluginId}:${key}`]
+    if (msg) {
+      const res = formatICU(step, msg, vars, hasVars)
+      if (res !== null) return res
     }
   }
-  return s
+  return fallback || key
+}
+
+/** Returns the merged message dictionary for a sandboxed L4 plugin panel iframe. */
+export function getPluginMessageBundle(pluginId: string, locale: Locale): Record<string, string> {
+  const out: Record<string, string> = {}
+  const byLang = pluginPrivateBundles.get(pluginId)
+  const chain = [...buildFallbackChain(locale)].reverse()
+  const prefix = `plugin:${pluginId}:`
+  for (const step of chain) {
+    if (step === 'en-XA') continue
+    const hostPack = pluginLocaleMap.get(step)?.messages
+    if (hostPack) {
+      for (const [k, v] of Object.entries(hostPack)) {
+        if (k.startsWith(prefix)) {
+          out[k.slice(prefix.length)] = v
+        }
+      }
+    }
+    const priv = byLang?.[step]
+    if (priv) {
+      Object.assign(out, priv)
+    }
+  }
+  if (locale === 'en-XA') {
+    for (const [k, v] of Object.entries(out)) {
+      out[k] = pseudoLocalizeICU(v)
+    }
+  }
+  return out
 }
 
 export function joinNotices(locale: Locale, items: string[]): string {
-  return items.join(isZhLocale(locale) ? '；' : '; ')
+  const clean = items.filter(Boolean)
+  if (clean.length <= 1) return clean[0] ?? ''
+  const loc = locale === 'en-XA' ? 'en-US' : locale
+  try {
+    const lf = new Intl.ListFormat(loc, { style: 'short', type: 'unit' })
+    return lf.format(clean)
+  } catch {
+    return clean.join(isCJKLocale(locale) ? '；' : '; ')
+  }
 }
 
 export function locText(lt: LocalizedText | undefined, locale: Locale, fallback = ''): string {
   if (!lt) return fallback
-  if (locale === 'zh-CN') return lt['zh-CN'] || lt['en-US'] || fallback
-  if (locale === 'en-US') return lt['en-US'] || lt['zh-CN'] || fallback
-  const extraHit = lt.extra?.[locale]
-  if (extraHit) return extraHit
-  if (isZhLocale(locale)) return lt['zh-CN'] || lt['en-US'] || fallback
+  const chain = buildFallbackChain(locale)
+  for (const step of chain) {
+    if (step === 'en-XA') {
+      const base = lt['en-US'] || lt['zh-CN'] || fallback
+      return base ? pseudoLocalizeICU(base) : fallback
+    }
+    if (step === 'zh-CN' && lt['zh-CN']) return lt['zh-CN']
+    if (step === 'en-US' && lt['en-US']) return lt['en-US']
+    const hit = lt.extra?.[step]
+    if (hit) return hit
+  }
   return lt['en-US'] || lt['zh-CN'] || fallback
+}
+
+/**
+ * Decodes a backend CodedError wire string ("<summary> [E_CODE]\n[detail] <raw>")
+ * or plain Error into human summary + supportable error code + collapsible raw detail.
+ */
+export function parseAppError(err: unknown): ParsedAppError {
+  const rawInput =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message: unknown }).message ?? '')
+        : String(err ?? '')
+  const raw = rawInput.replace(/^Error:\s*/, '').trim()
+  if (!raw) return { summary: '' }
+
+  let mainPart = raw
+  let rawDetail: string | undefined
+  const detailMatch = /\r?\n\[detail\]\s*([\s\S]+)$/.exec(raw)
+  if (detailMatch && detailMatch.index !== undefined) {
+    mainPart = raw.slice(0, detailMatch.index).trim()
+    rawDetail = detailMatch[1].trim() || undefined
+  }
+
+  const suffixMatch = /^([\s\S]*?)\s*\[(E_[A-Z0-9_]+)\]$/.exec(mainPart)
+  if (suffixMatch) {
+    return {
+      summary: suffixMatch[1].trim(),
+      code: suffixMatch[2],
+      rawDetail,
+    }
+  }
+  const prefixMatch = /^\[(E_[A-Z0-9_]+)\]\s*([\s\S]*)$/.exec(mainPart)
+  if (prefixMatch) {
+    return {
+      summary: prefixMatch[2].trim(),
+      code: prefixMatch[1],
+      rawDetail,
+    }
+  }
+  return { summary: mainPart, rawDetail }
 }

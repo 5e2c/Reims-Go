@@ -1,8 +1,11 @@
 import { Check, ChevronRight, CircleAlert, CircleCheck, CloudDownload, Copy, Disc3, HardDrive, LucideIcon, Package } from 'lucide-react'
 import React, { Suspense, lazy, useEffect, useState } from 'react'
-import { I18nKey, locText, t } from '../i18n'
+import '../i18n/domains/wizard.gen'
+import '../i18n/domains/settings.gen'
+import { I18nKey, locText, parseAppError, t } from '../i18n'
 import {
   GUEST_LANG_PRESETS,
+  guestLangOptions,
   MEMORY_MARKS,
   controllerLabel,
   defaultGuestLang,
@@ -180,7 +183,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
           setCmdPreview(cmd)
           setErr('')
         })
-        .catch((e) => { if (live) setErr(String(e).replace(/^Error:\s*/, '')) })
+        .catch((e) => { if (live) setErr(parseAppError(e).summary) })
         .finally(() => { if (live) setChecking(false) })
     }, 200)
     return () => { live = false; clearTimeout(timer) }
@@ -365,7 +368,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                     label={tr('guestLangShort')}
                     value={opts.guest_lang || defaultGuestLang(locale)}
                     onChange={(guest_lang) => set({ guest_lang })}
-                    options={GUEST_LANG_PRESETS.map((p) => splitLangLabel(p.value, locale === 'zh-CN' ? p.zh : p.en))}
+                    options={guestLangOptions(locale)}
                   />
                 }
               />
@@ -645,7 +648,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                 })
                 onClose()
               } catch (e) {
-                setErr(String(e).replace(/^Error:\s*/, ''))
+                setErr(parseAppError(e).summary)
               } finally {
                 setDriverCreating(false)
               }

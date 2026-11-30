@@ -232,11 +232,7 @@ func (p *Prep) applyProbedWHPXCompat(ctx context.Context, name string, rep host.
 	if code == "" {
 		code = "unsupported"
 	}
-	if p.cfg.Locale == i18n.ZhCN {
-		p.log(fmt.Sprintf("[兼容] 当前 Windows 不支持嵌套虚拟化属性（%s），已自动启用 kernel-irqchip=off", code))
-	} else {
-		p.log(fmt.Sprintf("[compat] Host rejects nested-virtualization property (%s); enabled kernel-irqchip=off automatically", code))
-	}
+	p.log(i18n.M(p.cfg.Locale, "vmstart.compat.nested_virt", i18n.Vars{"code": code}))
 }
 
 // RuntimeHasPatch reports whether the active runtime was built with a patch
@@ -301,34 +297,34 @@ func (p *Prep) patchGuestLang(ctx context.Context, vmDir, lang string) error {
 // and returns the line to log about it.
 func PinQEMU(loc i18n.Locale, rep host.Report, pid, vcpus int) string {
 	plan := host.SelectSafeAffinity(rep, vcpus)
-	zh := loc == i18n.ZhCN
 	if plan.Mode == "all" {
-		if zh {
-			return fmt.Sprintf("[CPU] 跳过绑核：虚拟机配置了 %d vCPU，超过可用安全绑定线程上限（P 核仅 %d 线程），已使用全部核心避免超售卡顿", vcpus, plan.PThreads)
-		}
-		return fmt.Sprintf("[CPU] Skipped CPU pinning: VM has %d vCPUs, exceeding safe headroom (only %d P-core threads); using all host CPUs to avoid spinlock stall", vcpus, plan.PThreads)
+		return i18n.M(loc, "vmstart.pin.skipped", i18n.Vars{"vcpus": vcpus, "pthreads": plan.PThreads})
 	}
 	err := host.PinProcessToPCores(uint32(pid), plan.Mask)
 	if plan.Mode == "non_lpe" {
 		if err != nil {
 			return fmt.Sprintf("[CPU] Warning: P+E core pinning failed for PID %d: %v", pid, err)
 		}
-		if zh {
-			return fmt.Sprintf("[CPU] 虚拟机配置了 %d vCPU（超过 %d 个 P 核线程），已自动将 QEMU (PID %d) 绑定到 P+E 核（%d 核 / %d 线程，掩码 %s；仅排除 %d 个慢速 LP-E 核）",
-				vcpus, plan.PThreads, pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, rep.LPECoreCount)
-		}
-		return fmt.Sprintf("[CPU] VM has %d vCPUs (exceeds %d P-core threads); pinned QEMU (PID %d) to P+E cores (%d cores / %d logical CPUs, mask %s; %d slow LP-E cores excluded)",
-			vcpus, plan.PThreads, pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, rep.LPECoreCount)
+		return i18n.M(loc, "vmstart.pin.non_lpe", i18n.Vars{
+			"vcpus":    vcpus,
+			"pthreads": plan.PThreads,
+			"pid":      pid,
+			"cores":    plan.CoreCount,
+			"threads":  plan.ThreadCount,
+			"mask":     plan.MaskHex,
+			"lpe":      rep.LPECoreCount,
+		})
 	}
 	if err != nil {
 		return fmt.Sprintf("[CPU] Warning: P-core pinning failed for PID %d: %v", pid, err)
 	}
-	if zh {
-		return fmt.Sprintf("[CPU] 已将 QEMU (PID %d) 绑定到 %d 个 P 核（%d 个逻辑线程，掩码 %s；未占用 %d 个 E 核）",
-			pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, rep.ECoreCount+rep.LPECoreCount)
-	}
-	return fmt.Sprintf("[CPU] Pinned QEMU (PID %d) to %d P-cores (%d logical CPUs, mask %s; %d E/LP-E cores excluded)",
-		pid, plan.CoreCount, plan.ThreadCount, plan.MaskHex, rep.ECoreCount+rep.LPECoreCount)
+	return i18n.M(loc, "vmstart.pin.pcores", i18n.Vars{
+		"pid":      pid,
+		"cores":    plan.CoreCount,
+		"threads":  plan.ThreadCount,
+		"mask":     plan.MaskHex,
+		"excluded": rep.ECoreCount + rep.LPECoreCount,
+	})
 }
 
 const recoveryMarkerFile = ".reims-go-recovery-picker"

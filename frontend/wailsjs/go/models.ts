@@ -15,6 +15,9 @@ export namespace app {
 	    app_version: string;
 	    safe_mode?: boolean;
 	    plugin_crash_detected?: boolean;
+	    detected_locale?: string;
+	    effective_locale?: string;
+	    missing_font_hint?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppState(source);
@@ -36,6 +39,9 @@ export namespace app {
 	        this.app_version = source["app_version"];
 	        this.safe_mode = source["safe_mode"];
 	        this.plugin_crash_detected = source["plugin_crash_detected"];
+	        this.detected_locale = source["detected_locale"];
+	        this.effective_locale = source["effective_locale"];
+	        this.missing_font_hint = source["missing_font_hint"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1445,11 +1451,21 @@ export namespace plugin {
 		    return a;
 		}
 	}
+	export interface ResolvedLocaleFont {
+	    family: string;
+	    url: string;
+	    weight?: string;
+	    style?: string;
+	    unicodeRange?: string;
+	}
 	export class ResolvedLocalePack {
 	    locale: string;
 	    label: string;
 	    fallback?: string;
+	    has_ui_messages?: boolean;
 	    messages?: Record<string, string>;
+	    plugin_messages?: Record<string, Record<string, string>>;
+	    fonts?: ResolvedLocaleFont[];
 	    pluginIds?: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -1461,7 +1477,10 @@ export namespace plugin {
 	        this.locale = source["locale"];
 	        this.label = source["label"];
 	        this.fallback = source["fallback"];
+	        this.has_ui_messages = source["has_ui_messages"];
 	        this.messages = source["messages"];
+	        this.plugin_messages = source["plugin_messages"];
+	        this.fonts = source["fonts"];
 	        this.pluginIds = source["pluginIds"];
 	    }
 	}
@@ -1952,7 +1971,8 @@ export namespace reims {
 	}
 	export class ValidationIssue {
 	    field: string;
-	    code: string;
+	    code?: string;
+	    params?: Record<string, any>;
 	    message: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1963,6 +1983,7 @@ export namespace reims {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.field = source["field"];
 	        this.code = source["code"];
+	        this.params = source["params"];
 	        this.message = source["message"];
 	    }
 	}
@@ -2105,6 +2126,7 @@ export namespace runtime {
 	}
 	export class KindSpec {
 	    kind: string;
+	    name?: plugin.LocalizedText;
 	    name_zh: string;
 	    name_en: string;
 	    required_files?: string[];
@@ -2119,6 +2141,7 @@ export namespace runtime {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.kind = source["kind"];
+	        this.name = source["name"];
 	        this.name_zh = source["name_zh"];
 	        this.name_en = source["name_en"];
 	        this.required_files = source["required_files"];

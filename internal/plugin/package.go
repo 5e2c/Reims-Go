@@ -236,6 +236,11 @@ func ValidateManifest(m Manifest, hostVersion string, isBuiltinOrBundled bool) e
 			return err
 		}
 	}
+	if strings.TrimSpace(m.L10n) != "" {
+		if err := validatePluginL10nDir(m.L10n, ""); err != nil {
+			return err
+		}
+	}
 	for _, lc := range m.Contributes.Locales {
 		if err := ValidateLocaleContribution(lc, ""); err != nil {
 			return err
@@ -244,10 +249,74 @@ func ValidateManifest(m Manifest, hostVersion string, isBuiltinOrBundled bool) e
 	return nil
 }
 
-const maxLocaleFileBytes = 2 << 20 // 2 MiB
+const (
+	maxLocaleFileBytes      = 2 << 20 // 2 MiB per JSON catalog
+	maxLocaleTotalFontBytes = 8 << 20 // 8 MiB cumulative WOFF2 fonts per locale contribution
+)
+
+var allowedLocaleDomainKeys = map[string]bool{
+	"core":           true,
+	"vm":             true,
+	"wizard":         true,
+	"settings":       true,
+	"plugins":        true,
+	"native":         true,
+	"macosGlossary":  true,
+	"macos-glossary": true,
+}
+
+func validatePluginL10nDir(relDir, rootDir string) error {
+	clean := strings.Trim(strings.TrimSpace(relDir), "/")
+	if clean == "" {
+		return errors.New("l10n directory cannot be empty")
+	}
+	if strings.ContainsAny(clean, "\"'\\;{}()\r\n\x00") || !reSafeAssetRel.MatchString(clean) || reSchemePrefix.MatchString(clean) {
+		return fmt.Errorf("invalid l10n directory %q", relDir)
+	}
+	for _, seg := range strings.Split(clean, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid l10n directory segment in %q", relDir)
+		}
+	}
+	if rootDir != "" {
+		full, err := safeJoin(rootDir, clean)
+		if err != nil {
+			return fmt.Errorf("invalid l10n directory %q: %w", relDir, err)
+		}
+		entries, err := os.ReadDir(full)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("read l10n directory %q: %w", relDir, err)
+		}
+		for _, ent := range entries {
+			if ent.IsDir() || !strings.HasSuffix(strings.ToLower(ent.Name()), ".json") {
+				continue
+			}
+			msgs, err := loadLocaleJSONFile(rootDir, clean+"/"+ent.Name())
+			if err != nil {
+				return fmt.Errorf("l10n file %s/%s: %w", clean, ent.Name(), err)
+			}
+			if err := validateICUMap(msgs, clean+"/"+ent.Name()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateICUMap(msgs map[string]string, ctxLabel string) error {
+	for k, v := range msgs {
+		if _, _, err := i18n.ParseICU(v); err != nil {
+			return fmt.Errorf("%s key %q has invalid ICU template: %w", ctxLabel, k, err)
+		}
+	}
+	return nil
+}
 
 // ValidateLocaleContribution checks a declarative locale pack contribution.
-// When rootDir is non-empty, referenced JSON files are also read and parsed.
+// When rootDir is non-empty, referenced JSON files and WOFF2 fonts are also read and verified.
 func ValidateLocaleContribution(lc LocaleContribution, rootDir string) error {
 	if _, ok := i18n.ParseLocale(lc.Locale); !ok {
 		return fmt.Errorf("invalid locale tag %q", lc.Locale)
@@ -259,8 +328,8 @@ func ValidateLocaleContribution(lc LocaleContribution, rootDir string) error {
 	}
 	hasFile := strings.TrimSpace(lc.File) != ""
 	hasBackendFile := strings.TrimSpace(lc.BackendFile) != ""
-	if !hasFile && !hasBackendFile && len(lc.Messages) == 0 && len(lc.Backend) == 0 {
-		return fmt.Errorf("locale %q must declare file, backendFile, messages, or backend", lc.Locale)
+	if !hasFile && !hasBackendFile && len(lc.Files) == 0 && len(lc.Messages) == 0 && len(lc.Backend) == 0 && len(lc.PluginOverrides) == 0 && len(lc.Fonts) == 0 {
+		return fmt.Errorf("locale %q must declare files, file, backendFile, messages, backend, fonts, or pluginOverrides", lc.Locale)
 	}
 	checkFile := func(rel, field string) error {
 		if strings.TrimSpace(rel) == "" {
@@ -273,8 +342,12 @@ func ValidateLocaleContribution(lc LocaleContribution, rootDir string) error {
 			return fmt.Errorf("locale %q %s %q must be a .json file", lc.Locale, field, rel)
 		}
 		if rootDir != "" {
-			if _, err := loadLocaleJSONFile(rootDir, rel); err != nil {
+			msgs, err := loadLocaleJSONFile(rootDir, rel)
+			if err != nil {
 				return fmt.Errorf("locale %q invalid %s %q: %w", lc.Locale, field, rel, err)
+			}
+			if err := validateICUMap(msgs, fmt.Sprintf("locale %q %s (%s)", lc.Locale, field, rel)); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -285,7 +358,124 @@ func ValidateLocaleContribution(lc LocaleContribution, rootDir string) error {
 	if err := checkFile(lc.BackendFile, "backendFile"); err != nil {
 		return err
 	}
+	for dom, rel := range lc.Files {
+		if !allowedLocaleDomainKeys[dom] {
+			return fmt.Errorf("locale %q unknown domain key %q in files", lc.Locale, dom)
+		}
+		if err := checkFile(rel, "files."+dom); err != nil {
+			return err
+		}
+	}
+	if err := validateICUMap(lc.Messages, fmt.Sprintf("locale %q messages", lc.Locale)); err != nil {
+		return err
+	}
+	if err := validateICUMap(lc.Backend, fmt.Sprintf("locale %q backend", lc.Locale)); err != nil {
+		return err
+	}
+
+	var totalFontBytes int64
+	for _, f := range lc.Fonts {
+		if !reSafeFontFamily.MatchString(strings.TrimSpace(f.Family)) || strings.Contains(strings.ToLower(f.Family), "</style") {
+			return fmt.Errorf("locale %q invalid font family %q", lc.Locale, f.Family)
+		}
+		if !strings.EqualFold(path.Ext(strings.TrimSpace(f.File)), ".woff2") {
+			return fmt.Errorf("locale %q font %q must be a .woff2 file", lc.Locale, f.File)
+		}
+		if err := validateSafeManifestAsset(f.File, rootDir); err != nil {
+			return fmt.Errorf("locale %q font file %q: %w", lc.Locale, f.File, err)
+		}
+		if f.Weight != "" && !reFontWeight.MatchString(f.Weight) {
+			return fmt.Errorf("locale %q invalid font weight %q", lc.Locale, f.Weight)
+		}
+		if f.Style != "" && !reFontStyle.MatchString(strings.TrimSpace(f.Style)) {
+			return fmt.Errorf("locale %q invalid font style %q", lc.Locale, f.Style)
+		}
+		if f.UnicodeRange != "" && !reUnicodeRange.MatchString(f.UnicodeRange) {
+			return fmt.Errorf("locale %q invalid font unicodeRange %q", lc.Locale, f.UnicodeRange)
+		}
+		if rootDir != "" {
+			full, err := safeJoin(rootDir, f.File)
+			if err != nil {
+				return err
+			}
+			st, err := os.Stat(full)
+			if err != nil {
+				return fmt.Errorf("locale %q font %q: %w", lc.Locale, f.File, err)
+			}
+			totalFontBytes += st.Size()
+			if totalFontBytes > maxLocaleTotalFontBytes {
+				return fmt.Errorf("locale %q bundled fonts exceed %d MiB limit", lc.Locale, maxLocaleTotalFontBytes>>20)
+			}
+			if err := verifyWOFF2Header(full); err != nil {
+				return fmt.Errorf("locale %q font %q: %w", lc.Locale, f.File, err)
+			}
+		}
+	}
+
+	for targetID, ov := range lc.PluginOverrides {
+		if !reReverseDomainID.MatchString(targetID) {
+			return fmt.Errorf("locale %q pluginOverrides has invalid target plugin id %q", lc.Locale, targetID)
+		}
+		if err := checkFile(ov.MessagesFile, "pluginOverrides."+targetID+".messagesFile"); err != nil {
+			return err
+		}
+		if err := validateICUMap(ov.Messages, fmt.Sprintf("locale %q pluginOverrides.%s.messages", lc.Locale, targetID)); err != nil {
+			return err
+		}
+		if strings.TrimSpace(ov.ManifestFile) != "" {
+			if err := validateSafeManifestAsset(ov.ManifestFile, rootDir); err != nil {
+				return fmt.Errorf("locale %q pluginOverrides.%s.manifestFile: %w", lc.Locale, targetID, err)
+			}
+			if !strings.EqualFold(path.Ext(strings.TrimSpace(ov.ManifestFile)), ".json") {
+				return fmt.Errorf("locale %q pluginOverrides.%s.manifestFile %q must be a .json file", lc.Locale, targetID, ov.ManifestFile)
+			}
+			if rootDir != "" {
+				if _, err := loadPluginManifestOverrideFile(rootDir, ov.ManifestFile); err != nil {
+					return fmt.Errorf("locale %q pluginOverrides.%s.manifestFile %q: %w", lc.Locale, targetID, ov.ManifestFile, err)
+				}
+			}
+		}
+	}
 	return nil
+}
+
+func verifyWOFF2Header(fullPath string) error {
+	fh, err := os.Open(fullPath)
+	if err != nil {
+		return err
+	}
+	defer fh.Close()
+	var magic [4]byte
+	if _, err := io.ReadFull(fh, magic[:]); err != nil {
+		return errors.New("file too short to be a valid WOFF2 font")
+	}
+	if string(magic[:]) != "wOF2" {
+		return errors.New("invalid WOFF2 magic header (expected wOF2)")
+	}
+	return nil
+}
+
+func loadPluginManifestOverrideFile(rootDir, rel string) (*PluginManifestOverride, error) {
+	full, err := safeJoin(rootDir, rel)
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if st.IsDir() || st.Size() > maxLocaleFileBytes {
+		return nil, errors.New("invalid manifest override file")
+	}
+	raw, err := os.ReadFile(full)
+	if err != nil {
+		return nil, err
+	}
+	var out PluginManifestOverride
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func loadLocaleJSONFile(rootDir, rel string) (map[string]string, error) {
@@ -307,9 +497,32 @@ func loadLocaleJSONFile(rootDir, rel string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out map[string]string
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("must be a JSON object mapping string keys to string values: %w", err)
+	return parseLocaleMessagesJSON(raw)
+}
+
+func parseLocaleMessagesJSON(raw []byte) (map[string]string, error) {
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return nil, fmt.Errorf("must be a JSON object: %w", err)
+	}
+	out := make(map[string]string, len(entries))
+	for k, v := range entries {
+		if strings.HasPrefix(k, "$") {
+			continue
+		}
+		var plain string
+		if err := json.Unmarshal(v, &plain); err == nil {
+			out[k] = plain
+			continue
+		}
+		var structured struct {
+			Message *string `json:"message"`
+		}
+		if err := json.Unmarshal(v, &structured); err == nil && structured.Message != nil {
+			out[k] = *structured.Message
+			continue
+		}
+		return nil, fmt.Errorf("key %q must be a string or an object with a string \"message\" field", k)
 	}
 	return out, nil
 }
@@ -421,11 +634,8 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 		entryHash = h
 	}
 
-	// Validate all theme fields (tokens, seeds, fonts, background, stylesheet & asset refs, B5).
-	for _, th := range m.Contributes.Themes {
-		if err := ValidateThemeContribution(th, stageDir); err != nil {
-			return nil, err
-		}
+	if err := validateDiskContributions(m, stageDir); err != nil {
+		return nil, err
 	}
 
 	// Atomic activation into pkgs/<id>/<version> with path-traversal guard (B3).
@@ -532,11 +742,31 @@ func DoctorDirectory(dir string, hostVersion string, contract *UIContract) []Doc
 			}
 		}
 	}
-	for _, lc := range m.Contributes.Locales {
-		if err := ValidateLocaleContribution(lc, dir); err != nil {
-			add("error", "locale", err.Error())
+	if strings.TrimSpace(m.L10n) != "" {
+		if err := validatePluginL10nDir(m.L10n, dir); err != nil {
+			add("error", "l10n", err.Error())
 		} else {
-			add("ok", "locale", fmt.Sprintf("locale %s validated", lc.Locale))
+			add("ok", "l10n", fmt.Sprintf("plugin l10n directory %q validated", m.L10n))
+		}
+	}
+	if len(m.Contributes.Locales) > 0 {
+		if _, locFindings, cErr := CheckLocalePack(dir); cErr == nil && len(locFindings) > 0 {
+			for _, lf := range locFindings {
+				out = append(out, lf)
+			}
+			for _, lc := range m.Contributes.Locales {
+				if ValidateLocaleContribution(lc, dir) == nil {
+					add("ok", "locale", fmt.Sprintf("locale %s validated", lc.Locale))
+				}
+			}
+		} else {
+			for _, lc := range m.Contributes.Locales {
+				if err := ValidateLocaleContribution(lc, dir); err != nil {
+					add("error", "locale", err.Error())
+				} else {
+					add("ok", "locale", fmt.Sprintf("locale %s validated", lc.Locale))
+				}
+			}
 		}
 	}
 	return out
@@ -746,23 +976,74 @@ func pathWithinRoot(root, candidate string) bool {
 	return candidate == root || strings.HasPrefix(candidate, root+string(os.PathSeparator))
 }
 
+func validateDiskContributions(m Manifest, rootDir string) error {
+	for _, th := range m.Contributes.Themes {
+		if err := ValidateThemeContribution(th, rootDir); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(m.L10n) != "" {
+		if err := validatePluginL10nDir(m.L10n, rootDir); err != nil {
+			return err
+		}
+	}
+	for _, lc := range m.Contributes.Locales {
+		if err := ValidateLocaleContribution(lc, rootDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func safeJoin(root, rel string) (string, error) {
 	cleanRoot := filepath.Clean(root)
 	joined := filepath.Clean(filepath.Join(cleanRoot, filepath.FromSlash(rel)))
 	if !pathWithinRoot(cleanRoot, joined) {
 		return "", fmt.Errorf("path traversal blocked: %q", rel)
 	}
-	// Guard against symlinks / NTFS junctions escaping rootDir.
+	// Guard against symlinks / NTFS junctions escaping rootDir, including when
+	// the leaf path does not exist yet (check nearest existing ancestor).
 	evalRoot := cleanRoot
 	if r, err := filepath.EvalSymlinks(cleanRoot); err == nil {
 		evalRoot = filepath.Clean(r)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("evaluate root path: %w", err)
 	}
-	if evalJoined, err := filepath.EvalSymlinks(joined); err == nil {
+
+	evalJoined, err := filepath.EvalSymlinks(joined)
+	if err == nil {
 		evalJoined = filepath.Clean(evalJoined)
 		if !pathWithinRoot(evalRoot, evalJoined) {
 			return "", fmt.Errorf("symlink traversal blocked: %q", rel)
 		}
 		return evalJoined, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("evaluate path %q: %w", rel, err)
+	}
+
+	// Walk upward to the nearest existing ancestor directory and verify it resolves within evalRoot.
+	cur := joined
+	var tail []string
+	for cur != cleanRoot {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if evalAnc, aErr := filepath.EvalSymlinks(cur); aErr == nil {
+			evalAnc = filepath.Clean(evalAnc)
+			if !pathWithinRoot(evalRoot, evalAnc) {
+				return "", fmt.Errorf("symlink ancestor traversal blocked: %q", rel)
+			}
+			for i := len(tail) - 1; i >= 0; i-- {
+				evalAnc = filepath.Join(evalAnc, tail[i])
+			}
+			return evalAnc, nil
+		} else if !errors.Is(aErr, os.ErrNotExist) {
+			return "", fmt.Errorf("evaluate ancestor path %q: %w", rel, aErr)
+		}
 	}
 	return joined, nil
 }

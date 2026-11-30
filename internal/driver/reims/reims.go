@@ -237,7 +237,7 @@ func ValidateCreateLocalized(o CreateOpts, rep host.Report, loc i18n.Locale) []V
 	}
 	if strings.TrimSpace(o.GuestLang) != "" {
 		if _, err := opencore.NormalizeGuestLang(o.GuestLang); err != nil {
-			issues = append(issues, ValidationIssue{Field: "guest_lang", Code: "invalid_guest_lang", Message: err.Error()})
+			issues = append(issues, ValidationIssue{Field: "guest_lang", Code: "invalid_guest_lang", Message: i18n.T(loc, "validate.invalid_guest_lang")})
 		}
 	}
 	return issues
@@ -297,7 +297,7 @@ func ValidateSetLocalized(o SetOpts, current VMDetail, rep host.Report, loc i18n
 	}
 	if strings.TrimSpace(o.GuestLang) != "" {
 		if _, err := opencore.NormalizeGuestLang(o.GuestLang); err != nil {
-			issues = append(issues, ValidationIssue{Field: "guest_lang", Code: "invalid_guest_lang", Message: err.Error()})
+			issues = append(issues, ValidationIssue{Field: "guest_lang", Code: "invalid_guest_lang", Message: i18n.T(loc, "validate.invalid_guest_lang")})
 		}
 	}
 	return issues

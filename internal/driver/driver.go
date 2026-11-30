@@ -40,8 +40,10 @@ const (
 
 // ValidationIssue reports a field-level validation error before Create/Set.
 type ValidationIssue struct {
-	Field   string `json:"field"`
-	Message string `json:"message"`
+	Field   string         `json:"field"`
+	Code    string         `json:"code,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	Message string         `json:"message"`
 }
 
 // VMInfo is the generic cross-driver VM model (§5.3).

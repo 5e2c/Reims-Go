@@ -2,7 +2,10 @@
   "uiApi": "1.0.0",
   "tokens": [
     "--font-sans",
+    "--font-cjk",
     "--font-mono",
+    "--body-lh",
+    "--heading-tracking",
     "--fs-11",
     "--fs-12",
     "--fs-13",
@@ -107,6 +110,7 @@
   "stateAttrs": [
     "data-theme",
     "data-motion",
+    "data-locale",
     "data-view",
     "data-vm-state",
     "data-busy",

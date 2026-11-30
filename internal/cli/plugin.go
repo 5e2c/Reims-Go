@@ -24,6 +24,9 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 		HostVersion: version.Version,
 		SafeMode:    safeMode,
 		RedactFn:    reims.RedactText,
+		LocaleFn: func() i18n.Locale {
+			return i18n.EffectiveLocale(cfg.Locale)
+		},
 		Logger: func(source, line string) {
 			fmt.Fprintf(os.Stderr, "[%s] %s\n", source, line)
 		},
@@ -66,13 +69,14 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 	}
 	_ = mgr.LoadExternal()
 	mgr.Registry().Reconcile(context.Background())
+	mgr.MarkBootComplete()
 
 	return mgr, router, nil
 }
 
 func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go plugin <list|install|link|enable|disable|remove|info|doctor|run>")
+		return fmt.Errorf("usage: reims-go plugin <list|install|link|enable|disable|remove|info|doctor|locale|run>")
 	}
 	ctx := context.Background()
 	switch args[0] {
@@ -87,7 +91,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return err
 		}
 		defer mgr.Close()
-		list := mgr.Registry().List()
+		list := mgr.LocalizePluginInfos(mgr.Registry().List())
 		if *asJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
@@ -95,9 +99,10 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		for _, p := range list {
 			mark := " "
-			if p.State == plugin.StateActive {
+			switch p.State {
+			case plugin.StateActive:
 				mark = "*"
-			} else if p.State == plugin.StateDegraded || p.State == plugin.StateFailed {
+			case plugin.StateDegraded, plugin.StateFailed:
 				mark = "!"
 			}
 			fmt.Printf("%s %-34s %-8s %-8s %-9s %-8s %s\n",
@@ -273,6 +278,9 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 		}
 		return printDoctorFindings(loc, allFindings)
 
+	case "locale":
+		return cmdPluginLocale(loc, args[1:])
+
 	case "run":
 		if len(args) < 3 {
 			return fmt.Errorf("usage: reims-go plugin run <id> <command> [key=value...]")
@@ -315,4 +323,102 @@ func printDoctorFindings(loc i18n.Locale, findings []plugin.DoctorFinding) error
 		return fmt.Errorf("%s", i18n.T(loc, "plugin.doctor.errors"))
 	}
 	return nil
+}
+
+func cmdPluginLocale(loc i18n.Locale, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: reims-go plugin locale <init|check> ...")
+	}
+	switch args[0] {
+	case "init":
+		// Allow flags either before or after the positional <bcp47-locale> argument.
+		var flagArgs, posArgs []string
+		rest := args[1:]
+		for i := 0; i < len(rest); i++ {
+			a := rest[i]
+			if strings.HasPrefix(a, "-") {
+				flagArgs = append(flagArgs, a)
+				if !strings.Contains(a, "=") && i+1 < len(rest) && !strings.HasPrefix(rest[i+1], "-") {
+					i++
+					flagArgs = append(flagArgs, rest[i])
+				}
+			} else {
+				posArgs = append(posArgs, a)
+			}
+		}
+		fs := flag.NewFlagSet("plugin locale init", flag.ContinueOnError)
+		outDir := fs.String("out", "", "Output directory for the scaffolded language pack")
+		pluginID := fs.String("id", "", "Optional reverse-domain plugin ID (default: community.lang.<locale>)")
+		forPlugin := fs.String("for", "", "Optional target plugin ID to scaffold pluginOverrides for")
+		if err := fs.Parse(flagArgs); err != nil {
+			return err
+		}
+		posArgs = append(posArgs, fs.Args()...)
+		if len(posArgs) < 1 || strings.TrimSpace(*outDir) == "" {
+			return fmt.Errorf("usage: reims-go plugin locale init <bcp47-locale> --out <dir> [--id <plugin.id>] [--for <target.plugin>]")
+		}
+		if err := plugin.InitLocalePack(plugin.LocaleInitOptions{
+			Locale:    posArgs[0],
+			OutDir:    *outDir,
+			PluginID:  *pluginID,
+			ForPlugin: *forPlugin,
+		}); err != nil {
+			return err
+		}
+		fmt.Printf("[ok] scaffolded language pack (%s) in %s\n", posArgs[0], *outDir)
+		return nil
+
+	case "check":
+		var flagArgs, posArgs []string
+		for _, a := range args[1:] {
+			if strings.HasPrefix(a, "-") {
+				flagArgs = append(flagArgs, a)
+			} else {
+				posArgs = append(posArgs, a)
+			}
+		}
+		fs := flag.NewFlagSet("plugin locale check", flag.ContinueOnError)
+		asJSON := fs.Bool("json", false, "Output structured JSON report")
+		if err := fs.Parse(flagArgs); err != nil {
+			return err
+		}
+		posArgs = append(posArgs, fs.Args()...)
+		if len(posArgs) < 1 {
+			return fmt.Errorf("usage: reims-go plugin locale check [--json] <dir>")
+		}
+		reports, findings, err := plugin.CheckLocalePack(posArgs[0])
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(reports); err != nil {
+				return err
+			}
+		} else {
+			for _, rep := range reports {
+				fmt.Printf("Locale %s (%s): %d/%d translated (%.1f%%)\n",
+					rep.Locale, rep.PluginID, rep.TotalTranslated, rep.TotalReference, rep.TotalPercent)
+				for _, d := range rep.Domains {
+					fmt.Printf("  %-15s %4d/%-4d (%5.1f%%)\n", d.Domain, d.Translated, d.Total, d.Percent)
+				}
+			}
+			for _, f := range findings {
+				if f.Check == "locale-coverage" {
+					continue
+				}
+				fmt.Printf("[%s] (%s) %s\n", f.Severity, f.Check, f.Message)
+			}
+		}
+		for _, f := range findings {
+			if f.Severity == "error" {
+				return fmt.Errorf("%s", i18n.T(loc, "plugin.doctor.errors"))
+			}
+		}
+		return nil
+
+	default:
+		return fmt.Errorf("unknown plugin locale subcommand %q (expected init or check)", args[0])
+	}
 }

@@ -29,24 +29,25 @@ type openFileName struct {
 	reservedCount, flagsEx       uint32
 }
 
+var (
+	comdlg32                 = syscall.NewLazyDLL("comdlg32.dll")
+	procGetOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
+	procCommDlgExtendedError = comdlg32.NewProc("CommDlgExtendedError")
+)
+
 func chooseImage(owner uintptr, locale i18n.Locale) (string, error) {
-	title := "Choose a macOS installer image"
-	label := "Installer images"
-	if locale == i18n.ZhCN {
-		title = "选择 macOS 安装镜像"
-		label = "安装镜像"
-	}
+	title := i18n.T(locale, "guide.picker.title")
+	label := i18n.T(locale, "guide.picker.filter")
 	titleW, _ := syscall.UTF16PtrFromString(title)
 	filter := utf16.Encode([]rune(label + " (*.img, *.dmg)\x00*.img;*.dmg\x00\x00"))
 	file := make([]uint16, 32768)
 	opts := openFileName{owner: owner, filter: &filter[0], filterIndex: 1, file: &file[0], maxFile: uint32(len(file)), title: titleW,
 		flags: 0x80000 | 0x1000 | 0x800 | 0x8} // Explorer; existing path/file; preserve current directory.
 	opts.size = uint32(unsafe.Sizeof(opts))
-	dll := syscall.NewLazyDLL("comdlg32.dll")
-	if ok, _, _ := dll.NewProc("GetOpenFileNameW").Call(uintptr(unsafe.Pointer(&opts))); ok != 0 {
+	if ok, _, _ := procGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&opts))); ok != 0 {
 		return syscall.UTF16ToString(file), nil
 	}
-	if code, _, _ := dll.NewProc("CommDlgExtendedError").Call(); code != 0 {
+	if code, _, _ := procCommDlgExtendedError.Call(); code != 0 {
 		return "", fmt.Errorf("file dialog: %#x", code)
 	}
 	return "", nil

@@ -34,6 +34,8 @@ interface ThemeTokenCache {
 export interface UIStateSnapshot {
   appearance: 'light' | 'dark'
   motion: 'full' | 'reduced'
+  locale: string
+  dir: 'ltr' | 'rtl'
   view: string
   vmName: string
   vmState: string
@@ -51,6 +53,7 @@ export interface ThemeSDKHostActions {
 }
 
 let activeUIScriptCleanup: (() => void) | null = null
+let activeUIScriptNotifier: ((snap: UIStateSnapshot) => void) | null = null
 let activeUIScriptURL = ''
 let applyGeneration = 0
 
@@ -264,6 +267,38 @@ function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x))
 }
 
+function srgbChannelToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+}
+
+/** Computes WCAG 2.1 relative luminance (0..1) for a #RGB or #RRGGBB hex string. */
+function hexRelativeLuminance(hex: string): number | null {
+  const clean = hex.trim().replace(/^#/, '')
+  let r = 0, g = 0, b = 0
+  if (clean.length === 3) {
+    r = parseInt(clean[0] + clean[0], 16) / 255
+    g = parseInt(clean[1] + clean[1], 16) / 255
+    b = parseInt(clean[2] + clean[2], 16) / 255
+  } else if (clean.length === 6) {
+    r = parseInt(clean.slice(0, 2), 16) / 255
+    g = parseInt(clean.slice(2, 4), 16) / 255
+    b = parseInt(clean.slice(4, 6), 16) / 255
+  } else {
+    return null
+  }
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null
+  return 0.2126 * srgbChannelToLinear(r) + 0.7152 * srgbChannelToLinear(g) + 0.0722 * srgbChannelToLinear(b)
+}
+
+function pickHighContrastAccentText(hex: string): string {
+  const lum = hexRelativeLuminance(hex)
+  if (lum === null) return '#ffffff'
+  const whiteContrast = 1.05 / (lum + 0.05)
+  const darkInkLum = 0.0123 // #1d1d1f
+  const darkContrast = (lum + 0.05) / (darkInkLum + 0.05)
+  return darkContrast > whiteContrast ? '#1d1d1f' : '#ffffff'
+}
+
 /** Derives CSS variable values from seed colors using declarative rules (§5.1). */
 export function deriveTokensFromSeeds(
   seeds: Record<string, string>,
@@ -276,6 +311,7 @@ export function deriveTokensFromSeeds(
     out['--accent'] = seeds.accent
     if (hsl) {
       const [h, s, l] = hsl
+      out['--accent-text'] = pickHighContrastAccentText(seeds.accent)
       out['--accent-hover'] = `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(clamp01(l + (appearance === 'dark' ? 0.06 : -0.06)) * 100)}%)`
       out['--accent-soft'] = `hsla(${Math.round(h)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%, ${appearance === 'dark' ? 0.2 : 0.12})`
       out['--accent-soft-text'] = `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(clamp01(appearance === 'dark' ? Math.max(l, 0.66) : Math.min(l, 0.42)) * 100)}%)`
@@ -454,14 +490,18 @@ export async function applyActiveTheme(
   // 5. Tier 3: lazy-load UI SDK ONLY when an approved interactive theme script is present (§8.1).
   if (nextScriptURL && nextScriptURL !== activeUIScriptURL) {
     try {
-      const { mountInteractiveThemeScript } = await import('./uiSdk')
+      const { mountInteractiveThemeScript, notifyThemeSDKState } = await import('./uiSdk')
       if (gen !== applyGeneration) return
       const cleanup = await mountInteractiveThemeScript(nextScriptURL, getState, actions)
       if (gen !== applyGeneration) {
         try { cleanup() } catch {}
         return
       }
-      activeUIScriptCleanup = cleanup
+      activeUIScriptCleanup = () => {
+        activeUIScriptNotifier = null
+        cleanup()
+      }
+      activeUIScriptNotifier = notifyThemeSDKState
       activeUIScriptURL = nextScriptURL
     } catch {
       if (gen === applyGeneration) {
@@ -471,6 +511,67 @@ export async function applyActiveTheme(
       }
     }
   }
+}
+
+const LOCALE_FONT_EL_ID = 'rg-active-locale-fonts'
+const RE_SAFE_FONT_URL = /^\/plugin-assets\/[a-f0-9]+\/[a-z0-9][a-z0-9._-]*\/[a-zA-Z0-9._/@ -]+\.woff2$/i
+const RE_SAFE_FONT_FAMILY = /^[\p{L}\p{N} _-]{1,80}$/u
+
+/**
+ * Injects optional bundled `.woff2` WebFonts declared by the active language pack
+ * into `--font-locale-pack` (scoped strictly inside `@layer theme`, zero cost when empty).
+ */
+export function applyActiveLocaleFonts(
+  fonts: Array<{ family: string; url: string; weight?: string; style?: string; unicodeRange?: string }> | undefined,
+): void {
+  const existing = document.getElementById(LOCALE_FONT_EL_ID)
+  if (!fonts || fonts.length === 0) {
+    existing?.remove()
+    return
+  }
+  const rules: string[] = []
+  const families: string[] = []
+  for (const f of fonts) {
+    const fam = (f.family || '').trim()
+    if (!RE_SAFE_FONT_FAMILY.test(fam) || fam.toLowerCase().includes('</style')) continue
+    if (!f.url || !RE_SAFE_FONT_URL.test(f.url)) continue
+    const weight = f.weight && RE_FONT_WEIGHT.test(f.weight) ? f.weight : '400'
+    const style = f.style && RE_FONT_STYLE.test(f.style) ? f.style : 'normal'
+    const ur = f.unicodeRange && RE_UNICODE_RANGE.test(f.unicodeRange) ? `unicode-range: ${f.unicodeRange};` : ''
+    rules.push(
+      `@font-face { font-family: "${fam}"; src: url("${f.url}") format("woff2"); font-weight: ${weight}; font-style: ${style}; font-display: swap; ${ur} }`,
+    )
+    if (!families.includes(`"${fam}"`)) {
+      families.push(`"${fam}"`)
+    }
+  }
+  if (rules.length === 0) {
+    existing?.remove()
+    return
+  }
+  let styleEl = existing as HTMLStyleElement | null
+  if (!styleEl) {
+    styleEl = document.createElement('style')
+    styleEl.id = LOCALE_FONT_EL_ID
+    document.head.appendChild(styleEl)
+  }
+  styleEl.textContent = `@layer theme {\n:root {\n  --font-locale-pack: ${families.join(', ')}, ;\n}\n${rules.join('\n')}\n}`
+}
+
+/** Tears down injected theme/locale style nodes and active UI scripts on unmount. */
+export function disposeActiveThemeAndLocaleFonts(): void {
+  if (activeUIScriptCleanup) {
+    try { activeUIScriptCleanup() } catch {}
+    activeUIScriptCleanup = null
+    activeUIScriptNotifier = null
+    activeUIScriptURL = ''
+  }
+  clearDynamicThemeStyles()
+  document.getElementById(LOCALE_FONT_EL_ID)?.remove()
+}
+
+export function notifyInteractiveThemeState(snap: UIStateSnapshot): void {
+  activeUIScriptNotifier?.(snap)
 }
 
 /** Plays a theme-configured sound for an event if present (fail-silent). */

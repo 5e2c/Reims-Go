@@ -23,13 +23,14 @@ const (
 
 // KindSpec describes a registered runtime kind (e.g. "reims-vgpu", "qemu-ovmf").
 type KindSpec struct {
-	Kind              string   `json:"kind"`
-	NameZh            string   `json:"name_zh"`
-	NameEn            string   `json:"name_en"`
-	RequiredFiles     []string `json:"required_files,omitempty"`
-	DefaultAPIVersion string   `json:"default_api_version,omitempty"`
-	Builtin           bool     `json:"builtin,omitempty"`
-	PluginID          string   `json:"plugin_id,omitempty"`
+	Kind              string               `json:"kind"`
+	Name              plugin.LocalizedText `json:"name,omitempty"`
+	NameZh            string               `json:"name_zh"`
+	NameEn            string               `json:"name_en"`
+	RequiredFiles     []string             `json:"required_files,omitempty"`
+	DefaultAPIVersion string               `json:"default_api_version,omitempty"`
+	Builtin           bool                 `json:"builtin,omitempty"`
+	PluginID          string               `json:"plugin_id,omitempty"`
 }
 
 // KindRegistry holds all registered runtime kinds (§5.2).
@@ -45,6 +46,7 @@ func NewKindRegistry() *KindRegistry {
 	}
 	kr.kinds[DefaultKind] = KindSpec{
 		Kind:              DefaultKind,
+		Name:              plugin.LocalizedText{ZhCN: "Reims vGPU 运行时", EnUS: "Reims vGPU Runtime"},
 		NameZh:            "Reims vGPU 运行时",
 		NameEn:            "Reims vGPU Runtime",
 		RequiredFiles:     []string{"bin/reims-ctl.exe", "qemu/bin/qemu-system-x86_64.exe"},

@@ -27,6 +27,7 @@ export type UIContractPart = (typeof UI_CONTRACT_PARTS)[number]
 export const UI_CONTRACT_STATE_ATTRS = [
   'data-theme',
   'data-motion',
+  'data-locale',
   'data-view',
   'data-vm-state',
   'data-busy',
@@ -51,7 +52,8 @@ export const UI_CONTRACT_SLOTS = [
 export type UIContractSlot = (typeof UI_CONTRACT_SLOTS)[number]
 
 export const UI_CONTRACT_TOKENS = [
-  '--font-sans', '--font-mono',
+  '--font-sans', '--font-cjk', '--font-mono',
+  '--body-lh', '--heading-tracking',
   '--fs-11', '--fs-12', '--fs-13', '--fs-14', '--fs-15', '--fs-16', '--fs-20', '--fs-24',
   '--fw-regular', '--fw-medium', '--fw-strong',
   '--sp-1', '--sp-2', '--sp-3', '--sp-4', '--sp-5', '--sp-6', '--sp-8',

@@ -9,6 +9,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 var (
@@ -29,11 +31,12 @@ var (
 	enumFontFamiliesExW   = gdi.NewProc("EnumFontFamiliesExW")
 	getTextExtentExPointW = gdi.NewProc("GetTextExtentExPointW")
 	gdiFlush              = gdi.NewProc("GdiFlush")
+	saveDC                = gdi.NewProc("SaveDC")
+	restoreDC             = gdi.NewProc("RestoreDC")
 
 	drawText          = user32.NewProc("DrawTextW")
 	sendMessage       = user32.NewProc("SendMessageW")
 	getParent         = user32.NewProc("GetParent")
-	getDlgCtrlID      = user32.NewProc("GetDlgCtrlID")
 	getDlgItem        = user32.NewProc("GetDlgItem")
 	fillRect          = user32.NewProc("FillRect")
 	drawFocusRect     = user32.NewProc("DrawFocusRect")
@@ -206,27 +209,69 @@ func windowsAppsUseDarkTheme() bool {
 	return err == nil && v == 0
 }
 
+type scriptKind uint8
+
+const (
+	scriptLatn scriptKind = iota
+	scriptHans
+	scriptHant
+	scriptJpan
+	scriptKore
+)
+
+func scriptForLocale(loc i18n.Locale) scriptKind {
+	s := strings.ToLower(strings.TrimSpace(string(i18n.ResolveLocale(string(loc)))))
+	switch {
+	case s == "zh-tw" || s == "zh-hk" || s == "zh-mo" || strings.HasPrefix(s, "zh-hant"):
+		return scriptHant
+	case strings.HasPrefix(s, "zh"):
+		return scriptHans
+	case strings.HasPrefix(s, "ja"):
+		return scriptJpan
+	case strings.HasPrefix(s, "ko"):
+		return scriptKore
+	default:
+		return scriptLatn
+	}
+}
+
+func (sk scriptKind) isCJK() bool {
+	return sk != scriptLatn
+}
+
+func dialogBaseFontFace(loc i18n.Locale) string {
+	probeFontFamilies()
+	if face := scriptFaces[scriptForLocale(loc)]; face != "" {
+		return face
+	}
+	return "Segoe UI"
+}
+
 const (
 	dialogDark = 1 << iota
 	dialogCompact
 	dialogDWM
-	dialogZh
 	dialogConfirm
-	dialogToneShift = 5
+	dialogToneShift   = 4
+	dialogScriptShift = 8
 )
 
 type dialogMeta struct {
-	dark, compact, dwm, zh, isConfirm bool
-	stageTone                         tone
+	dark, compact, dwm, isConfirm bool
+	stageTone                     tone
+	script                        scriptKind
 }
 
 type panelState struct {
-	meta         dialogMeta
-	dpi          int32
-	dividerY     int32
-	extraStacked bool
-	bodyLines    []string
-	bodyLineH    int32
+	meta           dialogMeta
+	dpi            int32
+	dividerY       int32
+	extraStacked   bool
+	buttonsStacked bool
+	titleLines     []string
+	titleLineH     int32
+	bodyLines      []string
+	bodyLineH      int32
 }
 
 var (
@@ -320,8 +365,8 @@ type logFontW struct {
 type gdiSize struct{ cx, cy int32 }
 
 type fontKey struct {
-	dpi int32
-	zh  bool
+	dpi    int32
+	script scriptKind
 }
 
 type fontSet struct {
@@ -342,9 +387,14 @@ var (
 		fontProbeHit = true
 		return 0
 	})
-	zhSansFace = "Microsoft YaHei UI"
-	enSansFace = "Segoe UI"
-	monoFace   = "Consolas"
+	scriptFaces = map[scriptKind]string{
+		scriptLatn: "Segoe UI",
+		scriptHans: "Microsoft YaHei UI",
+		scriptHant: "Microsoft JhengHei UI",
+		scriptJpan: "Yu Gothic UI",
+		scriptKore: "Malgun Gothic",
+	}
+	monoFace = "Consolas"
 
 	fontCacheMu sync.Mutex
 	fontCache   = map[fontKey]fontSet{}
@@ -365,23 +415,31 @@ func probeFontFamilies() {
 			enumFontFamiliesExW.Call(dc, uintptr(unsafe.Pointer(&lf)), fontEnumProc, 0, 0)
 			return fontProbeHit
 		}
-		// Match frontend/src/styles/tokens.css font priority order.
-		for _, f := range []string{
+		pick := func(sk scriptKind, candidates []string) {
+			for _, f := range candidates {
+				if has(f) {
+					scriptFaces[sk] = f
+					return
+				}
+			}
+		}
+		pick(scriptLatn, []string{"Segoe UI Variable Text", "Segoe UI"})
+		pick(scriptHans, []string{
 			"PingFang SC Medium", "PingFang SC", "HarmonyOS Sans SC", "MiSans",
 			"Noto Sans SC Medium", "Noto Sans SC", "Source Han Sans CN Medium", "Source Han Sans CN",
-			"Microsoft YaHei UI",
-		} {
-			if has(f) {
-				zhSansFace = f
-				break
-			}
-		}
-		for _, f := range []string{"Segoe UI Variable Text", "Segoe UI"} {
-			if has(f) {
-				enSansFace = f
-				break
-			}
-		}
+			"Microsoft YaHei UI", "Segoe UI",
+		})
+		pick(scriptHant, []string{
+			"PingFang TC", "Noto Sans TC", "Source Han Sans TC",
+			"Microsoft JhengHei UI", "Microsoft JhengHei", "Microsoft YaHei UI", "Segoe UI",
+		})
+		pick(scriptJpan, []string{
+			"Hiragino Sans", "Noto Sans JP", "BIZ UDPGothic",
+			"Yu Gothic UI", "Meiryo UI", "Meiryo", "Microsoft YaHei UI", "Segoe UI",
+		})
+		pick(scriptKore, []string{
+			"Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Segoe UI",
+		})
 		for _, f := range []string{"Cascadia Mono", "JetBrains Mono", "Consolas"} {
 			if has(f) {
 				monoFace = f
@@ -402,23 +460,33 @@ func makeFont(face string, px float64, dpi, weight int32) uintptr {
 	return h
 }
 
-func getFonts(dpi int32, zh bool) fontSet {
+func isGDIWeightJumpFont(face string) bool {
+	switch face {
+	case "Microsoft YaHei UI", "Microsoft YaHei", "Microsoft JhengHei UI", "Microsoft JhengHei", "Yu Gothic UI", "Meiryo UI", "Meiryo", "Malgun Gothic":
+		return true
+	default:
+		return false
+	}
+}
+
+func getFonts(dpi int32, script scriptKind) fontSet {
 	probeFontFamilies()
-	key := fontKey{dpi: dpi, zh: zh}
+	key := fontKey{dpi: dpi, script: script}
 	fontCacheMu.Lock()
 	defer fontCacheMu.Unlock()
 	if fs, ok := fontCache[key]; ok {
 		return fs
 	}
-	face := enSansFace
+	face := scriptFaces[script]
+	if face == "" {
+		face = scriptFaces[scriptLatn]
+	}
 	medWeight := int32(500)
-	if zh {
-		face = zhSansFace
-		// In GDI, Microsoft YaHei UI jumps straight from Regular (400) to Bold (700)
-		// at weight 500+; keep normal/secondary labels crisp at 400 and strong at 600.
-		if face == "Microsoft YaHei UI" {
-			medWeight = 400
-		}
+	// In GDI, traditional Windows CJK UI families jump straight from Regular (400)
+	// to Bold (700) at weight 500+, and dense Traditional/Japanese strokes blob
+	// at small sizes if forced bold. Keep normal/secondary labels crisp at 400.
+	if isGDIWeightJumpFont(face) {
+		medWeight = 400
 	}
 	fs := fontSet{
 		title:    makeFont(face, 15, dpi, 600),
@@ -474,9 +542,9 @@ func stylePanel(hwnd, flags uintptr) {
 	meta := dialogMeta{
 		dark:      flags&dialogDark != 0,
 		compact:   flags&dialogCompact != 0,
-		zh:        flags&dialogZh != 0,
 		isConfirm: flags&dialogConfirm != 0,
-		stageTone: tone(flags >> dialogToneShift),
+		stageTone: tone((flags >> dialogToneShift) & 0xf),
+		script:    scriptKind((flags >> dialogScriptShift) & 0xf),
 	}
 	pal := paletteFor(meta.dark)
 
@@ -554,7 +622,11 @@ func isASCIIWord(u uint16) bool {
 func isClosingPunct(u uint16) bool {
 	switch u {
 	case '.', ',', ';', ':', '?', '!', ')', ']', '}',
-		'。', '，', '、', '；', '：', '？', '！', '）', '」', '』', '》', '”', '…':
+		'。', '，', '、', '；', '：', '？', '！', '）', '」', '』', '》', '”', '…',
+		// Japanese kinsoku shori (行頭禁則文字: prolonged sound mark, nakaguro, iteration & small kana)
+		'ー', '・', '々', 'ゝ', 'ゞ', 'ヽ', 'ヾ',
+		'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'っ', 'ゃ', 'ゅ', 'ょ', 'ゎ',
+		'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ッ', 'ャ', 'ュ', 'ョ', 'ヮ':
 		return true
 	}
 	return false
@@ -675,9 +747,11 @@ func layoutPanel(hwnd uintptr) {
 	st.dpi = dpi
 	st.dividerY = 0
 	st.extraStacked = false
+	st.buttonsStacked = false
+	st.titleLines = nil
 	st.bodyLines = nil
 
-	fonts := getFonts(dpi, st.meta.zh)
+	fonts := getFonts(dpi, st.meta.script)
 	dc, _, _ := getDC.Call(hwnd)
 	if dc == 0 {
 		return
@@ -696,12 +770,11 @@ func layoutPanel(hwnd uintptr) {
 	}
 
 	cardW := dp(dpi, 340)
-	if !st.meta.zh {
+	if !st.meta.script.isCJK() {
 		cardW = dp(dpi, 376)
 	}
+	maxCardW := dp(dpi, 480)
 	padX := dp(dpi, 16)
-	innerW := cardW - padX*2
-	y := dp(dpi, 14)
 
 	stageCtrl, _, _ := getDlgItem.Call(hwnd, idStage)
 	foldCtrl, _, _ := getDlgItem.Call(hwnd, idFold)
@@ -714,6 +787,36 @@ func layoutPanel(hwnd uintptr) {
 	rightCtrl, _, _ := getDlgItem.Call(hwnd, idRight)
 	jumpCtrl, _, _ := getDlgItem.Call(hwnd, idJump)
 
+	// Adaptively widen cardW up to maxCardW when single-line controls (footer strip,
+	// input hint, or primary/secondary buttons) experience long-locale text expansion.
+	if jumpCtrl != 0 {
+		needW := measureLineWidth(dc, fonts.smallMed, controlText(jumpCtrl)) + dp(dpi, 24) + dp(dpi, 16)
+		if needW > cardW {
+			cardW = min(maxCardW, needW)
+		}
+	}
+	if hintCtrl != 0 {
+		needW := measureLineWidth(dc, fonts.small, controlText(hintCtrl)) + padX*2
+		if needW > cardW {
+			cardW = min(maxCardW, needW)
+		}
+	}
+	if rightCtrl != 0 {
+		rw := measureLineWidth(dc, fonts.btnBold, controlText(rightCtrl)) + dp(dpi, 26) + padX*2
+		if rw > cardW {
+			cardW = min(maxCardW, rw)
+		}
+	}
+	if leftCtrl != 0 {
+		lw := measureLineWidth(dc, fonts.btn, controlText(leftCtrl)) + dp(dpi, 26) + padX*2
+		if lw > cardW {
+			cardW = min(maxCardW, lw)
+		}
+	}
+
+	innerW := cardW - padX*2
+	y := dp(dpi, 14)
+
 	// 1. Meta row: 20px .badge pill on left, quiet ghost "收起" optically flush right.
 	if stageCtrl != 0 || foldCtrl != 0 {
 		rowH := dp(dpi, 22)
@@ -723,8 +826,6 @@ func layoutPanel(hwnd uintptr) {
 			foldPadX := dp(dpi, 8)
 			foldW := measureLineWidth(dc, fonts.smallMed, controlText(foldCtrl)) + foldPadX*2
 			foldH := dp(dpi, 24)
-			// Extend the invisible hover hit box by +foldPadX on the right so the text
-			// aligns optically flush with cardW - padX (matching code box & primary button).
 			foldX := cardW - padX - foldW + foldPadX
 			foldY := y + (rowH-foldH)/2
 			moveControl(foldCtrl, foldX, foldY, foldW, foldH)
@@ -740,10 +841,14 @@ func layoutPanel(hwnd uintptr) {
 		y += rowH + dp(dpi, 10)
 	}
 
-	// 2. Title (15px semibold).
+	// 2. Title (15px semibold, wraps up to 3 lines for long European / pseudo-localized headings).
 	if titleCtrl != 0 {
 		setCtrlFont(titleCtrl, fonts.title)
-		titleH := dp(dpi, 22)
+		tLineH := dp(dpi, 22)
+		tLines := wrapLines(dc, fonts.title, controlText(titleCtrl), innerW, 3)
+		st.titleLines = tLines
+		st.titleLineH = tLineH
+		titleH := max(tLineH, int32(len(tLines))*tLineH)
 		moveControl(titleCtrl, padX, y, innerW, titleH)
 		y += titleH + dp(dpi, 4)
 	}
@@ -752,7 +857,7 @@ func layoutPanel(hwnd uintptr) {
 	if bodyCtrl != 0 {
 		setCtrlFont(bodyCtrl, fonts.body)
 		lineH := dp(dpi, 20)
-		lines := wrapLines(dc, fonts.body, controlText(bodyCtrl), innerW, 6)
+		lines := wrapLines(dc, fonts.body, controlText(bodyCtrl), innerW, 8)
 		st.bodyLines = lines
 		st.bodyLineH = lineH
 		bodyH := max(lineH, int32(len(lines))*lineH)
@@ -788,19 +893,17 @@ func layoutPanel(hwnd uintptr) {
 		var leftW, rightW, extraW int32
 		if leftCtrl != 0 {
 			setCtrlFont(leftCtrl, fonts.btn)
-			leftW = max(dp(dpi, 60), measureLineWidth(dc, fonts.btn, controlText(leftCtrl))+btnPadX*2)
+			leftW = min(innerW, max(dp(dpi, 60), measureLineWidth(dc, fonts.btn, controlText(leftCtrl))+btnPadX*2))
 		}
 		if rightCtrl != 0 {
 			setCtrlFont(rightCtrl, fonts.btnBold)
-			rightW = max(dp(dpi, 64), measureLineWidth(dc, fonts.btnBold, controlText(rightCtrl))+btnPadX*2)
+			rightW = min(innerW, max(dp(dpi, 64), measureLineWidth(dc, fonts.btnBold, controlText(rightCtrl))+btnPadX*2))
 		}
 		if extraCtrl != 0 {
 			setCtrlFont(extraCtrl, fonts.btn)
 			extraW = measureLineWidth(dc, fonts.btn, controlText(extraCtrl)) + ghostPadX*2
 		}
 
-		// Keep auxiliary action inline on the action row whenever it fits cleanly;
-		// only stack above the buttons if a long localized string needs more room.
 		needInline := rightW
 		if leftCtrl != 0 {
 			needInline += leftW + dp(dpi, 12)
@@ -821,33 +924,41 @@ func layoutPanel(hwnd uintptr) {
 			y += dp(dpi, 16)
 		}
 
-		rightX := cardW - padX - rightW
-		if rightCtrl != 0 {
-			moveControl(rightCtrl, rightX, y, rightW, btnH)
-		}
-		if st.meta.isConfirm {
-			if leftCtrl != 0 {
-				moveControl(leftCtrl, rightX-gap-leftW, y, leftW, btnH)
-			}
-		} else {
-			if leftCtrl != 0 {
-				if rightCtrl == 0 {
-					moveControl(leftCtrl, cardW-padX-leftW, y, leftW, btnH)
-				} else {
-					moveControl(leftCtrl, padX, y, leftW, btnH)
-				}
-			}
-			if extraCtrl != 0 && !st.extraStacked {
-				if leftCtrl != 0 {
-					moveControl(extraCtrl, rightX-gap-extraW, y, extraW, btnH)
-				} else {
-					// No Back button: align auxiliary ghost button text optically flush left.
-					moveControl(extraCtrl, padX-ghostPadX, y, extraW, btnH)
-				}
-			}
-		}
-		if leftCtrl != 0 || rightCtrl != 0 || (extraCtrl != 0 && !st.extraStacked) {
+		// Stack primary & secondary buttons vertically if both together exceed innerW.
+		if leftCtrl != 0 && rightCtrl != 0 && leftW+rightW+gap > innerW {
+			st.buttonsStacked = true
+			moveControl(rightCtrl, padX, y, innerW, btnH)
+			y += btnH + gap
+			moveControl(leftCtrl, padX, y, innerW, btnH)
 			y += btnH
+		} else {
+			rightX := cardW - padX - rightW
+			if rightCtrl != 0 {
+				moveControl(rightCtrl, rightX, y, rightW, btnH)
+			}
+			if st.meta.isConfirm {
+				if leftCtrl != 0 {
+					moveControl(leftCtrl, rightX-gap-leftW, y, leftW, btnH)
+				}
+			} else {
+				if leftCtrl != 0 {
+					if rightCtrl == 0 {
+						moveControl(leftCtrl, cardW-padX-leftW, y, leftW, btnH)
+					} else {
+						moveControl(leftCtrl, padX, y, leftW, btnH)
+					}
+				}
+				if extraCtrl != 0 && !st.extraStacked {
+					if leftCtrl != 0 {
+						moveControl(extraCtrl, rightX-gap-extraW, y, extraW, btnH)
+					} else {
+						moveControl(extraCtrl, padX-ghostPadX, y, extraW, btnH)
+					}
+				}
+			}
+			if leftCtrl != 0 || rightCtrl != 0 || (extraCtrl != 0 && !st.extraStacked) {
+				y += btnH
+			}
 		}
 	}
 
@@ -898,7 +1009,7 @@ func roundPanel(hwnd uintptr) {
 	}
 }
 
-func panelBrush(hwnd, dc, ctrl uintptr) uintptr {
+func panelBrush(hwnd, dc uintptr) uintptr {
 	pal := paletteFor(getDialogMeta(hwnd).dark)
 	textColor.Call(dc, pal.text2.colorref())
 	bkMode.Call(dc, 1) // TRANSPARENT
@@ -983,11 +1094,11 @@ func paintItem(it *drawItem) {
 	meta := st.meta
 	dpi := st.dpi
 	pal := paletteFor(meta.dark)
-	fonts := getFonts(dpi, meta.zh)
+	fonts := getFonts(dpi, meta.script)
 
 	dc := it.dc
-	saved, _, _ := gdi.NewProc("SaveDC").Call(dc)
-	defer gdi.NewProc("RestoreDC").Call(dc, saved)
+	saved, _, _ := saveDC.Call(dc)
+	defer restoreDC.Call(dc, saved)
 	bkMode.Call(dc, 1) // TRANSPARENT
 	brushColor.Call(dc, pal.surface.colorref())
 	brush, _, _ := stockObject.Call(18) // DC_BRUSH
@@ -999,6 +1110,27 @@ func paintItem(it *drawItem) {
 	_, hovered := hoveredControls.Load(it.control)
 	btnR := dpF(dpi, 8)   // --r-md
 	smallR := dpF(dpi, 6) // --r-sm
+
+	if it.id == idTitle && len(st.titleLines) > 0 {
+		selectGDI.Call(dc, fonts.title)
+		textColor.Call(dc, pal.text.colorref())
+		lineH := st.titleLineH
+		if lineH <= 0 {
+			lineH = dp(dpi, 22)
+		}
+		for i, line := range st.titleLines {
+			if line == "" {
+				continue
+			}
+			u16 := utf16.Encode([]rune(line))
+			if len(u16) == 0 {
+				continue
+			}
+			lr := rect{left: r.left, top: r.top + int32(i)*lineH, right: r.right, bottom: r.top + int32(i+1)*lineH}
+			drawText.Call(dc, uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)), uintptr(unsafe.Pointer(&lr)), 0x8824)
+		}
+		return
+	}
 
 	if it.id == idBody {
 		selectGDI.Call(dc, fonts.body)

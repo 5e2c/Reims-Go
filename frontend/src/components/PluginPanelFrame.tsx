@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { t } from '../i18n'
+import { getPluginMessageBundle, localeDir, parseAppError, t } from '../i18n'
 import { Locale, PanelContribution } from '../types'
 import { Button } from '../ui/controls'
 import { api } from '../wails'
@@ -52,7 +52,10 @@ export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, a
     for (const k of ['--surface-0', '--surface-1', '--text', '--text-2', '--border', '--accent', '--font-sans']) {
       tokens[k] = cs.getPropertyValue(k).trim()
     }
-    win.postMessage({ type: 'reims:theme', appearance, locale, tokens }, '*')
+    const dir = localeDir(locale)
+    const messages = getPluginMessageBundle(panel.pluginId ?? '', locale)
+    win.postMessage({ type: 'reims:theme', appearance, locale, dir, tokens, messages }, '*')
+    win.postMessage({ type: 'reims:i18n', locale, dir, messages }, '*')
   }
 
   useEffect(() => {
@@ -76,12 +79,21 @@ export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, a
           ? (rawParams as Record<string, unknown>)
           : {}
       try {
+        if (msg.method === 'i18n.getBundle') {
+          const bundle = {
+            locale,
+            dir: localeDir(locale),
+            messages: getPluginMessageBundle(panel.pluginId ?? '', locale),
+          }
+          win.postMessage({ type: 'reims:rpc-result', id: msg.id, ok: true, result: bundle }, '*')
+          return
+        }
         const result = await api.PanelBridgeCall(panel.pluginId ?? '', msg.method, params)
         if (cancelled || iframeRef.current?.contentWindow !== win) return
         win.postMessage({ type: 'reims:rpc-result', id: msg.id, ok: true, result }, '*')
       } catch (err) {
         if (cancelled || iframeRef.current?.contentWindow !== win) return
-        win.postMessage({ type: 'reims:rpc-result', id: msg.id, ok: false, error: String(err) }, '*')
+        win.postMessage({ type: 'reims:rpc-result', id: msg.id, ok: false, error: parseAppError(err).summary || 'RPC failed' }, '*')
       }
     }
 
@@ -90,7 +102,7 @@ export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, a
       cancelled = true
       window.removeEventListener('message', onMessage)
     }
-  }, [panel.pluginId, nonce, src])
+  }, [panel.pluginId, nonce, src, locale])
 
   if (failed || !src) {
     return (

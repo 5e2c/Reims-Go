@@ -1,3 +1,4 @@
+import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import { Locale, Optimization, OptimizationStatus } from '../types'
 

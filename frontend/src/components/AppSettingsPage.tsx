@@ -1,4 +1,5 @@
 import React from 'react'
+import '../i18n/domains/settings.gen'
 import { getLocaleOptions, I18nKey, t } from '../i18n'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
 import { AppState, Locale, ResolvedLocalePack } from '../types'
@@ -28,6 +29,7 @@ export const AppSettingsPage: React.FC<Props> = ({
   const { host, config, optimizations } = state
 
   const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
+  const missingFontScript = state.missing_font_hint || ''
 
   const guard = (fn: () => Promise<unknown>) => async () => {
     try {
@@ -125,13 +127,16 @@ export const AppSettingsPage: React.FC<Props> = ({
             <div className="row-main">
               <div className="row-title">{tr('language')}</div>
               <div className="row-sub">{tr('languageSub')}</div>
+              {missingFontScript && (
+                <div className="row-sub warn-text">{tr('fontMissingFoDHint', { script: missingFontScript })}</div>
+              )}
             </div>
             <div className="row-right">
               <PopupSelect
                 label={tr('language')}
-                value={locale}
+                value={config.locale || 'auto'}
                 onChange={onSetLocale}
-                options={getLocaleOptions(locales)}
+                options={getLocaleOptions(locales, locale, state.detected_locale)}
               />
             </div>
           </div>

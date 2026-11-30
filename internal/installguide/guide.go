@@ -31,6 +31,7 @@ type Guide struct {
 	Kind               Kind
 	ReleaseKeys        string
 	Locale             i18n.Locale
+	GuestLang          string // OpenCore prev-lang:kbd (e.g. "en-US:0", "zh-Hans:0", "ja-JP:0")
 	Theme              Theme
 	ToolsAttached      bool
 	CurrentPreferences func() (i18n.Locale, Theme)
@@ -112,9 +113,10 @@ type content struct {
 
 func (g Guide) preferences() (i18n.Locale, Theme) {
 	if g.CurrentPreferences != nil {
-		return g.CurrentPreferences()
+		loc, th := g.CurrentPreferences()
+		return i18n.EffectiveLocale(loc), th
 	}
-	return g.Locale, g.Theme
+	return i18n.EffectiveLocale(g.Locale), g.Theme
 }
 
 func (p page) confirmsRestart() bool {
@@ -127,15 +129,15 @@ func (p page) confirmsRestart() bool {
 
 func (g Guide) content(p page, detail string) content {
 	loc, _ := g.preferences()
-	t := func(zh, en string) string {
-		if loc == i18n.ZhCN {
-			return zh
-		}
-		return en
+	tr := func(key string) string { return i18n.T(loc, key) }
+	trv := func(key string, vars i18n.Vars) string { return i18n.M(loc, key, vars) }
+	gt := func(termKey string, bracketed bool) string {
+		return i18n.FormatGuestTerm(loc, g.GuestLang, termKey, bracketed)
 	}
-	c := content{fold: t("收起", "Hide"), isConfirm: p.confirmsRestart()}
-	stage := func(zh, en string, step, total int, tn tone) {
-		label := t(zh, en)
+
+	c := content{fold: tr("guide.btn.fold"), isConfirm: p.confirmsRestart()}
+	stage := func(stageKey string, step, total int, tn tone) {
+		label := tr(stageKey)
 		if step > 0 && total > 0 {
 			c.stage = fmt.Sprintf("%s · %d / %d", label, step, total)
 		} else {
@@ -143,249 +145,230 @@ func (g Guide) content(p page, detail string) content {
 		}
 		c.stageTone = tn
 	}
-	card := func(zhTitle, enTitle, zhBody, enBody string) {
-		c.title = t(zhTitle, enTitle)
-		c.body = t(zhBody, enBody)
+	card := func(titleKey, bodyKey string, vars i18n.Vars) {
+		c.title = trv(titleKey, vars)
+		c.body = trv(bodyKey, vars)
 	}
-	next := func(dst page, zh, en string) { c.next = dst; c.right = t(zh, en) }
-	extra := func(dst page, zh, en string) { c.alt = dst; c.extra = t(zh, en) }
-	back := func(dst page) { c.prev = dst; c.left = t("上一步", "Back") }
-	cancel := func(dst page) { c.prev = dst; c.left = t("取消", "Cancel") }
-	finish := func() { next(done, "完成", "Done") }
+	next := func(dst page, btnKey string) { c.next = dst; c.right = tr(btnKey) }
+	extra := func(dst page, btnKey string) { c.alt = dst; c.extra = tr(btnKey) }
+	back := func(dst page) { c.prev = dst; c.left = tr("guide.btn.back") }
+	cancel := func(dst page) { c.prev = dst; c.left = tr("guide.btn.cancel") }
+	finish := func() { next(done, "guide.btn.done") }
 
 	switch p {
 	case boot:
 		switch g.Kind {
 		case Offline, Online:
-			card("等待进入恢复界面", "Wait for Recovery",
-				"等待苹果标志和进度条结束。若出现语言选择，选好后继续；看到恢复工具列表即可下一步。",
-				"Wait for the Apple logo and progress bar. Pick a language if asked, then continue when Recovery utilities appear.")
+			card("guide.boot.recovery.title", "guide.boot.recovery.body", nil)
 			if g.Kind == Offline {
-				stage("离线安装", "Offline install", 1, 5, toneAccent)
-				next(terminal, "继续", "Continue")
+				stage("guide.stage.offline", 1, 5, toneAccent)
+				next(terminal, "guide.btn.continue")
 			} else {
-				stage("在线恢复", "Online recovery", 1, 5, toneAccent)
-				next(selectDisk, "继续", "Continue")
+				stage("guide.stage.online", 1, 5, toneAccent)
+				next(selectDisk, "guide.btn.continue")
 			}
 		case BuiltIn:
-			stage("内置恢复", "Built-in recovery", 1, 2, toneAccent)
-			card("在引导菜单选 Recovery", "Select Recovery in boot menu",
-				"在 OpenCore 启动菜单选「Recovery」按回车，等恢复工具列表出现后继续。",
-				"Choose Recovery in the OpenCore boot picker and press Return. Continue when the recovery utilities appear.")
-			next(recoverMenu, "继续", "Continue")
+			stage("guide.stage.builtin", 1, 2, toneAccent)
+			// OpenCore picker itself shows "Recovery" in Latin text
+			recLabel := "Recovery"
+			if i18n.IsCJKLocale(loc) {
+				recLabel = "「Recovery」"
+			}
+			card("guide.boot.builtin.title", "guide.boot.builtin.body", i18n.Vars{"recovery": recLabel})
+			next(recoverMenu, "guide.btn.continue")
 		}
 	case terminal:
-		stage("离线安装", "Offline install", 2, 5, toneAccent)
-		card("打开恢复终端", "Open Recovery Terminal",
-			"在顶部菜单栏打开「实用工具 › 终端」（Utilities › Terminal），不要点「重新安装 macOS」。",
-			"Open Utilities › Terminal from the menu bar. Don’t click Reinstall macOS.")
+		stage("guide.stage.offline", 2, 5, toneAccent)
+		card("guide.terminal.title", "guide.terminal.body", i18n.Vars{
+			"utilitiesTerminal": gt("macos.utilitiesTerminal", true),
+			"reinstallMacOS":    gt("macos.reinstallMacOS", true),
+		})
 		back(boot)
-		next(command, "继续", "Continue")
+		next(command, "guide.btn.continue")
 	case command:
-		stage("离线安装", "Offline install", 3, 5, toneAccent)
-		card("键入安装命令", "Type installer command",
-			"点「键入命令」自动输入到终端。脚本会抹除空白磁盘为 APFS 并启动安装。",
-			"Click Type command to send this to Terminal. It formats a blank disk as APFS and starts installation.")
+		stage("guide.stage.offline", 3, 5, toneAccent)
+		card("guide.command.title", "guide.command.body", nil)
 		c.code = OfflineCommand
 		back(terminal)
-		next(typingCommand, "键入命令", "Type command")
-		extra(verifyCommand, "已手动输入", "Already typed it")
+		next(typingCommand, "guide.command.btn.type")
+		extra(verifyCommand, "guide.command.btn.typed")
 	case verifyCommand:
-		stage("离线安装", "Offline install", 4, 5, toneAccent)
-		card("在终端按回车运行", "Press Return in Terminal",
-			"核对终端命令后按回车；若提示抹盘，确认是目标磁盘再继续。看到安装进度后点下一步。",
-			"Check the command in Terminal and press Return. Confirm the target disk if asked, then continue once installation starts.")
+		stage("guide.stage.offline", 4, 5, toneAccent)
+		card("guide.verify.title", "guide.verify.body", nil)
 		back(command)
-		next(waitInstall, "继续", "Continue")
+		next(waitInstall, "guide.btn.continue")
 	case selectDisk:
-		stage("在线恢复", "Online recovery", 2, 5, toneAccent)
-		card("选择目标磁盘", "Select target disk",
-			"全新空盘打开「磁盘工具」，选「显示 › 显示所有设备」，按容量找到 QEMU 磁盘；已有 APFS 卷可直接重装。",
-			"For a blank disk, open Disk Utility › View › Show All Devices and find the QEMU disk by size, or use an existing APFS volume.")
+		stage("guide.stage.online", 2, 5, toneAccent)
+		card("guide.select_disk.title", "guide.select_disk.body", i18n.Vars{
+			"diskUtility":    gt("macos.diskUtility", true),
+			"showAllDevices": gt("macos.showAllDevices", true),
+			"volume":         gt("macos.volume", false),
+		})
 		back(boot)
-		next(formatDisk, "抹掉空盘", "Erase disk")
-		extra(reinstall, "使用现有 APFS 卷", "Use existing APFS volume")
+		next(formatDisk, "guide.select_disk.btn.erase")
+		extra(reinstall, "guide.select_disk.btn.existing")
 	case formatDisk:
-		stage("在线恢复", "Online recovery", 3, 5, toneAccent)
-		card("抹掉空白系统盘", "Erase blank disk",
-			"确认选中目标空盘后点「抹掉」：名称 Macintosh HD，格式 APFS，方案 GUID 分区图。完成后退出磁盘工具。",
-			"Click Erase on the blank disk: name Macintosh HD, format APFS, scheme GUID Partition Map. Quit Disk Utility when finished.")
+		stage("guide.stage.online", 3, 5, toneAccent)
+		card("guide.format_disk.title", "guide.format_disk.body", i18n.Vars{
+			"erase":            gt("macos.erase", true),
+			"guidMap":          gt("macos.guidPartitionMap", false),
+			"diskUtilityPlain": gt("macos.diskUtility", false),
+		})
 		back(selectDisk)
-		next(reinstall, "继续", "Continue")
+		next(reinstall, "guide.btn.continue")
 	case reinstall:
 		if g.Kind == BuiltIn {
-			stage("内置恢复", "Built-in recovery", 0, 0, toneAccent)
+			stage("guide.stage.builtin", 0, 0, toneAccent)
 			back(mediaChoice)
 		} else {
-			stage("在线恢复", "Online recovery", 4, 5, toneAccent)
+			stage("guide.stage.online", 4, 5, toneAccent)
 			back(selectDisk)
 		}
-		card("开始安装 macOS", "Start macOS install",
-			"在恢复工具选「重新安装 macOS」，选择目标系统卷并继续。出现安装进度条后点下一步。",
-			"Choose Reinstall macOS in Recovery and select the target system volume. Continue once the progress bar appears.")
-		next(waitInstall, "继续", "Continue")
+		card("guide.reinstall.title", "guide.reinstall.body", i18n.Vars{
+			"reinstallMacOS": gt("macos.reinstallMacOS", true),
+		})
+		next(waitInstall, "guide.btn.continue")
 	case waitInstall:
 		switch g.Kind {
 		case Offline:
-			stage("离线安装", "Offline install", 5, 5, toneAccent)
+			stage("guide.stage.offline", 5, 5, toneAccent)
 			back(verifyCommand)
 		case Online:
-			stage("在线恢复", "Online recovery", 5, 5, toneAccent)
+			stage("guide.stage.online", 5, 5, toneAccent)
 			back(reinstall)
 		default:
-			stage("内置恢复", "Built-in recovery", 0, 0, toneAccent)
+			stage("guide.stage.builtin", 0, 0, toneAccent)
 			back(reinstall)
 		}
-		card("等待安装完成", "Wait for installation",
-			"进度条可能停留较久，中途会重启几次。看到「设置助理」或 Apple 账户页后，退出恢复模式。",
-			"Progress may pause and the VM restarts several times. Exit recovery once Setup Assistant or Apple Account appears.")
-		next(confirm, "退出恢复…", "Exit recovery…")
+		card("guide.wait_install.title", "guide.wait_install.body", i18n.Vars{
+			"setupAssistant": gt("macos.setupAssistant", true),
+		})
+		next(confirm, "guide.btn.exit_recovery")
 	case recoverMenu:
-		stage("内置恢复", "Built-in recovery", 2, 2, toneAccent)
-		card("使用恢复工具", "Use recovery utilities",
-			"可使用磁盘工具修复或排查问题；重装系统可选在线恢复或挂载本地镜像。",
-			"Use Disk Utility or other recovery tools here, or choose to reinstall macOS online or from a local image.")
+		stage("guide.stage.builtin", 2, 2, toneAccent)
+		card("guide.recover_menu.title", "guide.recover_menu.body", i18n.Vars{
+			"diskUtility": gt("macos.diskUtility", true),
+		})
 		back(boot)
-		next(confirmRepair, "退出恢复…", "Exit recovery…")
-		extra(mediaChoice, "重新安装 macOS", "Reinstall macOS")
+		next(confirmRepair, "guide.btn.exit_recovery")
+		extra(mediaChoice, "guide.recover_menu.btn.reinstall")
 	case mediaChoice:
-		stage("内置恢复", "Built-in recovery", 0, 0, toneAccent)
-		card("选择重装方式", "Choose reinstall source",
-			"在线重装直接使用当前恢复环境；本地镜像将在挂载并重启虚拟机后启动。",
-			"Online reinstall uses this recovery environment. A local image boots after attaching it and restarting the VM.")
+		stage("guide.stage.builtin", 0, 0, toneAccent)
+		card("guide.media_choice.title", "guide.media_choice.body", nil)
 		back(recoverMenu)
-		next(reinstall, "在线重装", "Reinstall online")
-		extra(pickImage, "选择本地镜像…", "Choose local image…")
+		next(reinstall, "guide.media_choice.btn.online")
+		extra(pickImage, "guide.media_choice.btn.local")
 	case confirmImage:
-		stage("确认重启", "Confirm restart", 0, 0, toneWarn)
-		card("挂载镜像并重启？", "Attach image and restart?",
-			"确认当前恢复操作已结束。继续会挂载该镜像并重启虚拟机。",
-			"Make sure recovery work is done. Continuing attaches this image and restarts the VM.")
+		stage("guide.stage.confirm_restart", 0, 0, toneWarn)
+		card("guide.confirm_image.title", "guide.confirm_image.body", nil)
 		c.code = detail
 		cancel(mediaChoice)
-		next(mounting, "挂载并重启", "Attach and restart")
+		next(mounting, "guide.btn.attach_restart")
 	case confirm, confirmRepair:
-		stage("确认重启", "Confirm restart", 0, 0, toneWarn)
-		card("退出恢复模式并重启？", "Exit recovery and restart?",
-			"若仍有安装进度条，返回继续等待。确认后会退出恢复模式、启用网络并重启「"+g.Name+"」。",
-			"If installation is still running, go back and wait. Confirm to exit recovery, enable networking and restart “"+g.Name+"”.")
+		stage("guide.stage.confirm_restart", 0, 0, toneWarn)
+		card("guide.confirm_exit.title", "guide.confirm_exit.body", i18n.Vars{"name": g.Name})
 		if p == confirmRepair {
 			cancel(recoverMenu)
 		} else {
 			cancel(waitInstall)
 		}
-		next(working, "退出并重启", "Exit and restart")
+		next(working, "guide.confirm_exit.btn")
 	case restartPending:
-		stage("等待重启", "Restart required", 0, 0, toneWarn)
-		card("重启虚拟机以生效", "Restart VM to apply",
-			"配置已更新，重启这台虚拟机后即可生效。",
-			"Settings were updated. Restart this VM to apply the changes.")
-		next(working, "重启虚拟机", "Restart VM")
+		stage("guide.stage.restart_pending", 0, 0, toneWarn)
+		card("guide.restart_pending.title", "guide.restart_pending.body", nil)
+		next(working, "guide.restart_pending.btn")
 	case setup:
-		stage("设置助理", "Setup Assistant", 1, 6, toneAccent)
-		card("选择地区与键盘", "Region and keyboard",
-			"等待系统盘启动。在设置助理中选好国家或地区、语言和键盘，已完成可直接下一步。",
-			"Wait for macOS to boot, then choose your country or region, language and keyboard.")
-		next(network, "继续", "Continue")
-		extra(desktop, "已进入桌面", "Already at desktop")
+		stage("guide.stage.setup_assistant", 1, 6, toneAccent)
+		card("guide.setup.region.title", "guide.setup.region.body", i18n.Vars{
+			"setupAssistantPlain": gt("macos.setupAssistant", false),
+		})
+		next(network, "guide.btn.continue")
+		extra(desktop, "guide.setup.btn.at_desktop")
 	case network:
-		stage("设置助理", "Setup Assistant", 2, 6, toneAccent)
-		card("连接虚拟以太网", "Connect via Ethernet",
-			"网络现已启用。若提示联网，选择虚拟以太网；已自动连接可直接继续。",
-			"Networking is enabled. Choose virtual Ethernet if prompted, or continue if already connected.")
+		stage("guide.stage.setup_assistant", 2, 6, toneAccent)
+		card("guide.setup.network.title", "guide.setup.network.body", nil)
 		back(setup)
-		next(account, "继续", "Continue")
+		next(account, "guide.btn.continue")
 	case account:
-		stage("设置助理", "Setup Assistant", 3, 6, toneAccent)
-		card("登录 Apple 账户", "Sign in to Apple Account",
-			"可直接登录 Apple 账户；若想稍后再登，点「其他登录选项」并选「稍后设置」。",
-			"Sign in to your Apple Account, or choose Other Sign-In Options › Set Up Later.")
+		stage("guide.stage.setup_assistant", 3, 6, toneAccent)
+		card("guide.setup.account.title", "guide.setup.account.body", i18n.Vars{
+			"otherSignInLater": gt("macos.otherSignInSetUpLater", true),
+		})
 		back(network)
-		next(localUser, "继续", "Continue")
+		next(localUser, "guide.btn.continue")
 	case localUser:
-		stage("设置助理", "Setup Assistant", 4, 6, toneAccent)
-		card("创建本地账户", "Create local account",
-			"填写 macOS 用户名与登录密码；覆盖重装保留原账户时，直接登录即可。",
-			"Enter a local user name and password, or sign in to an existing account after a reinstall.")
+		stage("guide.stage.setup_assistant", 4, 6, toneAccent)
+		card("guide.setup.user.title", "guide.setup.user.body", nil)
 		back(account)
-		next(preferences, "继续", "Continue")
+		next(preferences, "guide.btn.continue")
 	case preferences:
-		stage("设置助理", "Setup Assistant", 5, 6, toneAccent)
-		card("完成其余系统选项", "Finish setup screens",
-			"按需完成隐私、定位与外观等页面，看到程序坞与顶部菜单栏即进入桌面。",
-			"Finish the remaining privacy, location and appearance screens until the Dock and menu bar appear.")
+		stage("guide.stage.setup_assistant", 5, 6, toneAccent)
+		card("guide.setup.prefs.title", "guide.setup.prefs.body", nil)
 		back(localUser)
-		next(desktop, "继续", "Continue")
+		next(desktop, "guide.btn.continue")
 	case desktop:
-		stage("设置助理", "Setup Assistant", 6, 6, toneOK)
-		card("已进入 macOS 桌面", "macOS is ready",
-			"现在可以开始使用 macOS。如需双向剪贴板和共享文件夹，可选装 Guest Tools。",
-			"macOS is ready to use. Optionally install Guest Tools for shared clipboard and folders.")
+		stage("guide.stage.setup_assistant", 6, 6, toneOK)
+		card("guide.setup.desktop.title", "guide.setup.desktop.body", nil)
 		back(preferences)
 		finish()
 		if g.ToolsAttached {
-			extra(toolsTerminal, "安装 Guest Tools", "Install Guest Tools")
+			extra(toolsTerminal, "guide.setup.btn.install_tools")
 		} else {
-			extra(confirmTools, "挂载 Guest Tools…", "Attach Guest Tools…")
+			extra(confirmTools, "guide.setup.btn.attach_tools")
 		}
 	case confirmTools:
-		stage("确认重启", "Confirm restart", 0, 0, toneWarn)
-		card("挂载工具盘并重启？", "Attach Guest Tools and restart?",
-			"先保存桌面上的内容。继续会挂载 REIMSTOOLS 工具盘并重启虚拟机。",
-			"Save open work first. Continuing attaches the REIMSTOOLS disk and restarts the VM.")
+		stage("guide.stage.confirm_restart", 0, 0, toneWarn)
+		card("guide.confirm_tools.title", "guide.confirm_tools.body", nil)
 		cancel(desktop)
-		next(mountTools, "挂载并重启", "Attach and restart")
+		next(mountTools, "guide.btn.attach_restart")
 	case toolsTerminal:
-		stage("Guest Tools", "Guest Tools", 1, 2, toneAccent)
-		card("在 macOS 中打开终端", "Open Terminal in macOS",
-			"打开「应用程序 › 实用工具 › 终端」，点下方按钮键入安装命令。",
-			"Open Applications › Utilities › Terminal, then click below to type the command.")
+		stage("guide.stage.guest_tools", 1, 2, toneAccent)
+		card("guide.tools_terminal.title", "guide.tools_terminal.body", i18n.Vars{
+			"appsUtilitiesTerminal": gt("macos.appsUtilitiesTerminal", true),
+		})
 		c.code = ToolsCommand
 		back(desktop)
-		next(typingTools, "键入命令", "Type command")
+		next(typingTools, "guide.command.btn.type")
 	case toolsVerify:
-		stage("Guest Tools", "Guest Tools", 2, 2, toneOK)
-		card("完成 Guest Tools 安装", "Finish Guest Tools setup",
-			"在终端核对命令后按回车，按提示完成安装即可使用剪贴板与共享文件夹。",
-			"Check the command in Terminal, press Return and follow the prompts to finish.")
+		stage("guide.stage.guest_tools", 2, 2, toneOK)
+		card("guide.tools_verify.title", "guide.tools_verify.body", nil)
 		back(toolsTerminal)
 		finish()
 	case restored:
-		stage("已回到系统", "Back on macOS", 0, 0, toneOK)
-		card("从系统盘继续", "Continue from system disk",
-			"可正常登录 macOS。若进入设置助理，可继续查看联网与账户步骤。",
-			"Sign in to macOS as usual, or continue with Setup Assistant guidance if it appears.")
-		extra(setup, "查看设置助理引导", "Open Setup Assistant guide")
+		stage("guide.stage.restored", 0, 0, toneOK)
+		card("guide.restored.title", "guide.restored.body", i18n.Vars{
+			"setupAssistantPlain": gt("macos.setupAssistant", false),
+		})
+		extra(setup, "guide.restored.btn.guide")
 		finish()
 	case failed:
-		stage("出错", "Error", 0, 0, toneDanger)
-		card("操作未完成", "Could not complete step", detail, detail)
-		c.left = t("返回", "Back")
+		stage("guide.stage.error", 0, 0, toneDanger)
+		c.title = tr("guide.failed.title")
+		c.body = detail
+		c.left = tr("guide.btn.return")
 	case typingCommand, typingTools, working, mounting, mountTools:
-		stage("进行中", "Working", 0, 0, toneAccent)
+		stage("guide.stage.working", 0, 0, toneAccent)
 		if p == typingCommand || p == typingTools {
-			card("正在键入命令", "Typing command",
-				"等待命令输入到终端…",
-				"Waiting for the command to appear in Terminal…")
+			card("guide.working.typing.title", "guide.working.typing.body", nil)
 		} else {
-			card("正在重启虚拟机", "Restarting VM",
-				"等待虚拟机窗口重新打开…",
-				"Waiting for the VM window to reopen…")
+			card("guide.working.restarting.title", "guide.working.restarting.body", nil)
 		}
 	case compact:
-		return content{right: t("安装引导", "Install guide")}
+		return content{right: tr("guide.compact.label")}
 	}
 	if (c.next == "" && c.prev == "" && c.alt == "") || c.isConfirm {
 		c.fold = ""
 	}
 	if p == boot && g.ReleaseKeys != "" {
-		c.inputHint = t("释放键鼠：", "Release input: ") + g.ReleaseKeys
+		c.inputHint = trv("guide.hint.release_input", i18n.Vars{"keys": g.ReleaseKeys})
 	}
 	// The guest may be ahead of the guide when the user follows the installer
 	// directly. Keep the setup handoff reachable from earlier install screens.
 	switch p {
 	case boot, terminal, command, verifyCommand, selectDisk, formatDisk, reinstall:
-		c.jump = t("已到设置助理？退出恢复模式", "At Setup Assistant? Exit recovery")
+		c.jump = trv("guide.jump.setup_assistant", i18n.Vars{
+			"setupAssistant": gt("macos.setupAssistant", false),
+		})
 	}
 	return c
 }

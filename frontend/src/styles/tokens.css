@@ -8,11 +8,12 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Map installed PingFang SC / HarmonyOS Sans SC / MiSans / Noto Sans SC / Source Han Sans CN
-   explicitly across weights. On Windows DirectWrite, PingFang SC Regular renders overly thin
-   compared to macOS Retina CoreText, so body weights (400–550) map to Medium for balanced ink. */
+/* Scoped Simplified Chinese weight-mapping face ("ReimsCJK-SC").
+   IMPORTANT: Never attach this unconditionally to all languages — doing so
+   hijacks Han Unification `locl` glyphs and turns Traditional Chinese / Japanese
+   Kanji into Mainland Simplified forms. Only `:lang(zh-CN|zh-SG|zh-Hans)` activates it. */
 @font-face {
-  font-family: "ReimsCJK";
+  font-family: "ReimsCJK-SC";
   font-style: normal;
   font-weight: 400 550;
   src:
@@ -26,7 +27,7 @@
   unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF, U+F900-FAFF;
 }
 @font-face {
-  font-family: "ReimsCJK";
+  font-family: "ReimsCJK-SC";
   font-style: normal;
   font-weight: 560 900;
   src:
@@ -44,9 +45,13 @@
 :root {
   color-scheme: light;
 
-  /* Typography */
-  --font-sans: "ReimsSans", "ReimsCJK", "PingFang SC Medium", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans CN", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  /* Typography — regional CJK family injected via --font-cjk per :lang() */
+  --font-locale-pack: ;
+  --font-cjk: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --font-sans: "ReimsSans", var(--font-locale-pack) -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", var(--font-cjk), system-ui, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --body-lh: 1.48;
+  --heading-tracking: -0.015em;
   --fs-11: 11px;
   --fs-12: 12px;
   --fs-13: 13px;
@@ -244,5 +249,37 @@
     --text-2: #d2d2da;
     --text-3: #a6a6b0;
   }
+}
+
+/* Regional script & OpenType `locl` typography stacks:
+   - Simplified Chinese: DirectWrite Medium ink compensation ("ReimsCJK-SC")
+   - Traditional Chinese (TW/HK/MO): Orthodox Traditional glyph stack, 400 regular weight
+     and taller line-height (1.56) so dense 20+ stroke characters never blob at 11–13px
+   - Japanese: Kana/Kanji stack, 400 regular weight, strict kinsoku line-breaking
+   - Korean: Hangul stack, 400 regular weight, `word-break: keep-all` syllable-word integrity */
+:root:lang(zh-CN), :root:lang(zh-SG), :root:lang(zh-Hans) {
+  --font-cjk: "ReimsCJK-SC", "PingFang SC Medium", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans CN", "Microsoft YaHei UI", sans-serif;
+  --heading-tracking: 0em;
+}
+
+:root:lang(zh-TW), :root:lang(zh-HK), :root:lang(zh-MO), :root:lang(zh-Hant) {
+  --font-cjk: "PingFang TC", "Noto Sans TC", "Source Han Sans TC", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+  --fw-regular: 400;
+  --body-lh: 1.56;
+  --heading-tracking: 0em;
+}
+
+:root:lang(ja) {
+  --font-cjk: "Hiragino Sans", "Noto Sans JP", "BIZ UDPGothic", "Yu Gothic UI", "Meiryo UI", "Meiryo", sans-serif;
+  --fw-regular: 400;
+  --body-lh: 1.58;
+  --heading-tracking: 0em;
+}
+
+:root:lang(ko) {
+  --font-cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --fw-regular: 400;
+  --body-lh: 1.54;
+  --heading-tracking: 0em;
 }
 }

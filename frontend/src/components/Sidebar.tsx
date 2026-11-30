@@ -62,6 +62,7 @@ export const Sidebar: React.FC<Props> = ({
     listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(ids[next])}"]`)?.focus()
   }
 
+  const hasSelectedInList = ids.includes(selected)
   const navBtn = (
     id: string,
     label: string,
@@ -80,7 +81,7 @@ export const Sidebar: React.FC<Props> = ({
       className="nav-item"
       aria-selected={selected === id}
       aria-label={stateLabel ? t(locale, 'sidebarItemAria', { label, state: stateLabel }) : label}
-      tabIndex={selected === id ? 0 : -1}
+      tabIndex={selected === id || (!hasSelectedInList && id === ids[0]) ? 0 : -1}
       onClick={() => onSelect(id)}
       onDoubleClick={onDoubleClick}
     >

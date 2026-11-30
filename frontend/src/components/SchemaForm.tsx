@@ -1,4 +1,6 @@
 import React from 'react'
+import '../i18n/domains/plugins.gen'
+import '../i18n/domains/settings.gen'
 import { locText, t } from '../i18n'
 import { Locale, SettingProperty, SettingsSchema } from '../types'
 import { NumberField, PopupSelect, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'

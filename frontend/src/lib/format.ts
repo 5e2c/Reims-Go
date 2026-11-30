@@ -1,5 +1,11 @@
 import { I18nKey, t } from '../i18n'
+import { formatLocaleNumber } from '../i18n/icu'
 import { DisplayPreset, GPUInfo, HostReport, Locale, VMDetail } from '../types'
+
+function currentDocLocale(): string {
+  if (typeof document === 'undefined') return 'en-US'
+  return document.documentElement.dataset.locale || document.documentElement.lang || 'en-US'
+}
 
 // Human-readable values for the main view (docs/design-guidelines.md §7.1).
 // Raw values stay available under "Technical details".
@@ -45,12 +51,14 @@ export function parseMemoryGB(raw: string | undefined): number | null {
   return unit === 'T' ? n * 1024 : unit === 'G' ? n : unit === 'M' ? n / 1024 : n / 1024 / 1024
 }
 
-/** "16G" / "16384M" / "16GiB" → "16 GB". Unknown shapes pass through. */
-export function formatMemory(raw: string): string {
+/** "16G" / "16384M" / "16GiB" → "16 GB" (or "16,5 GB" in comma-decimal locales). */
+export function formatMemory(raw: string, locale?: Locale): string {
   const gb = parseMemoryGB(raw)
   if (gb === null) return raw
   const rounded = gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10
-  return `${rounded} GB`
+  const loc = locale ?? currentDocLocale()
+  const precision = Number.isInteger(rounded) ? 0 : 1
+  return `${formatLocaleNumber(loc, rounded, precision)} GB`
 }
 
 export function controllerLabel(raw: string): string {
@@ -159,7 +167,7 @@ export function sshCommand(port: number): string {
   return `ssh -p ${port} 127.0.0.1`
 }
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number, locale?: Locale): string {
   if (!bytes || bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   let v = bytes
@@ -169,20 +177,22 @@ export function formatBytes(bytes: number): string {
     i++
   }
   const digits = v >= 100 || i === 0 ? 0 : v >= 10 ? 1 : 2
-  return `${v.toFixed(digits)} ${units[i]}`
+  const loc = locale ?? currentDocLocale()
+  return `${formatLocaleNumber(loc, v, digits)} ${units[i]}`
 }
 
 /** Compact "54 / 128 GB" when both are gigabytes, falling back to full units. */
-export function formatDiskUsage(actual: number, virtual: number): string {
+export function formatDiskUsage(actual: number, virtual: number, locale?: Locale): string {
   const GiB = 1024 ** 3
+  const loc = locale ?? currentDocLocale()
   if (actual >= GiB && virtual >= GiB && virtual < 1024 * GiB) {
     const a = actual / GiB
     const v = virtual / GiB
-    const aStr = a >= 10 ? Math.round(a).toString() : a.toFixed(1)
-    const vStr = Math.round(v).toString()
+    const aStr = a >= 10 ? formatLocaleNumber(loc, Math.round(a), 0) : formatLocaleNumber(loc, a, 1)
+    const vStr = formatLocaleNumber(loc, Math.round(v), 0)
     return `${aStr} / ${vStr} GB`
   }
-  return `${formatBytes(actual)} / ${formatBytes(virtual)}`
+  return `${formatBytes(actual, loc)} / ${formatBytes(virtual, loc)}`
 }
 
 export function formatUptime(sec: number, locale: Locale): string {
@@ -190,14 +200,9 @@ export function formatUptime(sec: number, locale: Locale): string {
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
   const s = sec % 60
-  if (locale.toLowerCase().startsWith('zh')) {
-    if (h > 0) return `${h}小时 ${m}分`
-    if (m > 0) return `${m}分 ${s}秒`
-    return `${s}秒`
-  }
-  if (h > 0) return `${h}h ${m}m`
-  if (m > 0) return `${m}m ${s}s`
-  return `${s}s`
+  if (h > 0) return t(locale, 'uptimeHoursMinutes', { h, m })
+  if (m > 0) return t(locale, 'uptimeMinutesSeconds', { m, s })
+  return t(locale, 'uptimeSeconds', { s })
 }
 
 // Used only when the host report has no presets: with nothing known about the
@@ -250,18 +255,26 @@ export function recommendedResolution(host: HostReport): string {
 
 export interface GuestLangPreset {
   value: string
-  zh: string
-  en: string
+  labelKey: I18nKey
+  detailKey?: I18nKey
 }
 
 export const GUEST_LANG_PRESETS: GuestLangPreset[] = [
-  { value: 'zh-Hans:0', zh: '简体中文（美式键盘，推荐）', en: 'Simplified Chinese (US Keyboard)' },
-  { value: 'zh-Hans:252', zh: '简体中文（拼音键盘）', en: 'Simplified Chinese (Pinyin)' },
-  { value: 'zh-Hant:0', zh: '繁體中文（美式键盘）', en: 'Traditional Chinese (US Keyboard)' },
-  { value: 'en-US:0', zh: 'English (US)', en: 'English (US)' },
-  { value: 'ja-JP:0', zh: '日本語（美式键盘）', en: 'Japanese (US Keyboard)' },
-  { value: 'ko-KR:0', zh: '한국어（美式键盘）', en: 'Korean (US Keyboard)' },
+  { value: 'zh-Hans:0', labelKey: 'guestLangZhHansUS', detailKey: 'guestKbdUSRecommended' },
+  { value: 'zh-Hans:252', labelKey: 'guestLangZhHansUS', detailKey: 'guestKbdPinyin' },
+  { value: 'zh-Hant:0', labelKey: 'guestLangZhHantUS', detailKey: 'guestKbdUS' },
+  { value: 'en-US:0', labelKey: 'guestLangEnUS' },
+  { value: 'ja-JP:0', labelKey: 'guestLangJaJP', detailKey: 'guestKbdUS' },
+  { value: 'ko-KR:0', labelKey: 'guestLangKoKR', detailKey: 'guestKbdUS' },
 ]
+
+export function guestLangOptions(locale: Locale): Array<{ value: string; label: string; detail?: string }> {
+  return GUEST_LANG_PRESETS.map((p) => ({
+    value: p.value,
+    label: t(locale, p.labelKey),
+    detail: p.detailKey ? t(locale, p.detailKey) : undefined,
+  }))
+}
 
 export function defaultGuestLang(locale: Locale): string {
   const l = locale.toLowerCase()
@@ -272,11 +285,18 @@ export function defaultGuestLang(locale: Locale): string {
   return 'en-US:0'
 }
 
+export function resolveGuestLang(locale: Locale, code: string | undefined): { label: string; detail?: string } {
+  const target = code || defaultGuestLang(locale)
+  const hit = GUEST_LANG_PRESETS.find((p) => p.value === target)
+  if (!hit) return { label: target }
+  const label = t(locale, hit.labelKey)
+  const detail = hit.detailKey ? t(locale, hit.detailKey) : undefined
+  return { label, detail }
+}
+
 export function guestLangLabel(locale: Locale, code: string | undefined): string {
-  if (!code) return defaultGuestLang(locale)
-  const hit = GUEST_LANG_PRESETS.find((p) => p.value === code)
-  if (hit) return locale.toLowerCase().startsWith('zh') ? hit.zh : hit.en
-  return code
+  const { label, detail } = resolveGuestLang(locale, code)
+  return detail ? `${label} (${detail})` : label
 }
 
 /**
@@ -296,10 +316,10 @@ export function splitLangLabel(value: string, text: string): { value: string; la
 export function pendingChangeText(locale: Locale, p: { field: string; from: string; to: string }, host: HostReport): string {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const bool = (v: string) => tr(v === 'true' ? 'on' : 'off')
-  const lang = (v: string) => splitLangLabel('', guestLangLabel(locale, v)).label
+  const lang = (v: string) => resolveGuestLang(locale, v).label
   const fields: Record<string, { label: I18nKey; fmt: (v: string) => string }> = {
     cpus: { label: 'factCPU', fmt: (v) => tr('cores', { n: v }) },
-    memory: { label: 'factMemory', fmt: formatMemory },
+    memory: { label: 'factMemory', fmt: (v) => formatMemory(v, locale) },
     resolution: { label: 'resolution', fmt: resolutionLabel },
     gpu: { label: 'factGraphics', fmt: (v) => gpuLabel(locale, v, host) },
     displays: { label: 'displays', fmt: (v) => v },

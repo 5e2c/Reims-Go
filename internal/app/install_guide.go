@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -37,8 +36,10 @@ func (a *App) installGuideEnabled() bool {
 
 func (a *App) guidePreferences() (i18n.Locale, installguide.Theme) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.cfg.Locale, a.themeMode
+	rawLoc := a.cfg.Locale
+	th := a.themeMode
+	a.mu.Unlock()
+	return i18n.EffectiveLocale(rawLoc), th
 }
 
 func (a *App) bindGuideEvents(ctx context.Context) {
@@ -83,6 +84,7 @@ func (a *App) maybeStartInstallGuide(ctx context.Context, gm *installguide.Manag
 		Name:          name,
 		PID:           uint32(pid),
 		Locale:        loc,
+		GuestLang:     d.GuestLang,
 		Kind:          kind,
 		ToolsAttached: reims.HasGuestToolsArgs(d.ExtraArgs),
 	}
@@ -112,10 +114,8 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 				return ctx.Err()
 			}
 		}
-		if loc, _ := a.guidePreferences(); loc == i18n.ZhCN {
-			return fmt.Errorf("虚拟机 %s 的运行状态已改变", name)
-		}
-		return fmt.Errorf("the running instance of %s has changed", name)
+		loc, _ := a.guidePreferences()
+		return i18n.NewCodedError(loc, "E_GUIDE_INSTANCE_CHANGED", "guide.err.instance_changed", i18n.Vars{"name": name}, nil)
 	}
 	g.TypeText = func(text string) error {
 		if err := checkBoot(); err != nil {
@@ -151,10 +151,8 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 		stopped, err := a.restartVM(name)
 		if stopped && err != nil {
 			// The guest window has closed, so report start failures via the tray.
-			title := "Could not restart VM: " + name
-			if loc, _ := a.guidePreferences(); loc == i18n.ZhCN {
-				title = "未能重启虚拟机：" + name
-			}
+			loc, _ := a.guidePreferences()
+			title := i18n.M(loc, "guide.err.restart_failed", i18n.Vars{"name": name})
 			a.emitLog(name, title+": "+err.Error())
 			a.mu.Lock()
 			tm := a.trayMgr

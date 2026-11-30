@@ -1,9 +1,10 @@
 import { CircleAlert, Copy, Cpu, HardDrive, Info, Keyboard, LucideIcon, Monitor, Wrench } from 'lucide-react'
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
-import { I18nKey, t } from '../i18n'
+import '../i18n/domains/settings.gen'
+import { I18nKey, parseAppError, t } from '../i18n'
 import {
   GUEST_LANG_PRESETS,
-  splitLangLabel,
+  guestLangOptions,
   MEMORY_MARKS,
   findGPU,
   formatBytes,
@@ -175,7 +176,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   const updateVMPluginSetting = (pluginID: string, next: Record<string, unknown>) => {
     setVmPluginVals((prev) => ({ ...prev, [pluginID]: next }))
-    void api.SetPluginSettings(pluginID, detail.name, next).catch((e) => setErr(String(e)))
+    void api.SetPluginSettings(pluginID, detail.name, next).catch((e) => setErr(parseAppError(e).summary))
   }
 
   const renderVMPluginGroup = (group: string) => {
@@ -258,7 +259,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     setDriveErr('')
     api.GetVMDriveShareSettings(detail.name)
       .then((settings) => { if (active) setDriveSettings(settings) })
-      .catch((e) => { if (active) setDriveErr(String(e).replace(/^Error:\s*/, '')) })
+      .catch((e) => { if (active) setDriveErr(parseAppError(e).summary) })
     return () => { active = false }
   }, [detail.name])
 
@@ -280,7 +281,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       const next = await api.SetVMDriveShareSettings(vmName, enabled, selected)
       if (activeVMNameRef.current === vmName) setDriveSettings(next)
     } catch (e) {
-      if (activeVMNameRef.current === vmName) setDriveErr(String(e).replace(/^Error:\s*/, ''))
+      if (activeVMNameRef.current === vmName) setDriveErr(parseAppError(e).summary)
     } finally {
       driveBusyRef.current = false
       setDriveBusy(false)
@@ -298,7 +299,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       await api.OpenProcessorScheduling()
       onHostChanged?.()
     } catch (e) {
-      setErr(String(e).replace(/^Error:\s*/, ''))
+      setErr(parseAppError(e).summary)
     } finally {
       setOpeningSched(false)
     }
@@ -322,7 +323,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       await api.ApplyVMSettings(diff)
       onSaved()
     } catch (e) {
-      setErr(String(e).replace(/^Error:\s*/, ''))
+      setErr(parseAppError(e).summary)
     } finally {
       setBusy(false)
     }
@@ -366,7 +367,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               value={form.guest_lang || 'en-US:0'}
               onChange={(guest_lang) => set({ guest_lang })}
               options={[
-                ...GUEST_LANG_PRESETS.map((p) => splitLangLabel(p.value, locale === 'zh-CN' ? p.zh : p.en)),
+                ...guestLangOptions(locale),
                 ...(form.guest_lang && !GUEST_LANG_PRESETS.some((p) => p.value === form.guest_lang)
                   ? [{ value: form.guest_lang, label: form.guest_lang }]
                   : []),
@@ -641,7 +642,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       setResizeResult(res)
       onDiskChanged?.()
     } catch (e) {
-      setErr(String(e).replace(/^Error:\s*/, ''))
+      setErr(parseAppError(e).summary)
     } finally {
       setDiskOpBusy('')
     }
@@ -656,7 +657,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       setCompactResult(res)
       onDiskChanged?.()
     } catch (e) {
-      setErr(String(e).replace(/^Error:\s*/, ''))
+      setErr(parseAppError(e).summary)
     } finally {
       setDiskOpBusy('')
     }
@@ -679,9 +680,8 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           <SetValue
             title={tr('factDisk')}
             value={tr('diskUsageSummary', {
-              actual: formatBytes(stats.disk_actual_bytes),
-              virtual: formatBytes(stats.disk_virtual_bytes),
-              format: (stats.disk_format || 'qcow2').toUpperCase(),
+              actual: formatBytes(stats.disk_actual_bytes, locale),
+              virtual: formatBytes(stats.disk_virtual_bytes, locale),
             })}
           />
         )}
@@ -759,7 +759,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
               </div>
               {resizeResult && (
                 <div className="notice">
-                  <div>{tr('diskResizeDone', { size: formatBytes(resizeResult.new_virtual_bytes) })}</div>
+                  <div>{tr('diskResizeDone', { size: formatBytes(resizeResult.new_virtual_bytes, locale) })}</div>
                   <div className="cmd-line cmd-line-spaced">
                     <code>{resizeResult.guest_expand_cmd}</code>
                     {onCopy && (
@@ -776,14 +776,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
           desc={compactResult
             ? compactResult.reclaimed_bytes > 0
               ? tr('diskCompactDone', {
-                before: formatBytes(compactResult.before_bytes),
-                after: formatBytes(compactResult.after_bytes),
-                reclaimed: formatBytes(compactResult.reclaimed_bytes),
+                before: formatBytes(compactResult.before_bytes, locale),
+                after: formatBytes(compactResult.after_bytes, locale),
+                reclaimed: formatBytes(compactResult.reclaimed_bytes, locale),
               })
-              : tr('diskCompactNoGain', {
-                before: formatBytes(compactResult.before_bytes),
-                after: formatBytes(compactResult.after_bytes),
-              })
+              : tr('diskCompactNoGain')
             : tr('diskCompactDesc')}
           disabled={running || !isQcow2}
           reason={running ? tr('stopBeforeDiskOp') : tr('diskCompactQcow2Only')}
@@ -1013,7 +1010,6 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
                 key={c.id}
                 type="button"
                 className="nav-item"
-                aria-selected={cat === c.id}
                 aria-current={cat === c.id ? 'page' : undefined}
                 onClick={() => setCat(c.id)}
               >

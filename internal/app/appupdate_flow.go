@@ -37,8 +37,9 @@ var appUpdateReady struct {
 
 func (a *App) locale() i18n.Locale {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.cfg.Locale
+	raw := a.cfg.Locale
+	a.mu.Unlock()
+	return i18n.EffectiveLocale(raw)
 }
 
 func (a *App) updateErr(key string, args ...any) error {

@@ -40,10 +40,19 @@ func Presets() []Preset {
 
 // DefaultGuestLang chooses the default macOS prev-lang:kbd matching the app UI locale.
 func DefaultGuestLang(locale i18n.Locale) string {
-	if locale == i18n.EnUS {
+	resolved := strings.ToLower(string(i18n.ResolveLocale(string(locale))))
+	switch {
+	case resolved == "zh-tw" || resolved == "zh-hk" || resolved == "zh-mo" || strings.HasPrefix(resolved, "zh-hant"):
+		return "zh-Hant:0"
+	case strings.HasPrefix(resolved, "zh"):
+		return "zh-Hans:0"
+	case strings.HasPrefix(resolved, "ja"):
+		return "ja-JP:0"
+	case strings.HasPrefix(resolved, "ko"):
+		return "ko-KR:0"
+	default:
 		return "en-US:0"
 	}
-	return "zh-Hans:0"
 }
 
 var reGuestLang = regexp.MustCompile(`^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}:[0-9]{1,6}$`)

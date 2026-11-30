@@ -19,17 +19,19 @@ import (
 // so the source golden disk is never mutated while the clone gets its own fresh
 // OpenCore identity (SMBIOS/serial/MAC) via `reims-ctl create --disk --disk-mode in-place`.
 func (a *App) CloneVMCoW(sourceName, cloneName string) error {
+	loc := a.locale()
 	cloneName = strings.TrimSpace(cloneName)
 	if cloneName == "" {
-		return fmt.Errorf("clone VM name is required")
+		return i18n.NewCodedError(loc, "E_VM_CLONE_EMPTY_NAME", "err.clone.missing_name", nil, nil)
 	}
 	if strings.EqualFold(sourceName, cloneName) {
-		return fmt.Errorf("clone name must differ from source VM")
+		return i18n.NewCodedError(loc, "E_VM_CLONE_SAME_NAME", "err.clone.same_name", nil, nil)
 	}
 
 	a.mu.Lock()
 	cfgCopy := *a.cfg
 	a.mu.Unlock()
+	cfgCopy.Locale = loc
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return err
@@ -42,41 +44,41 @@ func (a *App) CloneVMCoW(sourceName, cloneName string) error {
 		return err
 	}
 	if a.isVMRunning(ctx, c, sourceName, src) {
-		return fmt.Errorf("stop %s before deriving a CoW clone so the backing disk is clean", sourceName)
+		return i18n.NewCodedError(loc, "E_VM_CLONE_RUNNING", "err.clone.source_running", i18n.Vars{"name": sourceName}, nil)
 	}
 	if src.HasInstaller {
-		return fmt.Errorf("exit recovery mode on %s before deriving a CoW clone", sourceName)
+		return i18n.NewCodedError(loc, "E_VM_CLONE_RECOVERY", "err.clone.in_recovery", i18n.Vars{"name": sourceName}, nil)
 	}
 	srcDisk := src.Disk
 	if srcDisk != "" && !filepath.IsAbs(srcDisk) && src.Directory != "" {
 		srcDisk = filepath.Join(src.Directory, srcDisk)
 	}
 	if srcDisk == "" {
-		return fmt.Errorf("source VM %s has no disk path", sourceName)
+		return i18n.NewCodedError(loc, "E_VM_CLONE_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": sourceName}, nil)
 	}
 	if _, err := os.Stat(srcDisk); err != nil {
-		return fmt.Errorf("source disk not found (%s): %w", srcDisk, err)
+		return i18n.NewCodedError(loc, "E_VM_CLONE_DISK_MISSING", "err.clone.disk_missing", i18n.Vars{"path": srcDisk}, err)
 	}
 
 	// Validate clone name and check for name collisions.
 	rep := host.Inspect(cfgCopy.DataRoot)
-	nameCheck := reims.ValidateCreateLocalized(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, cfgCopy.Locale)
+	nameCheck := reims.ValidateCreateLocalized(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, loc)
 	for _, iss := range nameCheck {
 		if iss.Field == "name" {
-			return fmt.Errorf("%s", iss.Message)
+			return i18n.NewCodedError(loc, "E_VM_CLONE_INVALID_NAME", "validate."+iss.Code, i18n.Vars{"name": cloneName}, nil)
 		}
 	}
 	if existing, err := c.List(ctx); err == nil {
 		for _, vm := range existing {
 			if strings.EqualFold(vm.Name, cloneName) {
-				return fmt.Errorf("%s", i18n.T(cfgCopy.Locale, "validate.name_taken", cloneName))
+				return i18n.NewCodedError(loc, "E_VM_NAME_TAKEN", "validate.name_taken", i18n.Vars{"name": cloneName}, nil)
 			}
 		}
 	}
 
 	overlayPath := filepath.Join(cfgCopy.ImagesDir(), fmt.Sprintf("cow-%s.qcow2", cloneName))
 	if _, err := os.Stat(overlayPath); err == nil {
-		return fmt.Errorf("CoW overlay file already exists: %s", overlayPath)
+		return i18n.NewCodedError(loc, "E_VM_CLONE_OVERLAY_EXISTS", "err.clone.overlay_exists", i18n.Vars{"path": overlayPath}, nil)
 	}
 
 	w := vmstart.LineWriter(func(line string) { a.emitLog(cloneName, line) })

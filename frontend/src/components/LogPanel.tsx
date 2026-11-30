@@ -158,13 +158,25 @@ export const LogPanel: React.FC<Props> = ({
         <div
           className="log-resize-handle"
           role="separator"
+          tabIndex={0}
           aria-orientation="horizontal"
           aria-label={tr('resizeLogPanel')}
+          aria-valuemin={MIN_LOG_HEIGHT}
+          aria-valuemax={MAX_LOG_HEIGHT}
+          aria-valuenow={height}
           data-dragging={dragging}
           onPointerDown={onResizeDown}
           onPointerMove={onResizeMove}
           onPointerUp={onResizeUp}
           onPointerCancel={onResizeUp}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+            e.preventDefault()
+            const delta = e.key === 'ArrowUp' ? 24 : -24
+            const next = Math.min(MAX_LOG_HEIGHT, Math.max(MIN_LOG_HEIGHT, height + delta))
+            setHeight(next)
+            try { localStorage.setItem(LOG_HEIGHT_KEY, String(next)) } catch {}
+          }}
           onDoubleClick={() => {
             setHeight(DEFAULT_LOG_HEIGHT)
             try { localStorage.setItem(LOG_HEIGHT_KEY, String(DEFAULT_LOG_HEIGHT)) } catch {}
@@ -265,16 +277,31 @@ export const LogPanel: React.FC<Props> = ({
                 {tr('logErrorsOnly')}
               </button>
             )}
-            <div className="tabs" role="tablist">
-              <button type="button" role="tab" className="tab" aria-selected={tab === 'app'} onClick={() => onTab('app')}>
+            <div
+              className="tabs"
+              role="tablist"
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                e.preventDefault()
+                const order: LogTab[] = showSerial ? ['app', 'serial', 'qemu'] : ['app']
+                const cur = Math.max(0, order.indexOf(tab))
+                const isRTL = getComputedStyle(e.currentTarget).direction === 'rtl'
+                const delta = (e.key === 'ArrowRight') !== isRTL ? 1 : -1
+                const next = order[(cur + delta + order.length) % order.length]
+                onTab(next)
+                const btns = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                btns[order.indexOf(next)]?.focus()
+              }}
+            >
+              <button type="button" role="tab" className="tab" tabIndex={tab === 'app' ? 0 : -1} aria-selected={tab === 'app'} onClick={() => onTab('app')}>
                 {tr('logActivity')}
               </button>
               {showSerial && (
                 <>
-                  <button type="button" role="tab" className="tab" aria-selected={tab === 'serial'} onClick={() => onTab('serial')}>
+                  <button type="button" role="tab" className="tab" tabIndex={tab === 'serial' ? 0 : -1} aria-selected={tab === 'serial'} onClick={() => onTab('serial')}>
                     {tr('logSerial')}
                   </button>
-                  <button type="button" role="tab" className="tab" aria-selected={tab === 'qemu'} onClick={() => onTab('qemu')}>
+                  <button type="button" role="tab" className="tab" tabIndex={tab === 'qemu' ? 0 : -1} aria-selected={tab === 'qemu'} onClick={() => onTab('qemu')}>
                     {tr('logQemu')}
                   </button>
                 </>

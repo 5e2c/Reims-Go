@@ -116,6 +116,26 @@ func (b *Broker) Authorize(pluginID, perm string) error {
 	return nil
 }
 
+// AllowRate checks that pluginID is active and within its 120 req/s Host API
+// rate window (used for zero-permission read-only calls such as i18n.getBundle).
+func (b *Broker) AllowRate(pluginID string) error {
+	if b.reg == nil {
+		return errors.New("registry unavailable")
+	}
+	info, ok := b.reg.Info(pluginID)
+	if !ok {
+		return fmt.Errorf("unknown plugin %q", pluginID)
+	}
+	if info.State != StateActive && info.State != StateDegraded {
+		return fmt.Errorf("plugin %q is not active (state=%s)", pluginID, info.State)
+	}
+	if !b.allowRate(pluginID, 120) {
+		b.Audit(pluginID, "RATE_LIMIT", "i18n.getBundle")
+		return fmt.Errorf("plugin %q exceeded Host API rate limit", pluginID)
+	}
+	return nil
+}
+
 func (b *Broker) allowRate(pluginID string, limitPerSec int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -1,5 +1,7 @@
 import { Cpu, HardDrive, MemoryStick, Plus, RefreshCw, ShieldCheck, Trash } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
+import '../i18n/domains/settings.gen'
+import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
 import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib/format'
 import { AppState, Locale, StorageBreakdown, Task } from '../types'
@@ -154,7 +156,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             <div className="card-title">
               <span>{tr('storageBreakdownTitle')}</span>
               <span className="spacer" />
-              <span className="muted tnum" style={{ fontSize: 12, fontWeight: 500 }}>{formatBytes(storage.total_bytes)}</span>
+              <span className="muted tnum" style={{ fontSize: 'var(--fs-12)', fontWeight: 'var(--fw-medium)' }}>{formatBytes(storage.total_bytes, locale)}</span>
             </div>
             <div className="storage-bar" aria-hidden="true">
               {vmsPct > 0 && <div className="storage-seg-vms" style={{ width: `${vmsPct}%` }} />}
@@ -164,15 +166,15 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             <div className="storage-legend">
               <span className="storage-legend-item">
                 <span className="storage-dot storage-seg-vms" aria-hidden="true" />
-                {tr('storageVMs')} · {formatBytes(storage.vms_bytes)}
+                {tr('storageVMs')} · {formatBytes(storage.vms_bytes, locale)}
               </span>
               <span className="storage-legend-item">
                 <span className="storage-dot storage-seg-inst" aria-hidden="true" />
-                {tr('storageInstallers')} · {formatBytes(storage.installers_bytes)}
+                {tr('storageInstallers')} · {formatBytes(storage.installers_bytes, locale)}
               </span>
               <span className="storage-legend-item">
                 <span className="storage-dot storage-seg-rt" aria-hidden="true" />
-                {tr('storageRuntimes')} · {formatBytes(storage.runtimes_bytes)}
+                {tr('storageRuntimes')} · {formatBytes(storage.runtimes_bytes, locale)}
               </span>
             </div>
           </section>

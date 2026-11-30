@@ -24,8 +24,9 @@ type SidecarOptions struct {
 	Registry       *Registry
 	IdleTimeout    time.Duration // 0 = no idle shutdown
 	MemLimitBytes  uintptr       // optional Windows Job Object memory cap (L2)
-	MaxRestarts    int           // circuit breaker threshold (default 3)
+	MaxRestarts    int                                         // circuit breaker threshold (default 3)
 	ExtraHandlers  map[string]RPCRequestHandler
+	LocaleProvider func() (string, []string, map[string]string) // returns (locale, fallbackChain, mergedBundle)
 }
 
 type sidecarInstance struct {
@@ -261,11 +262,24 @@ func (s *SidecarSupervisor) spawnInstance(ctx context.Context) (*sidecarInstance
 		PluginAPI    string         `json:"pluginApi"`
 		Capabilities map[string]any `json:"capabilities"`
 	}
-	err = rpcConn.Call(initCtx, "plugin/initialize", map[string]any{
+	initParams := map[string]any{
 		"pluginId":  s.opts.PluginID,
 		"pluginApi": PluginAPIVersion,
 		"dataDir":   s.opts.DataDir,
-	}, &initResp)
+	}
+	if s.opts.LocaleProvider != nil {
+		loc, chain, bundle := s.opts.LocaleProvider()
+		if loc != "" {
+			initParams["locale"] = loc
+		}
+		if len(chain) > 0 {
+			initParams["fallbackChain"] = chain
+		}
+		if len(bundle) > 0 {
+			initParams["l10nBundle"] = bundle
+		}
+	}
+	err = rpcConn.Call(initCtx, "plugin/initialize", initParams, &initResp)
 	if err != nil {
 		s.terminateInstance(inst)
 		return nil, nil, fmt.Errorf("sidecar %s handshake failed: %w", s.opts.PluginID, err)
@@ -511,6 +525,23 @@ func (s *SidecarSupervisor) terminateInstance(inst *sidecarInstance) {
 	}
 	inst.job.Close()
 	inst.rpc.Close()
+}
+
+// NotifyIfRunning sends a fire-and-forget JSON-RPC notification only when the
+// Sidecar process is currently alive (never waking an idle Sidecar).
+func (s *SidecarSupervisor) NotifyIfRunning(method string, params any) {
+	s.mu.Lock()
+	inst := s.cur
+	s.mu.Unlock()
+	if inst == nil {
+		return
+	}
+	select {
+	case <-inst.exited:
+		return
+	default:
+	}
+	_ = inst.rpc.Notify(context.Background(), method, params)
 }
 
 // Stop terminates the Sidecar and its entire Job Object process tree cleanly.

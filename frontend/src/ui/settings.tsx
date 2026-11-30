@@ -146,7 +146,9 @@ export function Segmented<V extends string | number>({ options, value, onChange,
     e.preventDefault()
     const enabled = options.filter((o) => !o.disabled)
     const i = enabled.findIndex((o) => o.value === value)
-    const next = enabled[(i + (e.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length]
+    const isRTL = box.current ? getComputedStyle(box.current).direction === 'rtl' : false
+    const delta = (e.key === 'ArrowRight') !== isRTL ? 1 : -1
+    const next = enabled[(i + delta + enabled.length) % enabled.length]
     if (next) {
       onChange(next.value)
       requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
@@ -277,7 +279,7 @@ export const RangeField: React.FC<RangeProps> = ({ value, min, max, step = 1, un
   return (
     <div className="range-field" data-warn={over || undefined}>
       <div className="range-main">
-        <div className="range-rail-wrap">
+        <div className="range-rail-wrap" dir="ltr">
           <div className="range-rail" aria-hidden="true">
             <div className="range-track" />
             {recommend && (
