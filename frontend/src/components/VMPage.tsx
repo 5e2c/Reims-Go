@@ -160,12 +160,17 @@ export const VMPage: React.FC<Props> = ({
   const shownName = displayName || name
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
-  useEffect(() => { setEditingName(false) }, [name])
   const startRename = () => { setNameDraft(shownName); setEditingName(true) }
   // From the More menu: keep the menu from pulling focus back to its button,
-  // which would blur (and so save) the name field the moment it appears.
+  // which would blur (and so save) the name field or pop the trigger's tooltip.
   const renameFromMenu = useRef(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const moreOpenedByPointer = useRef(false)
+  const morePointerClosed = useRef(false)
+  const [sshMenuOpen, setSshMenuOpen] = useState(false)
+  const sshOpenedByPointer = useRef(false)
+  const sshPointerClosed = useRef(false)
   const saveName = async () => {
     setEditingName(false)
     let next = nameDraft.trim()
@@ -183,6 +188,12 @@ export const VMPage: React.FC<Props> = ({
   const [sshUser, setSshUser] = useState('')
   const [sshUserDialog, setSshUserDialog] = useState(false)
   const [sshUserDraft, setSshUserDraft] = useState('')
+  useEffect(() => {
+    setEditingName(false)
+    setMoreMenuOpen(false)
+    setSshMenuOpen(false)
+    setSshUserDialog(false)
+  }, [name])
   useEffect(() => {
     let live = true
     api.GetVMSSHUser(name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
@@ -337,10 +348,26 @@ export const VMPage: React.FC<Props> = ({
 
   // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
   const menu = (
-    <Menu.Root>
-      <Tip label={tr('more')}>
+    <Menu.Root
+      open={moreMenuOpen}
+      onOpenChange={(o) => {
+        if (o) morePointerClosed.current = false
+        setMoreMenuOpen(o)
+      }}
+    >
+      <Tip label={tr('more')} disabled={moreMenuOpen}>
         <Menu.Trigger asChild>
-          <button type="button" className="icon-btn" aria-label={tr('more')}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={tr('more')}
+            onPointerDown={() => { moreOpenedByPointer.current = true }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+                moreOpenedByPointer.current = false
+              }
+            }}
+          >
             <Ellipsis size={15} />
           </button>
         </Menu.Trigger>
@@ -351,11 +378,27 @@ export const VMPage: React.FC<Props> = ({
           align="end"
           sideOffset={4}
           collisionPadding={8}
+          onPointerDownCapture={(e) => {
+            if (!(e.target as HTMLElement | null)?.closest('[data-disabled]')) {
+              morePointerClosed.current = true
+            }
+          }}
+          onKeyDownCapture={() => { morePointerClosed.current = false }}
+          onPointerDownOutside={() => { morePointerClosed.current = true }}
           onCloseAutoFocus={(e) => {
-            if (!renameFromMenu.current) return
-            renameFromMenu.current = false
-            e.preventDefault()
-            nameInputRef.current?.focus()
+            if (renameFromMenu.current) {
+              renameFromMenu.current = false
+              e.preventDefault()
+              nameInputRef.current?.focus()
+              return
+            }
+            if (
+              moreOpenedByPointer.current
+              || morePointerClosed.current
+              || document.querySelector('[role="dialog"], [role="alertdialog"]')
+            ) {
+              e.preventDefault()
+            }
           }}
         >
           {running && (
@@ -841,16 +884,53 @@ export const VMPage: React.FC<Props> = ({
                     <Button icon={<Terminal size={13} aria-hidden="true" />} onClick={openSSHTerminal}>
                       {tr('sshOpenTerminal')}
                     </Button>
-                    <Menu.Root>
-                      <Tip label={tr('sshMore')}>
+                    <Menu.Root
+                      open={sshMenuOpen}
+                      onOpenChange={(o) => {
+                        if (o) sshPointerClosed.current = false
+                        setSshMenuOpen(o)
+                      }}
+                    >
+                      <Tip label={tr('sshMore')} disabled={sshMenuOpen}>
                         <Menu.Trigger asChild>
-                          <button type="button" className="icon-btn sm" aria-label={tr('sshMore')}>
+                          <button
+                            type="button"
+                            className="icon-btn sm"
+                            aria-label={tr('sshMore')}
+                            onPointerDown={() => { sshOpenedByPointer.current = true }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+                                sshOpenedByPointer.current = false
+                              }
+                            }}
+                          >
                             <Ellipsis size={14} />
                           </button>
                         </Menu.Trigger>
                       </Tip>
                       <Menu.Portal>
-                        <Menu.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
+                        <Menu.Content
+                          className="menu"
+                          align="end"
+                          sideOffset={4}
+                          collisionPadding={8}
+                          onPointerDownCapture={(e) => {
+                            if (!(e.target as HTMLElement | null)?.closest('[data-disabled]')) {
+                              sshPointerClosed.current = true
+                            }
+                          }}
+                          onKeyDownCapture={() => { sshPointerClosed.current = false }}
+                          onPointerDownOutside={() => { sshPointerClosed.current = true }}
+                          onCloseAutoFocus={(e) => {
+                            if (
+                              sshOpenedByPointer.current
+                              || sshPointerClosed.current
+                              || document.querySelector('[role="dialog"], [role="alertdialog"]')
+                            ) {
+                              e.preventDefault()
+                            }
+                          }}
+                        >
                           <Menu.Item className="menu-item" onSelect={writeSSHConfig}>
                             <FileCode2 size={14} /> {tr('sshWriteConfig')}
                           </Menu.Item>

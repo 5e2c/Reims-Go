@@ -23,10 +23,21 @@ export const Modal: React.FC<Props> = ({ title, subtitle, closeLabel, dismissabl
       <RDialog.Content
         className={className ? `dialog ${className}` : 'dialog'}
         onInteractOutside={(e) => e.preventDefault()}
-        // Focus the first form field rather than ✕, so the close tooltip doesn't pop on open.
+        // Focus the first enabled form field, or the dialog container itself when there is
+        // none, so the top-right ✕ close button's tooltip never pops on open.
         onOpenAutoFocus={(e) => {
-          const first = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('input, select, textarea')
-          if (first) { e.preventDefault(); first.focus() }
+          const root = e.currentTarget as HTMLElement | null
+          if (!root) return
+          e.preventDefault()
+          const first = root.querySelector<HTMLElement>(
+            'input:not(:disabled):not([type="hidden"]):not([type="radio"]:not(:checked)), select:not(:disabled), textarea:not(:disabled)',
+          )
+          if (first) {
+            first.focus({ preventScroll: true })
+          }
+          if (!root.contains(document.activeElement)) {
+            root.focus({ preventScroll: true })
+          }
         }}
       >
         <div className="dialog-head">

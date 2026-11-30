@@ -1,6 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, PanelLeft } from 'lucide-react'
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
@@ -9,6 +9,11 @@ import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PLUGINS_ID, SETTINGS_ID } from './Sid
 import { VMAction } from './VMPage'
 
 export const REPO_URL = 'https://github.com/Nwflower/Reims-Go'
+
+const MENU_IDS = ['vm', 'view', 'help'] as const
+type MenuId = (typeof MENU_IDS)[number]
+
+const HOVER_CLICK_GUARD_MS = 300
 
 interface Props {
   locale: Locale
@@ -42,7 +47,17 @@ export const TitleMenus: React.FC<Props> = ({
   vm, onNewVM, onVMAction, onVMSettings, onVMDelete, onNavigate, onOpenURL, appVersion,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const [open, setOpen] = useState<string | null>(null)
+  const [menuState, setMenuState] = useState<{ id: MenuId | null; switched: boolean }>({ id: null, switched: false })
+  const openRef = useRef<MenuId | null>(null)
+  const navRef = useRef<HTMLElement>(null)
+  const hoverOpenedRef = useRef<{ id: MenuId; at: number } | null>(null)
+  const openedByPointerRef = useRef(false)
+  const pointerClosedRef = useRef(false)
+
+  const setActiveMenu = (next: MenuId | null, switched: boolean) => {
+    openRef.current = next
+    setMenuState({ id: next, switched })
+  }
 
   const running = vm?.state === 'running'
   const stopped = vm?.state === 'stopped'
@@ -64,19 +79,111 @@ export const TitleMenus: React.FC<Props> = ({
   )
 
   // `indented`: the menu has check marks, so every row shares their indent.
-  const menu = (id: string, label: string, content: React.ReactNode, indented = false) => (
-    <Menu.Root modal={false} open={open === id} onOpenChange={(o) => setOpen(o ? id : null)}>
+  const menu = (id: MenuId, label: string, content: React.ReactNode, indented = false) => (
+    <Menu.Root
+      modal={false}
+      open={menuState.id === id}
+      onOpenChange={(o) => {
+        if (o) {
+          hoverOpenedRef.current = null
+          pointerClosedRef.current = false
+          setActiveMenu(id, openRef.current !== null && openRef.current !== id)
+        } else if (openRef.current === id) {
+          hoverOpenedRef.current = null
+          setActiveMenu(null, false)
+        }
+      }}
+    >
       <Menu.Trigger asChild>
         <button
           type="button"
           className="titlebar-menu"
-          onPointerEnter={() => { if (open && open !== id) setOpen(id) }}
+          onPointerEnter={(e) => {
+            if (e.pointerType !== 'mouse') return
+            if (openRef.current && openRef.current !== id) {
+              openedByPointerRef.current = true
+              pointerClosedRef.current = false
+              hoverOpenedRef.current = { id, at: performance.now() }
+              setActiveMenu(id, true)
+            }
+          }}
+          onPointerDown={(e) => {
+            if (e.button === 0 && !e.ctrlKey) {
+              openedByPointerRef.current = true
+            }
+            const h = hoverOpenedRef.current
+            if (
+              e.pointerType === 'mouse'
+              && e.button === 0
+              && !e.ctrlKey
+              && openRef.current === id
+              && h
+              && h.id === id
+              && performance.now() - h.at < HOVER_CLICK_GUARD_MS
+            ) {
+              hoverOpenedRef.current = null
+              e.preventDefault()
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+              openedByPointerRef.current = false
+            }
+          }}
         >
           {label}
         </button>
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content className={`menu titlebar-menu-content${indented ? ' menu-indented' : ''}`} align="start" sideOffset={4} collisionPadding={8}>
+        <Menu.Content
+          className={`menu titlebar-menu-content${indented ? ' menu-indented' : ''}`}
+          data-menubar-switch={menuState.id === id && menuState.switched ? 'true' : undefined}
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          onPointerDownCapture={(e) => {
+            if (!(e.target as HTMLElement | null)?.closest('[data-disabled]')) {
+              pointerClosedRef.current = true
+            }
+          }}
+          onKeyDownCapture={() => {
+            pointerClosedRef.current = false
+          }}
+          onPointerDownOutside={(e) => {
+            const target = e.target as Node | null
+            if (target && navRef.current?.contains(target)) {
+              e.preventDefault()
+              return
+            }
+            pointerClosedRef.current = true
+          }}
+          onCloseAutoFocus={(e) => {
+            // Prevent Radix's deferred setTimeout(0) focus restoration from pulling focus
+            // back to the old trigger when switching to a sibling menu (which triggers
+            // onFocusOutside on the newly opened menu), when closed via pointer, or when
+            // an item opens a modal dialog.
+            if (
+              openRef.current !== null
+              || openedByPointerRef.current
+              || pointerClosedRef.current
+              || document.querySelector('[role="dialog"], [role="alertdialog"]')
+            ) {
+              e.preventDefault()
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+            e.preventDefault()
+            const isRTL = navRef.current ? getComputedStyle(navRef.current).direction === 'rtl' : false
+            const delta = (e.key === 'ArrowRight') !== isRTL ? 1 : -1
+            const idx = MENU_IDS.indexOf(id)
+            const nextId = MENU_IDS[(idx + delta + MENU_IDS.length) % MENU_IDS.length]
+            hoverOpenedRef.current = null
+            openedByPointerRef.current = false
+            pointerClosedRef.current = false
+            setActiveMenu(nextId, true)
+          }}
+        >
           {content}
         </Menu.Content>
       </Menu.Portal>
@@ -85,7 +192,7 @@ export const TitleMenus: React.FC<Props> = ({
 
   return (
     <div className="titlebar-left" onDoubleClick={(e) => e.stopPropagation()}>
-      <Tip label={tr(sidebarOpen ? 'hideSidebar' : 'showSidebar')} shortcut="Ctrl+B">
+      <Tip label={tr(sidebarOpen ? 'hideSidebar' : 'showSidebar')} shortcut="Ctrl+B" disabled={menuState.id !== null}>
         <button
           type="button"
           className="titlebar-icon"
@@ -96,7 +203,7 @@ export const TitleMenus: React.FC<Props> = ({
           <PanelLeft size={16} aria-hidden="true" />
         </button>
       </Tip>
-      <nav className="titlebar-menus" aria-label={tr('menuBar')}>
+      <nav ref={navRef} className="titlebar-menus" aria-label={tr('menuBar')}>
         {menu('vm', tr('menuVM'), (
           <>
             {item(tr('newVMEllipsis'), onNewVM, { shortcut: 'Ctrl+N' })}

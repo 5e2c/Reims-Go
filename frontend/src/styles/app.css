@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 h1, h2, h3, p { margin: 0; }
 
 :focus { outline: none; }
-:focus-visible { box-shadow: var(--focus-ring); border-radius: var(--r-md); }
+:focus-visible:not(.dialog):not(.menu) { box-shadow: var(--focus-ring); border-radius: var(--r-md); }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -80,8 +80,8 @@ h1, h2, h3, p { margin: 0; }
 }
 .titlebar-right { display: flex; align-items: center; height: 100%; gap: var(--sp-1); --wails-draggable: no-drag; }
 
-/* Left of the title bar: sidebar toggle + a small menu bar. Only the controls
-   opt out of window dragging; the gaps between them still move the window. */
+/* Left of the title bar: sidebar toggle + a small menu bar. Controls and the
+   menu bar group opt out of window dragging so sweeping across menus stays smooth. */
 .titlebar-left { display: flex; align-items: center; gap: 2px; height: 100%; margin-left: calc(var(--sp-2) * -1); }
 .titlebar-icon, .titlebar-menu {
   --wails-draggable: no-drag;
@@ -94,7 +94,7 @@ h1, h2, h3, p { margin: 0; }
 .titlebar-icon:hover, .titlebar-menu:hover { background: var(--surface-hover); color: var(--text); }
 .titlebar-menu[data-state="open"] { background: var(--surface-active); color: var(--text); }
 .titlebar-icon:active, .titlebar-menu:active { transform: scale(0.96); }
-.titlebar-menus { display: flex; align-items: center; gap: 2px; }
+.titlebar-menus { display: flex; align-items: center; gap: 2px; --wails-draggable: no-drag; }
 .titlebar-menu-content { min-width: 220px; }
 
 /* Menu rows with a trailing shortcut, check marks and group labels. */
@@ -1312,6 +1312,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .overlay { animation: fade-in var(--dur) var(--ease-out) both; }
 .dialog { animation: pop-in var(--dur-modal) var(--ease-out) both; }
 .menu { transform-origin: var(--radix-dropdown-menu-content-transform-origin, top); animation: menu-in 160ms var(--ease-out) both; }
+.menu[data-menubar-switch="true"] { animation: none; }
 .tooltip { animation: tip-in 125ms var(--ease-out) both; }
 .tooltip[data-state="instant-open"] { animation-duration: 0ms; }
 .pane-anim { display: flex; flex-direction: column; gap: 20px; animation: rise-in var(--dur) var(--ease-out) both; }
@@ -1818,6 +1819,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
    cannot override them even with !important (§5.1, B7/M15). */
 @layer host-guard {
   .rg-p-titlebar { --wails-draggable: drag !important; }
-  :focus-visible { box-shadow: var(--focus-ring) !important; }
+  :focus-visible:not(.dialog):not(.menu) { box-shadow: var(--focus-ring) !important; }
   .icon-btn, .win-btn { min-width: 28px !important; min-height: 28px !important; }
 }

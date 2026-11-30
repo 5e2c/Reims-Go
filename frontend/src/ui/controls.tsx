@@ -10,21 +10,28 @@ interface TipProps {
   label: string
   shortcut?: string
   side?: 'top' | 'bottom' | 'left' | 'right'
+  disabled?: boolean
   children: React.ReactElement
 }
 
 /** Tooltip around a single focusable child. */
-export const Tip: React.FC<TipProps> = ({ label, shortcut, side = 'bottom', children }) => (
-  <RTooltip.Root>
-    <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
-    <RTooltip.Portal>
-      <RTooltip.Content className="tooltip" side={side} sideOffset={6} collisionPadding={8}>
-        {label}
-        {shortcut && <kbd>{shortcut}</kbd>}
-      </RTooltip.Content>
-    </RTooltip.Portal>
-  </RTooltip.Root>
-)
+export const Tip: React.FC<TipProps> = ({ label, shortcut, side = 'bottom', disabled, children }) => {
+  const [open, setOpen] = React.useState(false)
+  React.useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
+  return (
+    <RTooltip.Root open={disabled ? false : open} onOpenChange={(next) => setOpen(disabled ? false : next)}>
+      <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
+      <RTooltip.Portal>
+        <RTooltip.Content className="tooltip" side={side} sideOffset={6} collisionPadding={8}>
+          {label}
+          {shortcut && <kbd>{shortcut}</kbd>}
+        </RTooltip.Content>
+      </RTooltip.Portal>
+    </RTooltip.Root>
+  )
+}
 
 type ButtonVariant = 'secondary' | 'primary' | 'danger' | 'ghost'
 

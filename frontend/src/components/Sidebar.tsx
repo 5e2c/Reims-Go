@@ -46,6 +46,7 @@ export const Sidebar: React.FC<Props> = ({
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
+  const ctxOpenedByPointerRef = useRef(false)
   const ids = [...vms.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
@@ -129,9 +130,26 @@ export const Sidebar: React.FC<Props> = ({
             if (!onVMContextAction) return trigger
             return (
               <Ctx.Root key={vm.name}>
-                <Ctx.Trigger asChild>{trigger}</Ctx.Trigger>
+                <Ctx.Trigger
+                  asChild
+                  onContextMenu={(e) => {
+                    ctxOpenedByPointerRef.current = e.button === 2 && (e.clientX !== 0 || e.clientY !== 0)
+                  }}
+                >
+                  {trigger}
+                </Ctx.Trigger>
                 <Ctx.Portal>
-                  <Ctx.Content className="menu">
+                  <Ctx.Content
+                    className="menu"
+                    onCloseAutoFocus={(e) => {
+                      if (
+                        ctxOpenedByPointerRef.current
+                        || document.querySelector('[role="dialog"], [role="alertdialog"]')
+                      ) {
+                        e.preventDefault()
+                      }
+                    }}
+                  >
                     {stopped && (
                       <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'start')}>
                         <Play size={14} /> {tr('start')}
