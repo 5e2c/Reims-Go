@@ -284,6 +284,10 @@ func (d *ReimsMacOSDriver) InvokeAction(ctx context.Context, vmName, action stri
 			return nil, fmt.Errorf("insert requires a non-empty path")
 		}
 		return nil, c.Insert(ctx, vmName, path, io.Discard, io.Discard)
+	case "enter_recovery":
+		return d.enterRecovery(ctx, vmName)
+	case "finish_install":
+		return d.finishInstall(ctx, vmName)
 	case "upgrade_nvme":
 		det, err := c.Show(ctx, vmName)
 		if err != nil {

@@ -16,6 +16,8 @@ type appSecondDriver struct {
 	id                           string
 	vms                          []driver.VMInfo
 	starts, stops, deletes, sets int
+	actions                      []string
+	actionResults                map[string]any
 }
 
 func (d *appSecondDriver) ID() string                                    { return d.id }
@@ -58,6 +60,10 @@ func (d *appSecondDriver) Stop(context.Context, string, bool, io.Writer, io.Writ
 func (d *appSecondDriver) Delete(context.Context, string, bool, io.Writer, io.Writer) error {
 	d.deletes++
 	return nil
+}
+func (d *appSecondDriver) InvokeAction(_ context.Context, _ string, action string, _ map[string]any) (any, error) {
+	d.actions = append(d.actions, action)
+	return d.actionResults[action], nil
 }
 
 func TestAppSecondDriverUserEntry(t *testing.T) {
@@ -103,5 +109,38 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	}
 	if drv.starts != 3 || drv.stops != 2 || drv.deletes != 1 || drv.sets != 1 {
 		t.Fatalf("starts=%d stops=%d deletes=%d", drv.starts, drv.stops, drv.deletes)
+	}
+}
+
+func TestAppRecoveryActionsUseLifecycle(t *testing.T) {
+	const driverID = driver.BuiltinReimsMacOSDriverID
+	drv := &appSecondDriver{id: driverID, vms: []driver.VMInfo{{Name: "ubuntu", DriverID: driverID, Directory: t.TempDir(), State: "running"}}, actionResults: map[string]any{
+		"enter_recovery": map[string]any{"running": true, "scheduled": true},
+		"finish_install": map[string]any{"running": true, "installer_ejected": true, "network_enabled": true, "upgraded_nvme": true, "disk_controller_from": "ahci", "recovery_pending": true},
+	}}
+	reg := plugin.NewRegistry(nil)
+	if err := reg.Register(plugin.PluginDef{Manifest: plugin.Manifest{ID: "test.recovery", Version: "1.0.0"}, Source: plugin.SourceBuiltin, Desired: true, Activate: func(_ context.Context, sc *plugin.Scope) error {
+		reg.RegisterGuestDriver(sc, driverID, drv)
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	reg.Reconcile(context.Background())
+	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil), transitions: map[string]string{}, pendingChanges: map[string][]PendingChange{}}
+	if err := a.EnterRecovery("ubuntu"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.pendingChanges[vmKey("ubuntu")]; len(got) != 1 || got[0].Field != "recovery" {
+		t.Fatalf("enter pending = %+v", got)
+	}
+	a.pendingChanges = map[string][]PendingChange{}
+	if err := a.FinishInstall("ubuntu"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.pendingChanges[vmKey("ubuntu")]; len(got) != 4 {
+		t.Fatalf("finish pending = %+v", got)
+	}
+	if len(drv.actions) != 2 || drv.actions[0] != "enter_recovery" || drv.actions[1] != "finish_install" {
+		t.Fatalf("actions = %v", drv.actions)
 	}
 }

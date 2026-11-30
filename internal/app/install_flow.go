@@ -73,11 +73,42 @@ func (a *App) isVMRunning(ctx context.Context, c *reims.Client, name string, d r
 	return false
 }
 
+// EnterRecovery routes the macOS recovery action through the lifecycle service.
+// The legacy path remains available for minimal embedding without a plugin manager.
+func (a *App) EnterRecovery(name string) error {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.enterRecoveryLegacy(name)
+	}
+	raw, err := svc.InvokeAction(context.Background(), driver.NewVMRef("", name), "enter_recovery", nil)
+	if err != nil {
+		return err
+	}
+	result, _ := raw.(map[string]any)
+	running, _ := result["running"].(bool)
+	if running {
+		scheduled, _ := result["scheduled"].(bool)
+		if scheduled {
+			a.mu.Lock()
+			a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{Field: "recovery", From: "off", To: "on"})
+			a.mu.Unlock()
+		}
+		a.emitVMLog(name, "Recovery mode scheduled for "+name+": OpenCore boot picker will open on next start")
+	} else {
+		a.emitVMLog(name, "Recovery mode enabled for "+name+" (pick Recovery in OpenCore boot menu)")
+	}
+	a.wakePoll()
+	a.emitLifecycleStateChanged()
+	return nil
+}
+
 // EnterRecovery enables OpenCore's boot picker (--boot-selection=true) so the
 // VM can boot macOS's built-in Recovery volume without needing an external
 // installer image (upstream reims-util 7867384 sets HideAuxiliary=false).
 // If the VM is running, the change is queued for the next start/restart.
-func (a *App) EnterRecovery(name string) error {
+func (a *App) enterRecoveryLegacy(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -234,10 +265,55 @@ func (a *App) DownloadAndAttachOnlineRecovery(name, version string) (string, err
 	return id, nil
 }
 
+// FinishInstall exits recovery through the owning driver and mirrors deferred
+// changes into the existing App pending-change model.
+func (a *App) FinishInstall(name string) error {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		return a.finishInstallLegacy(name)
+	}
+	raw, err := svc.InvokeAction(context.Background(), driver.NewVMRef("", name), "finish_install", nil)
+	if err != nil {
+		return err
+	}
+	result, _ := raw.(map[string]any)
+	running, _ := result["running"].(bool)
+	if running {
+		var diffs []PendingChange
+		if value, _ := result["installer_ejected"].(bool); value {
+			diffs = append(diffs, PendingChange{Field: "installer", From: "attached", To: "ejected"})
+		}
+		if value, _ := result["network_enabled"].(bool); value {
+			diffs = append(diffs, PendingChange{Field: "network", From: "off", To: "on"})
+		}
+		if value, _ := result["upgraded_nvme"].(bool); value {
+			from, _ := result["disk_controller_from"].(string)
+			if from == "" {
+				from = "ahci"
+			}
+			diffs = append(diffs, PendingChange{Field: "disk_controller", From: from, To: "nvme"})
+		}
+		if value, _ := result["recovery_pending"].(bool); value {
+			diffs = append(diffs, PendingChange{Field: "recovery", From: "on", To: "off"})
+		}
+		if len(diffs) > 0 {
+			a.mu.Lock()
+			a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], diffs...)
+			a.mu.Unlock()
+		}
+	}
+	a.emitVMLog(name, "Exited recovery mode")
+	a.wakePoll()
+	a.emitLifecycleStateChanged()
+	return nil
+}
+
 // FinishInstall exits recovery mode: ejects any attached installer, removes
 // REIMSHELP, enables the network if off, and restores OpenCore direct boot
 // (--boot-selection=false) if recovery mode enabled the boot picker.
-func (a *App) FinishInstall(name string) error {
+func (a *App) finishInstallLegacy(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
