@@ -173,3 +173,23 @@ func TestParseShowNonDefaultLines(t *testing.T) {
 		t.Errorf("reims-vgpu / 30 s parsed as %q / %d", d.Graphics, d.StopTimeout)
 	}
 }
+
+func TestFixedDriverStoreICDShowAndSetArgs(t *testing.T) {
+	for _, path := range []string{
+		"C:\\Windows\\System32\\DriverStore\\FileRepository\\iigd_dch.inf_amd64_010a7b33a54cb65d\\igvk64.json",
+		"C:\\Windows\\System32\\DriverStore\\FileRepository\\nv_dispig.inf_amd64_b45678ef\\ICD manifests\\nv-vk64.json",
+	} {
+		t.Run(path, func(t *testing.T) {
+			const name = "m0"
+			detail := ParseShow(name, name+"\n  state  stopped\n  graphics  reims-vgpu\n  gpu  "+path+"\n")
+			if detail.GPU != path || detail.Graphics != "reims-vgpu" || detail.State != "stopped" {
+				t.Fatalf("unexpected VM detail: %+v", detail)
+			}
+			args, err := BuildSetArgs(SetOpts{Name: name, GPU: detail.GPU})
+			want := []string{"set", name, "--gpu", path}
+			if err != nil || !reflect.DeepEqual(args, want) {
+				t.Fatalf("BuildSetArgs() = %q, %v, want %q, nil", args, err, want)
+			}
+		})
+	}
+}

@@ -29,6 +29,11 @@ func Inspect(dataRoot string) Report {
 	}
 }
 
+// ProbeVulkanGPUs returns no adapters on hosts without Windows Vulkan probing.
+func ProbeVulkanGPUs() []GPUInfo {
+	return nil
+}
+
 func PinProcessToPCores(pid uint32, mask uint64) error {
 	return SetProcessAffinityMask(pid, mask)
 }
