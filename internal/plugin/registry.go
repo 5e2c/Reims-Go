@@ -1024,6 +1024,29 @@ func (r *Registry) DeclaredDriverIDs(pluginID string) []string {
 	return out
 }
 
+// DeclaredVMRoots returns VM root declarations from every registered plugin,
+// including disabled ones, so their VMs remain visible as driver_unavailable.
+func (r *Registry) DeclaredVMRoots() map[string][]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := map[string][]string{}
+	seen := map[string]bool{}
+	for _, e := range r.entries {
+		for _, gd := range e.def.Manifest.Contributes.GuestDrivers {
+			for _, root := range gd.VMRoots {
+				root = strings.TrimSpace(root)
+				key := gd.ID + "\x00" + root
+				if gd.ID == "" || root == "" || seen[key] {
+					continue
+				}
+				seen[key] = true
+				out[gd.ID] = append(out[gd.ID], root)
+			}
+		}
+	}
+	return out
+}
+
 func (r *Registry) RegisterCommand(sc *Scope, contrib CommandContribution, handler CommandHandler) {
 	if contrib.ID == "" || handler == nil {
 		return

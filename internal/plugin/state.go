@@ -31,7 +31,7 @@ type PluginRecord struct {
 	ApprovedEntryHash   string                       `json:"approved_entry_hash,omitempty"`
 	BlockingGuardOK     bool                         `json:"blocking_guard_ok,omitempty"`
 	AppSettings         map[string]any               `json:"app_settings,omitempty"`
-	VMSettings          map[string]map[string]any    `json:"vm_settings,omitempty"` // vmName -> key -> val
+	VMSettings          map[string]map[string]any    `json:"vm_settings,omitempty"` // driver.VMRef.Key() -> key -> val
 	InstalledVersions   []string                     `json:"installed_versions,omitempty"`
 	UpdatedAt           time.Time                    `json:"updated_at,omitempty"`
 }

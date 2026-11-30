@@ -42,10 +42,11 @@ func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 }
 
 type VMListItem struct {
-	Name  string `json:"name"`
-	Dir   string `json:"dir"`
-	PID   *int   `json:"pid"`
-	State string `json:"state"`
+	Name     string `json:"name"`
+	DriverID string `json:"driver_id,omitempty"` // owning driver, filled by the App composition root
+	Dir      string `json:"dir"`
+	PID      *int   `json:"pid"`
+	State    string `json:"state"`
 }
 
 type VMDetail struct {

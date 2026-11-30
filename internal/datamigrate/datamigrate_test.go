@@ -48,7 +48,7 @@ func TestRunStampsAndMarksLegacyVMs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.From != 0 || res.To != CurrentVersion || !reflect.DeepEqual(res.Applied, []string{"vm-owner-markers", "guest-macos-plugin"}) {
+	if res.From != 0 || res.To != CurrentVersion || !reflect.DeepEqual(res.Applied, []string{"vm-owner-markers", "guest-macos-plugin", "vmref-plugin-settings"}) {
 		t.Fatalf("result = %+v", res)
 	}
 	if got := marker(t, legacy); got != driver.BuiltinReimsMacOSDriverID {

@@ -477,7 +477,11 @@ func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.List(ctx)
+	vms, err := c.List(ctx)
+	for i := range vms {
+		vms[i].DriverID = driver.BuiltinReimsMacOSDriverID
+	}
+	return vms, err
 }
 
 // qemuImage is the executable reims-ctl reports as a running VM's PID.

@@ -118,7 +118,7 @@ flowchart TB
 - 数据目录由更新版本写入、版本戳无法解析、迁移失败或另一进程长时间持锁时，以只读模式打开，不创建或修改任何文件（包括锁文件）：GUI 不启动插件、不轮询虚拟机，以只读界面代替工作台；CLI 只放行 `version`、`help` 与 `doctor`。版本戳损坏时可由用户显式修复，从 v0 重新执行全部步骤。
 - 首次设置选定目录之前，宿主不写入默认建议目录：不迁移、不启动插件、不轮询，界面中的选择只保存在内存里，由 `CompleteSetup` 写入选定的目录。
 - 只有删除很老的迁移步骤之后，才需要「最低迁移版本」：新版本根据 `data_version` 判断，并提示先安装某个中间版本。这个判断看的是数据本身，所以直接下载新版本运行也会生效。
-- 现有步骤：v1 为 reims-ctl 管理的每台 VM（目录含 `vm.toml`）补写驱动归属标记，见 [plugin-architecture.md](plugin-architecture.md) 的「VM 归属」；v2 把旧 macOS 内置插件的设置、启停状态与已知参数账本条目迁入 `builtin.guest.macos`，其他插件与宿主参数不动。
+- 现有步骤：v1 为 reims-ctl 管理的每台 VM（目录含 `vm.toml`）补写驱动归属标记，见 [plugin-architecture.md](plugin-architecture.md) 的「VM 归属」；v2 把旧 macOS 内置插件的设置、启停状态与已知参数账本条目迁入 `builtin.guest.macos`，其他插件与宿主参数不动；v3 把按 VM 的插件设置键改为 `driverID:vmName`，旧键全部归属 `builtin.driver.reims-macos`，已限定的新键优先。
 
 ### 4.8 macOS 代码边界
 - macOS 专属代码集中在 `internal/macos/` 与 `frontend/src/macos/`，最终作为独立插件移出本仓库；宿主只应经驱动层（`driver.Router`）与宿主服务使用它。

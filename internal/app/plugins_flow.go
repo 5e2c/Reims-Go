@@ -89,11 +89,10 @@ func (a *App) initPlugins() {
 	}
 
 	kindReg := rt.NewKindRegistry()
-	drvRouter := driver.NewRouter(mgr.Registry(), func() string {
+	drvRouter := driver.NewRouterWithDataRoot(mgr.Registry(), func() string {
 		a.mu.Lock()
-		dir := filepath.Join(a.cfg.XDGDataDir(), "reims-ctl", "vms")
-		a.mu.Unlock()
-		return dir
+		defer a.mu.Unlock()
+		return a.cfg.DataRoot
 	})
 
 	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
@@ -374,8 +373,13 @@ func (a *App) syncInputFilters() {
 		if len(vmNames) == 0 {
 			continue
 		}
-		for _, vmName := range vmNames {
-			vals := mgr.GetSettings(flt.PluginID, vmName, false)
+		for _, vmKey := range vmNames {
+			ref, ok := driver.ParseVMRef(vmKey)
+			if !ok {
+				ref = driver.NewVMRef("", vmKey)
+			}
+			vmName := ref.Name
+			vals := mgr.GetSettings(flt.PluginID, vmKey, false)
 			vert := true
 			if flt.VertKey != "" {
 				if v, ok := vals[flt.VertKey].(bool); ok {
@@ -397,7 +401,7 @@ func (a *App) syncInputFilters() {
 				axis = ""
 			}
 			rules = append(rules, host.InputFilterRule{
-				ID:         flt.ID + ":" + vmName,
+				ID:         flt.ID + ":" + ref.Key(),
 				PluginID:   flt.PluginID,
 				Event:      flt.Event,
 				Axis:       axis,
@@ -425,9 +429,13 @@ func (a *App) syncClipboardPolicies() {
 	}
 	globalVals := mgr.GetSettings(builtin.IDClipboard, "", false)
 	gt.SetGlobalClipboardPolicy(clipboardPolicyFromMap(globalVals))
-	for vmName, vmVals := range mgr.SavedVMSettingsForPlugin(builtin.IDClipboard) {
+	for vmKey, vmVals := range mgr.SavedVMSettingsForPlugin(builtin.IDClipboard) {
+		ref, ok := driver.ParseVMRef(vmKey)
+		if !ok {
+			ref = driver.NewVMRef("", vmKey)
+		}
 		pol := clipboardPolicyFromMap(vmVals)
-		gt.SetVMClipboardPolicy(vmName, &pol)
+		gt.SetVMClipboardPolicy(ref.Name, &pol)
 	}
 }
 
@@ -444,7 +452,11 @@ func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
 			if vmName == "" {
 				gt.SetGlobalClipboardPolicy(pol)
 			} else {
-				gt.SetVMClipboardPolicy(vmName, &pol)
+				ref, ok := driver.ParseVMRef(vmName)
+				if !ok {
+					ref = driver.NewVMRef("", vmName)
+				}
+				gt.SetVMClipboardPolicy(ref.Name, &pol)
 			}
 		}
 	}
@@ -623,34 +635,34 @@ func (a *App) RemovePlugin(id string, purgeData bool) error {
 	return mgr.Remove(context.Background(), id, purgeData)
 }
 
-func (a *App) GetPluginSettings(pluginID, vmName string) map[string]any {
+func (a *App) GetPluginSettings(pluginID, vmKey string) map[string]any {
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.mu.Unlock()
 	if mgr == nil {
 		return map[string]any{}
 	}
-	return mgr.GetSettings(pluginID, vmName, true)
+	return mgr.GetSettings(pluginID, vmKey, true)
 }
 
-func (a *App) SetPluginSettings(pluginID, vmName string, values map[string]any) error {
+func (a *App) SetPluginSettings(pluginID, vmKey string, values map[string]any) error {
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.mu.Unlock()
 	if mgr == nil {
 		return errors.New("plugin manager not initialized")
 	}
-	return mgr.SetSettings(pluginID, vmName, values)
+	return mgr.SetSettings(pluginID, vmKey, values)
 }
 
-func (a *App) GetVMPluginSettings(vmName string) map[string]map[string]any {
+func (a *App) GetVMPluginSettings(vmKey string) map[string]map[string]any {
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.mu.Unlock()
 	if mgr == nil {
 		return map[string]map[string]any{}
 	}
-	return mgr.GetAllVMSettings(vmName)
+	return mgr.GetAllVMSettings(vmKey)
 }
 
 func (a *App) GetPluginUIContributions() PluginUIContributions {

@@ -1224,6 +1224,7 @@ export const App: React.FC = () => {
           <SettingsModal
             locale={locale}
             detail={detail}
+            driverID={selectedVM?.driver_id ?? ''}
             stats={latestVMStats(detail.name)}
             host={state.host}
             optimizations={state.optimizations}

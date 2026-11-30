@@ -36,7 +36,7 @@ func TestV1ToV2GuestPluginMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.From != 1 || res.To != 2 {
+	if res.From != 1 || res.To != CurrentVersion {
 		t.Fatalf("result = %+v", res)
 	}
 	st := plugin.ReadState(root)

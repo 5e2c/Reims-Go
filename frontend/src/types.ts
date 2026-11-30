@@ -48,6 +48,7 @@ export type RemoteRuntime = Model<runtime.Remote> & {
 }
 
 export type VMListItem = Model<reims.VMListItem> & {
+  driver_id?: string
   state: 'running' | 'stopped' | 'broken'
 }
 

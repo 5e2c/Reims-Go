@@ -105,6 +105,7 @@ func Definition(ver string, cb builtin.HostCallbacks, desired bool) plugin.Plugi
 				RuntimeKind:     rt.DefaultKind,
 				RuntimeAPIRange: "^1.0.0",
 				Capabilities:    macosdriver.ReimsMacOSCapabilities,
+				VMRoots:         []string{"data/reims-ctl/vms"},
 			}}},
 			Settings: &plugin.SettingsSchema{
 				Title: plugin.LocalizedText{ZhCN: "macOS 虚拟机", EnUS: "macOS VMs"},

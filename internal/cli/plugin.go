@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
@@ -47,9 +46,7 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 			fmt.Fprintf(os.Stderr, "[%s] %s\n", source, line)
 		},
 	}
-	router := driver.NewRouter(mgr.Registry(), func() string {
-		return filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms")
-	})
+	router := driver.NewRouterWithDataRoot(mgr.Registry(), func() string { return cfg.DataRoot })
 	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
 		seen := map[string]bool{}
 		candidates := append([]string{pluginID}, mgr.Registry().DeclaredDriverIDs(pluginID)...)
