@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"

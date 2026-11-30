@@ -60,16 +60,18 @@ flowchart TB
 | `internal/runtime` | 便携运行时拉取（GitHub Releases）、原子解压、多版本切换与子进程环境变量构造 |
 | `internal/fetch` | 发布附件下载：HTTP `Range` 续传与按发布页 `SHA256SUMS.txt` 强制校验，运行时安装与应用内更新共用 |
 | `internal/selfupdate` | 应用内更新：把已校验的新版 `reims-go.exe` 换入运行中程序的位置、重新拉起与残留清理 |
-| `internal/installer` | 包装 `reims-util --json` 实现 macOS 离线安装包查询、宿主机直连下载、断点续传、互斥锁保护与缓存清理 |
-| `internal/driver/reims` | `reims-ctl` 与 `qemu-img` 受控子进程包装、输出解析、快照/派生/导入操作、日志与配置脱敏 |
+| `internal/macos/installer` | 包装 `reims-util --json` 实现 macOS 离线安装包查询、宿主机直连下载、断点续传、互斥锁保护与缓存清理 |
+| `internal/macos/reims` | `reims-ctl` 与 `qemu-img` 受控子进程包装、输出解析、快照/派生/导入操作、日志与配置脱敏 |
+| `internal/macos/macosdriver` | 把 `internal/macos/reims` 适配为通用 `driver.Driver`（内置驱动 `builtin.driver.reims-macos`） |
+| `internal/macos/installguide` | 虚拟机窗口旁的 macOS 安装与恢复分步引导（Win32 浮层） |
 | `internal/qmp` | QMP 客户端：键盘键入、截屏与 Win10 冷重启监视 |
 | `internal/guesttools` | 本地回环鉴权 HTTP/WebDAV 服务：图文双向剪贴板、共享目录、Windows 盘符只读共享、防休眠开关与 `REIMSTOOLS` 辅助盘生成 |
-| `internal/opencore` | 改写 OpenCore 镜像中的 `prev-lang:kbd`，实现系统外预设 macOS 语言 |
+| `internal/macos/opencore` | 改写 OpenCore 镜像中的 `prev-lang:kbd`，实现系统外预设 macOS 语言 |
 | `internal/netproxy` | 统一 HTTP Transport：优先环境变量代理，回退读取 Windows 系统代理配置 |
 | `locales/`、`cmd/i18ngen` | 单一事实源分域 JSON 词表（含译者上下文 `$comment` 与 Apple macOS 官方多语种词汇表）及编译期前后端字典代码生成器 |
 | `internal/config`、`internal/i18n` | 应用配置持久化（`reims-go.json`）、轻量 ICU 格式化引擎、多跳语言回退链与带稳定排障码的结构化错误（`CodedError`） |
 | `internal/thumb`、`internal/tray`、`internal/version` | 4K 截屏行级缩放预览、Windows 系统托盘常驻、版本信息与新版本检查 |
-| `frontend/src` | 桌面界面：`components/`（页面与对话框）、`ui/`（Radix 基件封装）、`lib/`（格式化、日志与任务）、`styles/`（设计令牌） |
+| `frontend/src` | 桌面界面：`components/`（页面与对话框）、`macos/`（macOS 专属页面与组件）、`ui/`（Radix 基件封装）、`lib/`（格式化、日志与任务）、`styles/`（设计令牌） |
 | `patches/` | 上游临时补丁队列与 PR 跟踪，见 [`patches/README.md`](../patches/README.md) |
 | `scripts/` | 便携运行时打包、二进制裁剪与符号分离、MSYS2 源码归档、`alpha` 准入与冒烟脚本，以及 `scripts/debug/` 本地调试目录管理与卫生校验脚本 |
 
@@ -114,6 +116,11 @@ flowchart TB
 - 数据目录的版本高于本程序所知时（降级运行），不做任何改动，只记一条日志。
 - 只有删除很老的迁移步骤之后，才需要「最低迁移版本」：新版本根据 `data_version` 判断，并提示先安装某个中间版本。这个判断看的是数据本身，所以直接下载新版本运行也会生效。
 - 现有步骤：v1 为 reims-ctl 管理的每台 VM（目录含 `vm.toml`）补写驱动归属标记，见 [plugin-architecture.md](plugin-architecture.md) 的「VM 归属」。
+
+### 4.8 macOS 代码边界
+- macOS 专属代码集中在 `internal/macos/` 与 `frontend/src/macos/`，最终作为独立插件移出本仓库；宿主只应经驱动层（`driver.Router`）与宿主服务使用它。
+- 两处棘轮测试守住边界：`internal/archtest` 检查 Go 包，`frontend/scripts/test-macos-boundary.mjs` 检查前端文件。宿主代码只有列入例外清单的包或文件可以引用 macOS 代码；新增引用、或清单中的条目已不再引用时，测试都会失败，所以清单只能缩短。
+- 清单中每一项都注明原因，现阶段包括 GUI 与 CLI 的组装入口、注册内置 macOS 插件的 `internal/plugin/builtin`，以及仍混有宿主与 macOS 逻辑、待拆分的 `internal/vmstart` 与 `internal/guesttools`。
 
 ---
 

@@ -19,11 +19,11 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/installer"
+	"github.com/Nwflower/reims-go/internal/macos/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 

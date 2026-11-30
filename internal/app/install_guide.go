@@ -3,9 +3,9 @@ package app
 import (
 	"context"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installguide"
+	"github.com/Nwflower/reims-go/internal/macos/installguide"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"

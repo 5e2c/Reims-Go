@@ -1,4 +1,4 @@
-package driver
+package macosdriver
 
 import (
 	"context"
@@ -7,26 +7,27 @@ import (
 	"io"
 
 	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
 // ReimsMacOSCapabilities lists all capabilities supported by builtin.driver.reims-macos.
 var ReimsMacOSCapabilities = []string{
-	CapSnapshot,
-	CapCowClone,
-	CapResize,
-	CapQMP,
-	CapSSH,
-	CapGuestTools,
-	CapAffinity,
-	CapOpenCore,
-	CapRecovery,
+	driver.CapSnapshot,
+	driver.CapCowClone,
+	driver.CapResize,
+	driver.CapQMP,
+	driver.CapSSH,
+	driver.CapGuestTools,
+	driver.CapAffinity,
+	driver.CapOpenCore,
+	driver.CapRecovery,
 }
 
-// ReimsMacOSDriver adapts internal/driver/reims into the generic Driver interface
+// ReimsMacOSDriver adapts internal/macos/reims into the generic driver.Driver interface
 // as the compiled-in `builtin.driver.reims-macos` extension (§3.2, §5.3).
 type ReimsMacOSDriver struct {
 	getConfig func() config.Config
@@ -37,7 +38,7 @@ func NewReimsMacOSDriver(getConfig func() config.Config) *ReimsMacOSDriver {
 	return &ReimsMacOSDriver{getConfig: getConfig}
 }
 
-func (d *ReimsMacOSDriver) ID() string { return BuiltinReimsMacOSDriverID }
+func (d *ReimsMacOSDriver) ID() string { return driver.BuiltinReimsMacOSDriverID }
 
 func (d *ReimsMacOSDriver) DisplayName() plugin.LocalizedText {
 	return plugin.LocalizedText{ZhCN: "macOS (Reims vGPU)", EnUS: "macOS (Reims vGPU)"}
@@ -67,7 +68,7 @@ func (d *ReimsMacOSDriver) client() (*reims.Client, error) {
 	return reims.NewClient(&cfg, *active), nil
 }
 
-func (d *ReimsMacOSDriver) List(ctx context.Context) ([]VMInfo, error) {
+func (d *ReimsMacOSDriver) List(ctx context.Context) ([]driver.VMInfo, error) {
 	c, err := d.client()
 	if err != nil {
 		return nil, err
@@ -76,9 +77,9 @@ func (d *ReimsMacOSDriver) List(ctx context.Context) ([]VMInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]VMInfo, 0, len(items))
+	out := make([]driver.VMInfo, 0, len(items))
 	for _, it := range items {
-		out = append(out, VMInfo{
+		out = append(out, driver.VMInfo{
 			Name:         it.Name,
 			DriverID:     d.ID(),
 			DriverName:   "macOS (Reims vGPU)",
@@ -90,19 +91,19 @@ func (d *ReimsMacOSDriver) List(ctx context.Context) ([]VMInfo, error) {
 	return out, nil
 }
 
-func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (VMInfo, error) {
+func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo, error) {
 	c, err := d.client()
 	if err != nil {
-		return VMInfo{}, err
+		return driver.VMInfo{}, err
 	}
 	det, err := c.Show(ctx, name)
 	if err != nil {
-		return VMInfo{}, err
+		return driver.VMInfo{}, err
 	}
 	rawBytes, _ := json.Marshal(det)
 	var data map[string]any
 	_ = json.Unmarshal(rawBytes, &data)
-	return VMInfo{
+	return driver.VMInfo{
 		Name:         det.Name,
 		DriverID:     d.ID(),
 		DriverName:   "macOS (Reims vGPU)",
@@ -116,10 +117,10 @@ func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (VMInfo, error
 	}, nil
 }
 
-func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req CreateRequest) []ValidationIssue {
+func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req driver.CreateRequest) []driver.ValidationIssue {
 	var opts reims.CreateOpts
 	if err := decodeMap(req.Options, &opts); err != nil {
-		return []ValidationIssue{{Field: "options", Message: err.Error()}}
+		return []driver.ValidationIssue{{Field: "options", Message: err.Error()}}
 	}
 	if opts.Name == "" {
 		opts.Name = req.Name
@@ -130,14 +131,14 @@ func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req CreateRequest) 
 	cfg := d.getConfig()
 	rep := host.Inspect(cfg.DataRoot)
 	issues := reims.ValidateCreateLocalized(opts, rep, cfg.Locale)
-	out := make([]ValidationIssue, 0, len(issues))
+	out := make([]driver.ValidationIssue, 0, len(issues))
 	for _, is := range issues {
-		out = append(out, ValidationIssue{Field: is.Field, Message: is.Message})
+		out = append(out, driver.ValidationIssue{Field: is.Field, Message: is.Message})
 	}
 	return out
 }
 
-func (d *ReimsMacOSDriver) Create(ctx context.Context, req CreateRequest, stdout, stderr io.Writer) error {
+func (d *ReimsMacOSDriver) Create(ctx context.Context, req driver.CreateRequest, stdout, stderr io.Writer) error {
 	c, err := d.client()
 	if err != nil {
 		return err
@@ -155,10 +156,10 @@ func (d *ReimsMacOSDriver) Create(ctx context.Context, req CreateRequest, stdout
 	return c.Create(ctx, opts, stdout, stderr)
 }
 
-func (d *ReimsMacOSDriver) ValidateSet(ctx context.Context, req SetRequest) []ValidationIssue {
+func (d *ReimsMacOSDriver) ValidateSet(ctx context.Context, req driver.SetRequest) []driver.ValidationIssue {
 	var opts reims.SetOpts
 	if err := decodeMap(req.Changes, &opts); err != nil {
-		return []ValidationIssue{{Field: "changes", Message: err.Error()}}
+		return []driver.ValidationIssue{{Field: "changes", Message: err.Error()}}
 	}
 	opts.Name = req.Name
 	var cur reims.VMDetail
@@ -170,14 +171,14 @@ func (d *ReimsMacOSDriver) ValidateSet(ctx context.Context, req SetRequest) []Va
 	cfg := d.getConfig()
 	rep := host.Inspect(cfg.DataRoot)
 	issues := reims.ValidateSetLocalized(opts, cur, rep, cfg.Locale)
-	out := make([]ValidationIssue, 0, len(issues))
+	out := make([]driver.ValidationIssue, 0, len(issues))
 	for _, is := range issues {
-		out = append(out, ValidationIssue{Field: is.Field, Message: is.Message})
+		out = append(out, driver.ValidationIssue{Field: is.Field, Message: is.Message})
 	}
 	return out
 }
 
-func (d *ReimsMacOSDriver) Set(ctx context.Context, req SetRequest, stdout, stderr io.Writer) error {
+func (d *ReimsMacOSDriver) Set(ctx context.Context, req driver.SetRequest, stdout, stderr io.Writer) error {
 	c, err := d.client()
 	if err != nil {
 		return err

@@ -8,7 +8,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/installguide"
+	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/plugin"
 )
 

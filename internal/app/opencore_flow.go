@@ -1,8 +1,8 @@
 package app
 
 import (
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 

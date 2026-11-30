@@ -18,7 +18,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/Nwflower/reims-go/internal/fetch"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
+	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/netproxy"
 	"github.com/Nwflower/reims-go/internal/selfupdate"
 	"github.com/Nwflower/reims-go/internal/version"

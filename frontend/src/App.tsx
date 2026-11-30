@@ -3,7 +3,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import type { WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
 import { CloneDialog } from './components/CloneDialog'
-import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
+import { OnlineRecoveryDialog } from './macos/OnlineRecoveryDialog'
 import { SendTextDialog } from './components/SendTextDialog'
 import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
@@ -14,7 +14,7 @@ import { VMAction, VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
-import { macOSMajor } from './lib/macosRelease'
+import { macOSMajor } from './macos/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
@@ -32,7 +32,7 @@ const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) =
 const AffinityDialog = lazy(() => import('./components/AffinityDialog').then((m) => ({ default: m.AffinityDialog })))
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
-const InstallersPage = lazy(() => import('./components/InstallersPage').then((m) => ({ default: m.InstallersPage })))
+const InstallersPage = lazy(() => import('./macos/InstallersPage').then((m) => ({ default: m.InstallersPage })))
 const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({ default: m.PluginsPage })))
 const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
 const AboutPage = lazy(() => import('./components/AboutPage').then((m) => ({ default: m.AboutPage })))

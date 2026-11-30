@@ -7,10 +7,11 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/installer"
+	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
+	"github.com/Nwflower/reims-go/internal/macos/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
@@ -177,7 +178,7 @@ func defCore(ver string, cb HostCallbacks) plugin.PluginDef {
 		Trust:  plugin.TrustOfficial,
 		System: true,
 		Activate: func(_ context.Context, sc *plugin.Scope) error {
-			drv := driver.NewReimsMacOSDriver(cb.GetConfig)
+			drv := macosdriver.NewReimsMacOSDriver(cb.GetConfig)
 			sc.Registry().RegisterGuestDriver(sc, IDDriverReimsMacOS, drv)
 
 			hooks := sc.Registry().Hooks()

@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
-import { macOSMajor } from '../lib/macosRelease'
+import { macOSMajor } from './macosRelease'
 import {
   ActiveInstallerMatch,
   findActiveCachedTask,

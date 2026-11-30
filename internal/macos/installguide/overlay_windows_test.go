@@ -245,8 +245,8 @@ func TestOverlayOfficialZhTWAndJaJPLanguagePacksFit(t *testing.T) {
 		return m
 	}
 
-	twDir := filepath.Join("..", "plugin", "testdata", "official.lang.zh-tw", "locales")
-	jaDir := filepath.Join("..", "plugin", "testdata", "official.lang.ja-jp", "locales")
+	twDir := filepath.Join("..", "..", "plugin", "testdata", "official.lang.zh-tw", "locales")
+	jaDir := filepath.Join("..", "..", "plugin", "testdata", "official.lang.ja-jp", "locales")
 	i18n.SetPluginCatalogs(map[i18n.Locale]i18n.PluginCatalog{
 		"zh-TW": {
 			Fallback: i18n.ZhCN,

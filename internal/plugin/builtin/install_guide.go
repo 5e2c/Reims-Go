@@ -3,7 +3,7 @@ package builtin
 import (
 	"context"
 
-	"github.com/Nwflower/reims-go/internal/installguide"
+	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/plugin"
 )
 

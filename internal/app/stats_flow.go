@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 )
 
 // VMStats provides lightweight real-time resource telemetry for the VM detail header.

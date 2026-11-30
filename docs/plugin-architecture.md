@@ -228,7 +228,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 ### 5.3 非 macOS 虚拟机（客体驱动，L3）
 
-**驱动抽象**：当前 `internal/app`、`internal/vmstart`、`internal/cli` 直接依赖 `internal/driver/reims` 的具体类型。抽象后：
+**驱动抽象**：当前 `internal/app`、`internal/vmstart`、`internal/cli` 直接依赖 `internal/macos/reims` 的具体类型。抽象后：
 
 | 层 | 内容 |
 | :--- | :--- |
@@ -269,8 +269,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | :--- | :--- | :--- |
 | `builtin.bridge.guest-tools` | `internal/guesttools`、`guesttools_flow.go` | 提供传输服务 + `vm.beforeStart`（注入桥接参数与环境变量）+ `vm.afterStart` + `vm.card`；共享文件夹、盘符共享、防休眠逐步拆为功能扩展 |
 | `builtin.input` | `host/ime_hook_windows.go` | 提供输入服务与 `inputFilters`；IME 桥成为其上的功能，停用时卸载钩子线程 |
-| `builtin.install-guide` | `internal/installguide`、`internal/app/install_guide.go` | 提供 `ui.install-guide` 服务 + `vm.afterStop` / `vm.deleted` 观察钩子；在虚拟机窗口悬浮展示安装与恢复引导，停用时立即关闭全部浮层并回退主界面恢复卡片 |
-| `builtin.core`（系统插件） | `driver/reims_adapter.go`、`vmstart.Prepare` 各步骤、`app.go` 冷重启监视 | `guestDrivers` + `themes` + `host.preflight` + 一个按序执行全部启动准备的 `vm.beforeStart`（离线辅助盘 → 恢复模式引导 → 引导语言 → WHPX 降级 → Win10 冷重启）+ `vm.afterStart` / `vm.afterStop`（冷重启监视）；设置 `whpx_fallback`、`win10_cold_reboot` |
+| `builtin.install-guide` | `internal/macos/installguide`、`internal/app/install_guide.go` | 提供 `ui.install-guide` 服务 + `vm.afterStop` / `vm.deleted` 观察钩子；在虚拟机窗口悬浮展示安装与恢复引导，停用时立即关闭全部浮层并回退主界面恢复卡片 |
+| `builtin.core`（系统插件） | `macos/macosdriver`、`vmstart.Prepare` 各步骤、`app.go` 冷重启监视 | `guestDrivers` + `themes` + `host.preflight` + 一个按序执行全部启动准备的 `vm.beforeStart`（离线辅助盘 → 恢复模式引导 → 引导语言 → WHPX 降级 → Win10 冷重启）+ `vm.afterStart` / `vm.afterStop`（冷重启监视）；设置 `whpx_fallback`、`win10_cold_reboot` |
 
 ### 5.5 与上游补丁队列的边界
 

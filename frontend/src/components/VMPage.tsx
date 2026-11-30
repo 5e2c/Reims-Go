@@ -51,7 +51,7 @@ import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions,
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
-import { VersionArt } from './VersionArt'
+import { VersionArt } from '../macos/VersionArt'
 
 export type VMAction =
   | 'start'

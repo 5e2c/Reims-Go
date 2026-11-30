@@ -4,7 +4,7 @@ import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
-import { VersionArt } from './VersionArt'
+import { VersionArt } from '../macos/VersionArt'
 import { VMAction } from './VMPage'
 
 export const HOST_ID = '__host__'
