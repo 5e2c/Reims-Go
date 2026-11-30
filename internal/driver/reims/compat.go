@@ -3,11 +3,14 @@ package reims
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 // creatingMarker is written by upstream `reims-ctl create` while building a VM
@@ -50,6 +53,15 @@ func CleanAbortedCreateDir(xdgDataDir string, opts CreateOpts, registered []VMLi
 		return "", err
 	}
 	return target, nil
+}
+
+// IsWHPXNoAcceleratorError reports whether QEMU exited because Windows
+// Hypervisor was not active. In that branch QEMU logs "WHPX: No accelerator
+// found" and returns -ENOSPC ("failed to initialize whpx: No space left on
+// device"), which is unrelated to disk space.
+func IsWHPXNoAcceleratorError(output string) bool {
+	return strings.Contains(output, "WHPX: No accelerator found") ||
+		strings.Contains(output, "failed to initialize whpx: No space left on device")
 }
 
 // IsWHPXNestedVirtError reports whether QEMU exited because WHPX failed to
@@ -116,6 +128,13 @@ func (c *Client) StartWithCompat(ctx context.Context, name string, stdout, stder
 		return nil
 	}
 	combined := outCap.String() + "\n" + errCap.String()
+	if IsWHPXNoAcceleratorError(combined) {
+		msg := i18n.T(c.Locale, "err.whpx_no_hypervisor")
+		if onNote != nil {
+			onNote(msg)
+		}
+		return fmt.Errorf("%s (%w)", msg, err)
+	}
 	if !IsWHPXNestedVirtError(combined) {
 		return err
 	}

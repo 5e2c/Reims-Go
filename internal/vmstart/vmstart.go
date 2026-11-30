@@ -50,6 +50,23 @@ func New(cfg config.Config, log func(string)) (*Prep, error) {
 	return &Prep{Client: reims.NewClient(&cfg, *active), Runtime: *active, cfg: cfg, log: log}, nil
 }
 
+// CheckWHPX refuses to start a VM when Windows Hypervisor Platform is not
+// ready. Without it QEMU aborts with "WHPX: No accelerator found, hr=00000000"
+// followed by "failed to initialize whpx: No space left on device" (-ENOSPC),
+// which misleads users into checking disk space.
+func (p *Prep) CheckWHPX(rep host.Report) error {
+	switch rep.WHPX {
+	case host.WHPXReady:
+		return nil
+	case host.WHPXMissing:
+		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_missing"))
+	case host.WHPXNoHypervisor:
+		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_no_hypervisor"))
+	default:
+		return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.whpx_unsupported"))
+	}
+}
+
 // CheckMemory refuses to start a VM whose guest RAM can't be committed right
 // now. Without it QEMU exits with "Cannot set up guest memory 'ram'" (measured
 // 2026-11-28, portable-runtime-spec.md §5.1), which says nothing about what to do.

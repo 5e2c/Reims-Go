@@ -107,6 +107,20 @@ func TestWHPXNestedVirtCompat(t *testing.T) {
 	}
 }
 
+func TestIsWHPXNoAcceleratorError(t *testing.T) {
+	sample := "2026-11-29T18:01:40.594876Z qemu-system-x86_64.exe: -accel whpx: WHPX: No accelerator found, hr=00000000\n" +
+		"2026-11-29T18:01:40.596903Z qemu-system-x86_64.exe: -accel whpx: failed to initialize whpx: No space left on device\n"
+	if !IsWHPXNoAcceleratorError(sample) {
+		t.Fatalf("expected IsWHPXNoAcceleratorError to match WHPX ENOSPC output")
+	}
+	if !IsWHPXNoAcceleratorError("qemu: -accel whpx: failed to initialize whpx: No space left on device") {
+		t.Fatalf("expected IsWHPXNoAcceleratorError to match ENOSPC line alone")
+	}
+	if IsWHPXNoAcceleratorError("write disk.qcow2: No space left on device") {
+		t.Fatalf("must not misclassify genuine disk-full error as WHPX error")
+	}
+}
+
 func TestMergeAndStripOfflineHelperArgs(t *testing.T) {
 	base := `-no-reboot -qmp tcp:127.0.0.1:45555,server=on,wait=off -machine kernel-irqchip=off`
 	merged := MergeOfflineHelperArgs(base, `D:\Data\reims-go\cache\reims-helper.img`)

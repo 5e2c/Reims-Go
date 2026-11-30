@@ -1152,6 +1152,10 @@ func (a *App) StartVM(name string) error {
 	tmpDir := a.cfg.TempDir()
 	a.mu.Unlock()
 	rep := host.Inspect(root)
+	if err := prep.CheckWHPX(rep); err != nil {
+		a.emitLog(name, "Start refused: "+err.Error())
+		return err
+	}
 	curDetail, _ := c.Show(context.Background(), name)
 	if err := prep.CheckMemory(curDetail.Memory, rep); err != nil {
 		a.emitLog(name, "Start refused: "+err.Error())

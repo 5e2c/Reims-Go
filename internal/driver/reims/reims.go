@@ -23,12 +23,18 @@ import (
 type Client struct {
 	Binary string
 	Env    []string
+	Locale i18n.Locale
 }
 
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {
+	var loc i18n.Locale
+	if cfg != nil {
+		loc = cfg.Locale
+	}
 	return &Client{
 		Binary: installed.ReimsCtlPath(),
 		Env:    rt.BuildChildEnv(cfg, installed),
+		Locale: loc,
 	}
 }
 
