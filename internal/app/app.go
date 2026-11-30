@@ -1069,6 +1069,44 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 	return nil
 }
 
+const (
+	vmExitWaitTimeout          = 12 * time.Second
+	vmMemoryReclaimWaitTimeout = 15 * time.Second
+)
+
+func (a *App) cachedVMPID(name string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, vm := range a.lastVMs {
+		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
+			return *vm.PID
+		}
+	}
+	return 0
+}
+
+func (a *App) waitForVMProcessExit(ctx context.Context, pid int, timeout time.Duration) {
+	if pid <= 0 || timeout <= 0 {
+		return
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_ = host.WaitProcessExit(waitCtx, uint32(pid), qemuImage)
+}
+
+func (a *App) waitForCommitMemoryReclaim(ctx context.Context, c *reims.Client, name, logPrefix string) {
+	if ctx.Err() != nil || c == nil {
+		return
+	}
+	detail, err := c.Show(ctx, name)
+	if err != nil || detail.Memory == "" {
+		return
+	}
+	vmstart.WaitForCommitMemory(ctx, detail.Memory, vmMemoryReclaimWaitTimeout, func(availGB, neededGB float64) {
+		a.emitLog(name, fmt.Sprintf("%s: waiting for Windows to release VM memory (available %.1f GB, need %.1f GB)...", logPrefix, availGB, neededGB))
+	})
+}
+
 func (a *App) cancelRebootWatcher(name string) {
 	a.mu.Lock()
 	if entry, ok := a.rebootWatchers[name]; ok {
@@ -1122,13 +1160,21 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		}
 
 		a.emitLog(name, "Win10 WHPX cold-reboot: guest requested reboot (guest-reset), restarting in a fresh Hyper-V partition...")
+		oldPID := a.cachedVMPID(name)
 		c, err := a.client()
 		if err != nil {
 			a.emitLog(name, "Win10 WHPX cold-reboot aborted: "+err.Error())
 			return
 		}
-		// Wait briefly for QEMU to finish exiting cleanly under -no-reboot.
-		deadline := time.Now().Add(12 * time.Second)
+		// Wait for QEMU to finish exiting cleanly under -no-reboot. Wait on the
+		// OS process handle when known so we don't race against QEMU teardown
+		// even if `reims-ctl list` reports stopped early.
+		deadline := time.Now().Add(vmExitWaitTimeout)
+		waitedPID := 0
+		if oldPID > 0 {
+			a.waitForVMProcessExit(watchCtx, oldPID, time.Until(deadline))
+			waitedPID = oldPID
+		}
 		for time.Now().Before(deadline) {
 			if watchCtx.Err() != nil {
 				return
@@ -1137,17 +1183,39 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 			if err == nil {
 				stopped := false
 				for _, vm := range vms {
-					if vm.Name == name && vm.State == "stopped" {
-						stopped = true
-						break
+					if vm.Name != name {
+						continue
 					}
+					if vm.PID != nil && *vm.PID > 0 && oldPID == 0 {
+						oldPID = *vm.PID
+					}
+					if vm.State == "stopped" {
+						stopped = true
+					}
+					break
 				}
 				if stopped {
 					break
 				}
+				if oldPID > 0 && oldPID != waitedPID {
+					a.waitForVMProcessExit(watchCtx, oldPID, time.Until(deadline))
+					waitedPID = oldPID
+					continue
+				}
 			}
-			time.Sleep(300 * time.Millisecond)
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
 		}
+		if oldPID > 0 && oldPID != waitedPID {
+			a.waitForVMProcessExit(watchCtx, oldPID, time.Until(deadline))
+		}
+		if watchCtx.Err() != nil {
+			return
+		}
+		a.waitForCommitMemoryReclaim(watchCtx, c, name, "Win10 WHPX cold-reboot")
 		if watchCtx.Err() != nil {
 			return
 		}
@@ -1363,8 +1431,17 @@ func (a *App) RestartVM(name string) error {
 }
 
 func (a *App) restartVM(name string) (stopped bool, err error) {
+	oldPID := a.cachedVMPID(name)
 	if err := a.StopVM(name, false); err != nil {
 		return false, err
+	}
+	ctx := a.baseCtx()
+	a.waitForVMProcessExit(ctx, oldPID, vmExitWaitTimeout)
+	if c, err := a.client(); err == nil {
+		a.waitForCommitMemoryReclaim(ctx, c, name, "Restart")
+	}
+	if err := ctx.Err(); err != nil {
+		return true, err
 	}
 	return true, a.StartVM(name)
 }

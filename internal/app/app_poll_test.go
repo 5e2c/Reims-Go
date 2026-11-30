@@ -121,3 +121,22 @@ func TestWakePollMarksStaleAndWakesOnce(t *testing.T) {
 	default:
 	}
 }
+
+func TestCachedVMPID(t *testing.T) {
+	runningPID, stoppedPID := 4784, 9244
+	a := &App{
+		lastVMs: []reims.VMListItem{
+			{Name: "running-vm", State: "running", PID: &runningPID},
+			{Name: "stopped-vm", State: "stopped", PID: &stoppedPID},
+		},
+	}
+	if got := a.cachedVMPID("running-vm"); got != runningPID {
+		t.Fatalf("cachedVMPID(running-vm) = %d, want %d", got, runningPID)
+	}
+	if got := a.cachedVMPID("stopped-vm"); got != 0 {
+		t.Fatalf("cachedVMPID(stopped-vm) = %d, want 0", got)
+	}
+	if got := a.cachedVMPID("missing-vm"); got != 0 {
+		t.Fatalf("cachedVMPID(missing-vm) = %d, want 0", got)
+	}
+}

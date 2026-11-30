@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
@@ -80,6 +81,65 @@ func (p *Prep) CheckMemory(memory string, rep host.Report) error {
 		return nil
 	}
 	return fmt.Errorf("%s", i18n.T(p.cfg.Locale, "err.commit_memory", memGB, avail, host.RecommendedMemoryGB(rep)))
+}
+
+// WaitForCommitMemory waits up to timeout for Windows to have enough free
+// commit memory (guest RAM + host.StartMarginGB) to start a VM with memory.
+// Used right after a VM exits (Win10 WHPX cold-reboot or restart), when Windows
+// / WHPX partition / GPU driver commit-charge reclamation can lag behind process
+// exit by a few seconds.
+//
+// Returns immediately with true when commit memory is already sufficient, when
+// memory cannot be parsed, or when commit memory cannot be probed. onWait, if
+// non-nil, is called once when waiting begins with (availGB, neededGB).
+func WaitForCommitMemory(ctx context.Context, memory string, timeout time.Duration, onWait func(availGB, neededGB float64)) bool {
+	return waitForCommitMemory(ctx, memory, timeout, 250*time.Millisecond, host.CommitAvailGB, onWait)
+}
+
+func waitForCommitMemory(
+	ctx context.Context,
+	memory string,
+	timeout, pollInterval time.Duration,
+	probe func() (float64, bool),
+	onWait func(availGB, neededGB float64),
+) bool {
+	memGB, ok := reims.ParseSizeGB(memory)
+	if !ok {
+		return true
+	}
+	needed := memGB + host.StartMarginGB
+	avail, ok := probe()
+	if !ok || needed <= avail {
+		return true
+	}
+	if onWait != nil {
+		onWait(avail, needed)
+	}
+	if timeout <= 0 {
+		return false
+	}
+	if pollInterval <= 0 {
+		pollInterval = 250 * time.Millisecond
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			avail, ok := probe()
+			return !ok || needed <= avail
+		case <-ticker.C:
+			avail, ok := probe()
+			if !ok || needed <= avail {
+				return true
+			}
+		}
+	}
 }
 
 // Prepare brings a stopped VM's configuration up to date before it starts:
