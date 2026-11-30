@@ -165,6 +165,8 @@ export function ReadVMLogs(arg1:string,arg2:boolean):Promise<string>;
 
 export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 
+export function RemoveRuntime(arg1:string):Promise<void>;
+
 export function RequestClose():Promise<void>;
 
 export function ResizeVMDisk(arg1:string,arg2:string):Promise<reims.DiskResizeResult>;

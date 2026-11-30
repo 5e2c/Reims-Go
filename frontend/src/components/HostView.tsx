@@ -1,4 +1,4 @@
-import { Cpu, HardDrive, MemoryStick, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Cpu, HardDrive, MemoryStick, Plus, RefreshCw, ShieldCheck, Trash } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib/format'
@@ -13,6 +13,7 @@ interface Props {
   onRefresh: () => void
   onNewVM?: () => void
   onError: (title: string, e: unknown) => void
+  onToast?: (title: string) => void
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
   onSource: (source: RuntimeSource) => void
@@ -20,9 +21,11 @@ interface Props {
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onSource, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState('')
+  const [removing, setRemoving] = useState('')
   const [storage, setStorage] = useState<StorageBreakdown | null>(null)
   const { host, config, runtimes } = state
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -62,6 +65,20 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
       if (file) await api.InstallRuntimeArchive(file)
     })()
     setImporting(false)
+  }
+
+  const removeRuntime = async (commit: string) => {
+    setRemoving(commit)
+    try {
+      await api.RemoveRuntime(commit)
+      setConfirmDelete('')
+      onToast?.(tr('runtimeDeleted', { commit }))
+      onRefresh()
+    } catch (e) {
+      onError(tr('failDelete'), e)
+    } finally {
+      setRemoving('')
+    }
   }
 
   const gpuKind = (k: string) =>
@@ -189,7 +206,28 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
                 <div className="row-sub">{rt.manifest.qemu_version.replace(/^QEMU emulator version\s*/i, 'QEMU ')}</div>
               </div>
               <div className="row-right">
-                <Button onClick={guard(() => api.UseRuntime(rt.commit))}>{tr('activate')}</Button>
+                {confirmDelete === rt.commit ? (
+                  <>
+                    <Button variant="ghost" disabled={removing === rt.commit} onClick={() => setConfirmDelete('')}>
+                      {tr('cancel')}
+                    </Button>
+                    <Button variant="danger" busy={removing === rt.commit} onClick={() => removeRuntime(rt.commit)}>
+                      {tr('runtimeDeleteConfirm')}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button disabled={removing === rt.commit} onClick={guard(() => api.UseRuntime(rt.commit))}>
+                      {tr('activate')}
+                    </Button>
+                    <IconButton
+                      label={tr('runtimeDelete')}
+                      icon={<Trash size={15} />}
+                      disabled={removing !== ''}
+                      onClick={() => setConfirmDelete(rt.commit)}
+                    />
+                  </>
+                )}
               </div>
             </div>
           ))}

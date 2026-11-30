@@ -917,6 +917,33 @@ func (a *App) UseRuntime(commit string) error {
 	return config.Save("", a.cfg)
 }
 
+func (a *App) RemoveRuntime(commit string) error {
+	a.mu.Lock()
+	cfg := a.cfg
+	loc := a.cfg.Locale
+	ctx := a.ctx
+	a.mu.Unlock()
+
+	inst, err := rt.Remove(cfg, commit)
+	if err != nil {
+		switch {
+		case errors.Is(err, rt.ErrNotFound):
+			return errors.New(i18n.T(loc, "runtime.not_found", commit))
+		case errors.Is(err, rt.ErrRemoveActive):
+			return errors.New(i18n.T(loc, "runtime.remove_active", commit))
+		case errors.Is(err, rt.ErrRuntimeInUse):
+			return errors.New(i18n.T(loc, "runtime.remove_in_use", commit))
+		default:
+			return err
+		}
+	}
+	a.emitLog("runtime", fmt.Sprintf("Removed runtime %s (%s)", inst.Commit, inst.Dir))
+	if ctx != nil {
+		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
+	}
+	return nil
+}
+
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot

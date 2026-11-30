@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -109,6 +110,7 @@ func printUsage(loc i18n.Locale) {
 		fmt.Println("  runtime install <archive>  导入并校验本地运行时包（.tar.zst 或 .zip）")
 		fmt.Println("  runtime list               查看已安装的便携运行时版本")
 		fmt.Println("  runtime use <commit>       切换当前激活运行时")
+		fmt.Println("  runtime remove <commit>    删除未激活的旧运行时")
 		fmt.Println("  vm list                    列出已创建的虚拟机")
 		fmt.Println("  vm create [options] <name> 创建 macOS 虚拟机（可指定目录/核数/内存/硬盘/显卡）")
 		fmt.Println("  vm set [options] <name>    修改虚拟机配置（下次启动生效）")
@@ -139,6 +141,7 @@ func printUsage(loc i18n.Locale) {
 	fmt.Println("  runtime install <archive>  Verify and install a local runtime package (.tar.zst or .zip)")
 	fmt.Println("  runtime list               List installed portable runtimes")
 	fmt.Println("  runtime use <commit>       Activate an installed runtime version")
+	fmt.Println("  runtime remove <commit>    Remove an inactive installed runtime version")
 	fmt.Println("  vm list                    List virtual machines")
 	fmt.Println("  vm create [options] <name> Create a macOS VM (custom dir, CPUs, RAM, disk size, GPU)")
 	fmt.Println("  vm set [options] <name>    Update VM settings (applies on next start)")
@@ -279,7 +282,7 @@ func formatGPUCompatNote(loc i18n.Locale, g host.GPUInfo) string {
 
 func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go runtime <available|fetch|install|list|use>")
+		return fmt.Errorf("usage: reims-go runtime <available|fetch|install|list|use|remove>")
 	}
 	switch args[0] {
 	case "install":
@@ -341,6 +344,25 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 			}
 		}
 		return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", args[1]))
+	case "remove", "rm", "delete":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go runtime remove <commit>")
+		}
+		inst, err := rt.Remove(cfg, args[1])
+		if err != nil {
+			switch {
+			case errors.Is(err, rt.ErrNotFound):
+				return fmt.Errorf("%s", i18n.T(loc, "runtime.not_found", args[1]))
+			case errors.Is(err, rt.ErrRemoveActive):
+				return fmt.Errorf("%s", i18n.T(loc, "runtime.remove_active", args[1]))
+			case errors.Is(err, rt.ErrRuntimeInUse):
+				return fmt.Errorf("%s", i18n.T(loc, "runtime.remove_in_use", args[1]))
+			default:
+				return err
+			}
+		}
+		fmt.Println(i18n.T(loc, "runtime.removed", inst.Commit, inst.Dir))
+		return nil
 	case "available":
 		return cmdRuntimeAvailable(cfg, loc, args[1:])
 	case "fetch":

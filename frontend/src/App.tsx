@@ -1022,6 +1022,7 @@ export const App: React.FC = () => {
                   onRefresh={refresh}
                   onNewVM={openWizard}
                   onError={fail}
+                  onToast={(title) => toasts.push({ kind: 'ok', title })}
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
                   onSource={setSource}

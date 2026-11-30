@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/fetch"
@@ -185,6 +186,79 @@ func List(cfg *config.Config) ([]Installed, error) {
 // ResolveActive returns the currently active installed reims-vgpu runtime.
 func ResolveActive(cfg *config.Config) (*Installed, error) {
 	return ResolveForKind(cfg, DefaultKind)
+}
+
+var (
+	ErrNotFound     = errors.New("runtime not found")
+	ErrRemoveActive = errors.New("cannot remove active runtime")
+	ErrRuntimeInUse = errors.New("runtime files are in use")
+)
+
+// Remove deletes an installed non-active portable runtime directory from
+// cfg.RuntimesDir(). It renames the directory to a .tmp sibling first so an
+// open executable/DLL handle on Windows aborts cleanly without leaving a
+// half-deleted runtime behind.
+func Remove(cfg *config.Config, commit string) (*Installed, error) {
+	want := strings.TrimSpace(commit)
+	if want == "" {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, commit)
+	}
+	list, err := List(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var match *Installed
+	for i := range list {
+		item := list[i]
+		if item.Commit == want || (item.Kind+"/"+item.Commit) == want {
+			if match == nil || item.Kind == DefaultKind {
+				cp := item
+				match = &cp
+			}
+		}
+	}
+	if match == nil {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, want)
+	}
+	if match.Active {
+		return nil, fmt.Errorf("%w: %s", ErrRemoveActive, match.Commit)
+	}
+	if active, err := ResolveActive(cfg); err == nil && active != nil && samePath(active.Dir, match.Dir) {
+		return nil, fmt.Errorf("%w: %s", ErrRemoveActive, match.Commit)
+	}
+	baseAbs, err := filepath.Abs(cfg.RuntimesDir())
+	if err != nil {
+		return nil, err
+	}
+	dirAbs, err := filepath.Abs(match.Dir)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(baseAbs, dirAbs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, fmt.Errorf("refusing to remove directory outside runtimes root: %s", match.Dir)
+	}
+	staging := fmt.Sprintf("%s.%d.tmp", dirAbs, time.Now().UnixNano())
+	if err := os.Rename(dirAbs, staging); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRuntimeInUse, err)
+	}
+	if err := os.RemoveAll(staging); err != nil {
+		_ = os.Rename(staging, dirAbs)
+		return nil, fmt.Errorf("%w: %v", ErrRuntimeInUse, err)
+	}
+	return match, nil
+}
+
+func samePath(a, b string) bool {
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
+	}
+	return filepath.Clean(aa) == filepath.Clean(bb)
 }
 
 // BuildChildEnv returns a clean, D-drive-isolated environment for invoking reims-ctl.

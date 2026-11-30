@@ -314,6 +314,10 @@ export function RemovePlugin(arg1, arg2) {
   return window['go']['app']['App']['RemovePlugin'](arg1, arg2);
 }
 
+export function RemoveRuntime(arg1) {
+  return window['go']['app']['App']['RemoveRuntime'](arg1);
+}
+
 export function RequestClose() {
   return window['go']['app']['App']['RequestClose']();
 }
