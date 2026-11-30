@@ -2,7 +2,9 @@ package driver
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"strings"
 )
 
 // DiskSnapshot is a driver-neutral restore point description.
@@ -27,6 +29,23 @@ type DiskCompactResult struct {
 	BeforeBytes    uint64 `json:"before_bytes"`
 	AfterBytes     uint64 `json:"after_bytes"`
 	ReclaimedBytes uint64 `json:"reclaimed_bytes"`
+}
+
+// ValidateSnapshotName checks a restore-point tag without assuming a disk engine.
+func ValidateSnapshotName(snapName string) (string, error) {
+	snapName = strings.TrimSpace(snapName)
+	if snapName == "" {
+		return "", fmt.Errorf("snapshot name is required")
+	}
+	if len([]rune(snapName)) > 64 {
+		return "", fmt.Errorf("snapshot name must be 64 characters or fewer")
+	}
+	for _, r := range snapName {
+		if r < 0x20 || r == 0x7f || r == 34 || r == 39 || r == 96 || r == 92 {
+			return "", fmt.Errorf("snapshot name contains invalid characters")
+		}
+	}
+	return snapName, nil
 }
 
 // SnapshotDriver exposes driver-owned restore points.

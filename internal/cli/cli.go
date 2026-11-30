@@ -23,6 +23,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 )
@@ -33,7 +34,7 @@ import (
 
 // Main runs one command and returns the process exit code.
 func Main(args []string) int {
-	i18n.SetDetailRedactor(reims.RedactText)
+	i18n.SetDetailRedactor(redact.Text)
 	loc, err := run(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %s\n", i18n.FormatCLIError(loc, err))
@@ -635,19 +636,31 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	case "resize":
 		fs := flag.NewFlagSet("vm resize", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
-		if err := fs.Parse(args[1:]); err != nil { return err }
-		if fs.NArg() < 2 { return fmt.Errorf("usage: reims-go vm resize [--driver <id>] <name> <size>  (e.g. 256G or +64G)") }
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 2 {
+			return fmt.Errorf("usage: reims-go vm resize [--driver <id>] <name> <size>  (e.g. 256G or +64G)")
+		}
 		res, err := resizeVM(ctx, cfg, *driverID, fs.Arg(0), fs.Arg(1))
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		fmt.Println(i18n.T(loc, "vm.resize.done", fs.Arg(0), float64(res.OldVirtualBytes)/float64(1<<30), float64(res.NewVirtualBytes)/float64(1<<30), res.GuestExpandCmd))
 		return nil
 	case "compact":
 		fs := flag.NewFlagSet("vm compact", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
-		if err := fs.Parse(args[1:]); err != nil { return err }
-		if fs.NArg() < 1 { return fmt.Errorf("usage: reims-go vm compact [--driver <id>] <name>") }
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm compact [--driver <id>] <name>")
+		}
 		res, err := compactVM(ctx, cfg, *driverID, fs.Arg(0))
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		fmt.Println(i18n.T(loc, "vm.compact.done", fs.Arg(0), float64(res.BeforeBytes)/float64(1<<30), float64(res.AfterBytes)/float64(1<<30), float64(res.ReclaimedBytes)/float64(1<<30)))
 		return nil
 	default:

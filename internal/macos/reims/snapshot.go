@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/Nwflower/reims-go/internal/driver"
 )
 
 // DiskSnapshot describes one internal qcow2 snapshot returned by `qemu-img info --output=json`.
@@ -77,19 +79,7 @@ func ListDiskSnapshots(ctx context.Context, qemuImgPath string, env []string, di
 
 // ValidateSnapshotName checks that a snapshot tag is safe for `qemu-img snapshot`.
 func ValidateSnapshotName(snapName string) (string, error) {
-	snapName = strings.TrimSpace(snapName)
-	if snapName == "" {
-		return "", fmt.Errorf("snapshot name is required")
-	}
-	if len([]rune(snapName)) > 64 {
-		return "", fmt.Errorf("snapshot name must be 64 characters or fewer")
-	}
-	for _, r := range snapName {
-		if r < 0x20 || r == 0x7f || r == '"' || r == '\'' || r == '`' || r == '\\' {
-			return "", fmt.Errorf("snapshot name contains invalid characters")
-		}
-	}
-	return snapName, nil
+	return driver.ValidateSnapshotName(snapName)
 }
 
 // RunDiskSnapshot executes `qemu-img snapshot <flag> <snapName> <diskPath>`

@@ -14,6 +14,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -43,7 +44,7 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 		if err != nil {
 			return err
 		}
-		_, err = w.Write([]byte(reims.RedactText(content)))
+		_, err = w.Write([]byte(redact.Text(content)))
 		return err
 	}
 	addJSON := func(name string, v any) error {
@@ -79,8 +80,8 @@ func writeDiagnosticsZip(zipPath string, b diagnosticsBundle) error {
 	}
 	if b.VMDetail != nil {
 		sanitized := *b.VMDetail
-		sanitized.NetworkSummary = reims.RedactLogLine(sanitized.NetworkSummary)
-		sanitized.ExtraArgs = reims.RedactLogLine(sanitized.ExtraArgs)
+		sanitized.NetworkSummary = redact.Line(sanitized.NetworkSummary)
+		sanitized.ExtraArgs = redact.Line(sanitized.ExtraArgs)
 		if err := addJSON("vm-detail.json", sanitized); err != nil {
 			_ = zw.Close()
 			_ = f.Close()

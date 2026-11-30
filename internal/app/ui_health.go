@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/redact"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -82,7 +82,7 @@ func (a *App) startUIHealthWatchdog(ctx context.Context) {
 		if len(parts) == 0 {
 			return
 		}
-		msg := reims.RedactText(strings.Join(parts, " | "))
+		msg := redact.Text(strings.Join(parts, " | "))
 		a.emitLog("ui", "Frontend error: "+msg)
 		a.appendUICrashLog(msg)
 	})

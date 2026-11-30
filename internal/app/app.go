@@ -28,6 +28,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
+	"github.com/Nwflower/reims-go/internal/redact"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
@@ -129,7 +130,7 @@ type Lifecycle struct {
 }
 
 func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
-	i18n.SetDetailRedactor(reims.RedactText)
+	i18n.SetDetailRedactor(redact.Text)
 	cfg, needsSetup, err := config.Resolve()
 	if err != nil {
 		cfg = config.Default()
@@ -649,7 +650,7 @@ func (a *App) vmDiskPath(ctx context.Context, c *reims.Client, name string) stri
 func (a *App) emitVMLog(name, line string) { a.emitLog(vmKey(name), line) }
 
 func (a *App) emitLog(source, line string) {
-	redacted := reims.RedactLogLine(line)
+	redacted := redact.Line(line)
 	ts := time.Now().Format("15:04:05")
 	a.mu.Lock()
 	a.recentLogs = append(a.recentLogs, fmt.Sprintf("%s [%s] %s", ts, source, redacted))
