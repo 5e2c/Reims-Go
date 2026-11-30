@@ -2,11 +2,16 @@
 
 本文件只记录 Reims-Go 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/Nwflower/Reims-Go/releases)。
 
-## Unreleased
+## v0.2.10 — 2026-11-30
 
 ### 新功能
 
 - 插件市场默认索引切换至 `reims-go/plugins` 组织仓库并新增 jsDelivr CDN 备选镜像自动回退；新增内置 `ed25519` 公钥环验签机制（`internal/plugin/keyring.go`）与 `reims-go plugin pack` 打包签名命令（自动执行静态门禁、生成 `SHA256SUMS` 与可选 `SHA256SUMS.sig`）。
+
+### 优化与修复
+
+- 修复虚拟机键盘打字时偶发字符重复/错序（如 `ABC` 变为 `ABCC`/`ABCAC`/`ABCAB`）及中文拼音首字连发（如 `h` 跳出两个 `h` 变为 `h好的`）的问题（[#14](https://github.com/Nwflower/Reims-Go/issues/14)）：在运行时补丁中改用 `WM_CHAR` 硬件扫描码区分物理与非物理字符，并在客户端按能力门控 `REIMS_GO_INPUT_URL`（同时受「宿主输入服务与 IME 桥接」插件开关控制），使已安装 `runtime-3731afd-p3` 的用户升级应用后即可直接恢复。
+- 将界面繁体中文（`zh-TW`）语言标签调整为更中性的表述。
 
 ## v0.2.9 — 2026-11-30
 
