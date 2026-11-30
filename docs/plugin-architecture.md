@@ -237,7 +237,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 能力位 | `snapshot`、`cow_clone`、`resize`、`qmp`、`ssh`、`guest_tools`、`affinity`、`opencore`、`recovery`、`cloud_init`、`uefi_iso` 等；UI 与 CLI 按能力位显隐操作 |
 | 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选快照、派生、扩容与通用 `InvokeAction` |
 
-- **VM 归属**：VM 目录内标记文件记录驱动 id；无标记的存量 VM 自动归属 `builtin.driver.reims-macos`，零迁移。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
+- **VM 归属**：VM 目录内的标记文件 `.reims-go-driver` 记录驱动 id；无标记的存量 VM 归属 `builtin.driver.reims-macos`，并由数据迁移补写标记（[architecture.md](architecture.md) §4.7）。有标记的 VM 在其驱动缺席时仍以「驱动不可用」列出。驱动迁到另一个插件、id 随之改变时（市场插件不能使用 `builtin.` 前缀），在 `driver.RenamedDriverIDs` 登记旧 id 到新 id 的映射；标记文件不改写，降级后旧版本仍能识别。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
 - **宿主共享服务**（驱动经反向调用复用）：体检报告、提交内存预检、大小核绑核、QMP 截屏与键入、缩略图、Guest Tools 注册、进程退出监视、任务进度、日志通道、托盘菜单。
 - **VM 进程归宿主托管**：驱动不直接派生 QEMU，而是请求宿主代为启动并返回 PID。这样 VM 进程不随驱动进程的 Job Object 被回收（驱动崩溃或重启不误杀 VM），绑核、退出监视与冷重启补偿也只在宿主实现一份。
 - **配置写入**：`reims-ctl set` 铁律约束 reims 管理的 VM；Linux 驱动自管配置文件，同样不允许 UI 拼接原始命令行。

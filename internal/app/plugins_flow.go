@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/datamigrate"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
@@ -50,6 +51,15 @@ func (a *App) initPlugins() {
 	dataRoot := a.cfg.DataRoot
 	safeMode := a.launch.SafeMode
 	a.mu.Unlock()
+
+	// Bring the data folder to this build's layout before anything reads it.
+	if res, err := datamigrate.Run(dataRoot, version.Version); err != nil {
+		a.emitLog("app", "Data migration failed: "+err.Error())
+	} else if res.Newer {
+		a.emitLog("app", fmt.Sprintf("Data folder uses layout v%d from a newer Reims-Go (this build knows v%d); leaving it unchanged", res.From, datamigrate.CurrentVersion))
+	} else if len(res.Applied) > 0 {
+		a.emitLog("app", fmt.Sprintf("Data folder upgraded from layout v%d to v%d (%s)", res.From, res.To, strings.Join(res.Applied, ", ")))
+	}
 
 	mgr, err := plugin.NewManager(plugin.ManagerOptions{
 		DataRoot:    dataRoot,

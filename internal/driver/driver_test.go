@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -85,5 +86,38 @@ func TestOwnerMarkerZeroMigrationAndRouterUnavailable(t *testing.T) {
 	inUse, _, err := router.CheckDriverInUse(context.Background(), "reims.driver.linux")
 	if err != nil || !inUse {
 		t.Fatalf("expected reims.driver.linux in use, got inUse=%v err=%v", inUse, err)
+	}
+}
+
+// Simulates the release that moves the macOS driver into a market plugin:
+// VMs stamped with the old built-in ID resolve to the new ID, and while
+// that plugin is missing they stay listed as needing a driver.
+func TestRenamedDriverKeepsMarkedVMsVisible(t *testing.T) {
+	const newID = "community.driver.reims-macos"
+	RenamedDriverIDs[BuiltinReimsMacOSDriverID] = newID
+	t.Cleanup(func() { delete(RenamedDriverIDs, BuiltinReimsMacOSDriverID) })
+
+	vmRoot := t.TempDir()
+	vmDir := filepath.Join(vmRoot, "macos-tahoe")
+	if err := WriteOwnerDriver(vmDir, BuiltinReimsMacOSDriverID); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadOwnerDriver(vmDir); got != newID {
+		t.Fatalf("renamed owner = %q, want %q", got, newID)
+	}
+
+	router := NewRouter(plugin.NewRegistry(nil), func() string { return vmRoot })
+	all, err := router.ListAllVMs(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || !all[0].DriverUnavailable || all[0].DriverID != newID {
+		t.Fatalf("expected macos-tahoe as unavailable under %s, got %+v", newID, all)
+	}
+	if inUse, _, err := router.CheckDriverInUse(context.Background(), newID); err != nil || !inUse {
+		t.Fatalf("new driver ID should count the VM as in use: inUse=%v err=%v", inUse, err)
+	}
+	if _, err := router.DriverByID(BuiltinReimsMacOSDriverID); err == nil || !strings.Contains(err.Error(), newID) {
+		t.Fatalf("DriverByID(old ID) should look up %s, got %v", newID, err)
 	}
 }

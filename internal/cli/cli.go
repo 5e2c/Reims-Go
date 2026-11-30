@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/datamigrate"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
@@ -68,6 +69,10 @@ func run(args []string) (i18n.Locale, error) {
 	}
 	if *dataRootFlag != "" {
 		cfg.DataRoot = *dataRootFlag
+	}
+	// Same data-folder upgrade the GUI runs on startup.
+	if _, err := datamigrate.Run(cfg.DataRoot, version.Version); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
 	// Load enabled static language packs from <DataRoot>/plugins before resolving
 	// effective locale so "auto" and custom --lang tags (e.g. ja-JP, zh-TW) work in CLI.
