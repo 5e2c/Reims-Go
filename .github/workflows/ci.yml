@@ -45,6 +45,12 @@ jobs:
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build
 
+      - name: Debug workspace hygiene check & self-test
+        shell: pwsh
+        run: |
+          node scripts/debug/check.mjs
+          node --test scripts/debug/debug.test.mjs
+
       - name: Go test & vet
         shell: pwsh
         run: |
