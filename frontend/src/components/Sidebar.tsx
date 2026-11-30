@@ -1,5 +1,5 @@
 import * as Ctx from '@radix-ui/react-context-menu'
-import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
+import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Maximize2, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
@@ -20,6 +20,8 @@ interface Props {
   locale: Locale
   vms: VMListItem[]
   transitions: Record<string, string>
+  /** VM name → currently running action (disables conflicting context menu actions). */
+  busyActions?: Record<string, VMAction>
   selected: string
   hostReady: boolean
   onSelect: (id: string) => void
@@ -42,7 +44,7 @@ interface Props {
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
+  locale, vms, transitions, busyActions = {}, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
@@ -117,6 +119,8 @@ export const Sidebar: React.FC<Props> = ({
             const running = st === 'running'
             const stopped = st === 'stopped'
             const transitioning = st === 'starting' || st === 'stopping'
+            const busyAction = Object.prototype.hasOwnProperty.call(busyActions, vm.name) ? busyActions[vm.name] : undefined
+            const vmBusy = !!busyAction
             const label = displayNames[vm.name] || vm.name
             const trigger = navBtn(
               vm.name,
@@ -151,28 +155,31 @@ export const Sidebar: React.FC<Props> = ({
                     }}
                   >
                     {stopped && (
-                      <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'start')}>
+                      <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'start')}>
                         <Play size={14} /> {tr('start')}
                       </Ctx.Item>
                     )}
                     {running && (
                       <>
-                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'focus')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'focus')}>
                           <AppWindow size={14} /> {tr('showWindow')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'screenshot')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'fullscreen')}>
+                          <Maximize2 size={14} /> {tr('toggleFullscreen')}
+                        </Ctx.Item>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'screenshot')}>
                           <Camera size={14} /> {tr('copyScreenshot')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'stop')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'stop')}>
                           <Square size={14} /> {tr('stop')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'restart')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'restart')}>
                           <RotateCw size={14} /> {tr('restart')}
                         </Ctx.Item>
                       </>
                     )}
                     {(running || transitioning) && (
-                      <Ctx.Item className="menu-item danger" onSelect={() => onVMContextAction(vm.name, 'forceStop')}>
+                      <Ctx.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onVMContextAction(vm.name, 'forceStop')}>
                         <Power size={14} /> {tr('forceStop')}
                       </Ctx.Item>
                     )}
@@ -184,7 +191,7 @@ export const Sidebar: React.FC<Props> = ({
                       <FolderOpen size={14} /> {tr('openSharedFolder')}
                     </Ctx.Item>
                     {stopped && (
-                      <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'cloneVM')}>
+                      <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'cloneVM')}>
                         <CopyPlus size={14} /> {tr('cloneVM')}
                       </Ctx.Item>
                     )}
@@ -192,7 +199,7 @@ export const Sidebar: React.FC<Props> = ({
                       <FolderOpen size={14} /> {tr('openFolder')}
                     </Ctx.Item>
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item danger" disabled={running || transitioning} onSelect={() => onVMContextAction(vm.name, 'delete')}>
+                    <Ctx.Item className="menu-item danger" disabled={vmBusy || running || transitioning} onSelect={() => onVMContextAction(vm.name, 'delete')}>
                       <Trash size={14} /> {tr('delete')}
                     </Ctx.Item>
                   </Ctx.Content>

@@ -185,6 +185,10 @@
     ]
   },
   "err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
+  "err.vm_not_running": "VM {name} is not running",
+  "err.fullscreen_vmware_svga": "Press Ctrl+Alt+F in the QEMU window for {name} to toggle full screen",
+  "err.vm_window_not_found": "Couldn’t find the display window for {name}",
+  "err.fullscreen_failed": "Couldn’t toggle full screen for {name}",
   "err.guest_tools_disabled": "Guest Tools Transport is turned off on the Plugins page; turn it on to use clipboard, shared folders and keep-awake",
   "err.update_dev_build": "In-app update is disabled in development builds",
   "err.update_none": "Already up to date",
@@ -394,6 +398,7 @@
   "tray.menu.force_stop": "&Force Shut Down",
   "tray.menu.restart": "&Restart",
   "tray.menu.show_window": "Show &Window",
+  "tray.menu.toggle_fullscreen": "Toggle full screen",
   "tray.menu.screenshot": "&Copy Screenshot",
   "tray.menu.shared_folder": "Open S&hared Folder",
   "tray.menu.open_in_app": "Show in &Reims-Go",
@@ -429,6 +434,12 @@
   },
   "tray.notify.focus_fail": {
     "message": "Couldn't find the window of {name}",
+    "$params": [
+      "name"
+    ]
+  },
+  "tray.notify.fullscreen_fail": {
+    "message": "Couldn’t toggle full screen for {name}",
     "$params": [
       "name"
     ]

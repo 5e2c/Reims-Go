@@ -397,6 +397,7 @@ export namespace app {
 	export class VMStats {
 	    name: string;
 	    running: boolean;
+	    window_fullscreen?: boolean;
 	    pid?: number;
 	    cpu_percent: number;
 	    memory_rss_bytes: number;
@@ -420,6 +421,7 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.running = source["running"];
+	        this.window_fullscreen = source["window_fullscreen"];
 	        this.pid = source["pid"];
 	        this.cpu_percent = source["cpu_percent"];
 	        this.memory_rss_bytes = source["memory_rss_bytes"];

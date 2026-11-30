@@ -17,7 +17,7 @@ import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
-import { latestVMStats } from './lib/vmStats'
+import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { Modal } from './ui/dialog'
@@ -42,6 +42,7 @@ const errText = (e: unknown) => parseAppError(e).summary
 const failKey: Record<VMAction, I18nKey> = {
   start: 'failStart',
   focus: 'failFocus',
+  fullscreen: 'failFullscreen',
   screenshot: 'failScreenshot',
   stop: 'failStop',
   forceStop: 'failStop',
@@ -88,6 +89,8 @@ export const App: React.FC = () => {
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<Record<string, VMAction>>({})
+  const busyOpsRef = useRef<Map<string, Map<number, VMAction>>>(new Map())
+  const nextBusyTokenRef = useRef(0)
   const [dropping, setDropping] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
@@ -215,6 +218,7 @@ export const App: React.FC = () => {
     const offPing = events.onUIPing(() => { events.emitUIPong() })
     const offState = events.onStateChanged(() => {
       refresh(true)
+      refreshSubscribedVMStats()
       setThemeRevision((r) => r + 1)
     })
     // Logs never pop the panel open (docs/design-guidelines.md §7.3); errors only bump a badge.
@@ -546,8 +550,50 @@ export const App: React.FC = () => {
     })
   }
 
+  const activeVMBusy = (name: string): VMAction | undefined => {
+    const ops = busyOpsRef.current.get(name)
+    if (!ops || ops.size === 0) return undefined
+    let latest: VMAction | undefined
+    for (const act of ops.values()) latest = act
+    return latest
+  }
+
+  const syncBusyState = () => {
+    const next: Record<string, VMAction> = Object.create(null)
+    for (const [vmName, ops] of busyOpsRef.current) {
+      let latest: VMAction | undefined
+      for (const act of ops.values()) latest = act
+      if (latest) next[vmName] = latest
+    }
+    setBusy(next)
+  }
+
+  const beginVMBusy = (name: string, action: VMAction): number | null => {
+    const ops = busyOpsRef.current.get(name)
+    if (ops && ops.size > 0) {
+      if (action !== 'forceStop') return null
+      for (const act of ops.values()) {
+        if (act === 'forceStop') return null
+      }
+    }
+    const token = ++nextBusyTokenRef.current
+    const vmOps = ops ?? new Map<number, VMAction>()
+    vmOps.set(token, action)
+    busyOpsRef.current.set(name, vmOps)
+    syncBusyState()
+    return token
+  }
+
+  const endVMBusy = (name: string, token: number) => {
+    const ops = busyOpsRef.current.get(name)
+    if (!ops || !ops.delete(token)) return
+    if (ops.size === 0) busyOpsRef.current.delete(name)
+    syncBusyState()
+  }
+
   const runVMAction = async (name: string, action: VMAction, fn: () => Promise<void>, okTitle?: string) => {
-    setBusy((b) => ({ ...b, [name]: action }))
+    const token = beginVMBusy(name, action)
+    if (token === null) return
     try {
       await fn()
       if (okTitle) toasts.push({ kind: 'ok', title: okTitle })
@@ -555,17 +601,15 @@ export const App: React.FC = () => {
     } catch (e) {
       fail(tr(failKey[action]), e)
     } finally {
-      setBusy((b) => {
-        const { [name]: _, ...rest } = b
-        return rest
-      })
+      endVMBusy(name, token)
     }
   }
 
   // Paste as keystrokes: the backend refuses text a US keyboard can't type
   // (ErrNotTypeable in type_flow.go), which gets a message of its own.
   const typeInto = async (name: string, fn: () => Promise<number>) => {
-    setBusy((b) => ({ ...b, [name]: 'type' }))
+    const token = beginVMBusy(name, 'type')
+    if (token === null) return
     try {
       const n = await fn()
       toasts.push({ kind: 'ok', title: tr('toastTyped', { n }) })
@@ -576,10 +620,7 @@ export const App: React.FC = () => {
         fail(tr('failType'), e)
       }
     } finally {
-      setBusy((b) => {
-        const { [name]: _, ...rest } = b
-        return rest
-      })
+      endVMBusy(name, token)
     }
   }
 
@@ -597,7 +638,8 @@ export const App: React.FC = () => {
           return
         }
       }
-      setBusy((b) => ({ ...b, [name]: 'attachInstaller' }))
+      const token = beginVMBusy(name, 'attachInstaller')
+      if (token === null) return
       try {
         const fileName = await api.AttachInstaller(name, picked)
         toasts.push({
@@ -606,10 +648,7 @@ export const App: React.FC = () => {
         })
         await refresh()
       } finally {
-        setBusy((b) => {
-          const { [name]: _, ...rest } = b
-          return rest
-        })
+        endVMBusy(name, token)
       }
     } catch (e) {
       fail(tr('failAttachInstaller'), e)
@@ -617,9 +656,23 @@ export const App: React.FC = () => {
   }
 
   const onVMActionFor = (name: string, action: VMAction, isRunning: boolean) => {
+    const activeBusy = activeVMBusy(name)
+    if (
+      activeBusy
+      && action !== 'openFolder'
+      && action !== 'openSharedFolder'
+      && (action !== 'forceStop' || activeBusy === 'forceStop')
+    ) {
+      return
+    }
     switch (action) {
       case 'start': return runVMAction(name, action, () => api.StartVM(name))
       case 'focus': return api.FocusVMWindow(name).catch((e) => fail(tr('failFocus'), e))
+      case 'fullscreen':
+        return runVMAction(name, action, async () => {
+          const isFullscreen = await api.ToggleVMFullscreen(name)
+          refreshVMStats(name, { window_fullscreen: isFullscreen })
+        })
       case 'screenshot': return runVMAction(name, action, () => api.CopyVMScreenshot(name), tr('toastScreenshotCopied'))
       case 'stop': return runVMAction(name, action, () => api.StopVM(name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => api.StopVM(name, true), tr('toastStopped', { name }))
@@ -666,7 +719,7 @@ export const App: React.FC = () => {
   // Ctrl+Enter and a double-click in the sidebar.
   const primaryAction = (name: string) => {
     const vm = vms.find((v) => v.name === name)
-    if (!vm || busy[name]) return
+    if (!vm || activeVMBusy(name)) return
     const st = state?.transitions[name] ?? vm.state
     if (st === 'stopped') onVMActionFor(name, 'start', false)
     else if (st === 'running') onVMActionFor(name, 'focus', true)
@@ -892,7 +945,12 @@ export const App: React.FC = () => {
               canLight={canLight}
               canDark={canDark}
               onThemeMode={setThemeMode}
-              vm={selectedVM ? { name: selectedVM.name, state: effectiveState, busy: !!busy[selectedVM.name] } : null}
+              vm={selectedVM ? {
+                name: selectedVM.name,
+                state: effectiveState,
+                busy: Object.prototype.hasOwnProperty.call(busy, selectedVM.name),
+                graphics: detail?.name === selectedVM.name ? detail.graphics : undefined,
+              } : null}
               onNewVM={openWizard}
               onVMAction={onVMAction}
               onVMSettings={() => { if (detail) setShowSettings(true) }}
@@ -957,6 +1015,7 @@ export const App: React.FC = () => {
             locale={locale}
             vms={vms}
             transitions={state?.transitions ?? {}}
+            busyActions={busy}
             selected={selected}
             hostReady={hostReady}
             onSelect={setSelected}
@@ -1021,7 +1080,7 @@ export const App: React.FC = () => {
                   detail={detail}
                   host={state.host}
                   pending={pending}
-                  busyAction={busy[selectedVM.name]}
+                  busyAction={Object.prototype.hasOwnProperty.call(busy, selectedVM.name) ? busy[selectedVM.name] : undefined}
                   onAction={onVMAction}
                   onSettings={() => setShowSettings(true)}
                   onOpenAffinity={() => setAffinityTarget(selectedVM.name)}

@@ -15,6 +15,7 @@ import (
 type VMStats struct {
 	Name                 string  `json:"name"`
 	Running              bool    `json:"running"`
+	WindowFullscreen     bool    `json:"window_fullscreen,omitempty"`
 	PID                  int     `json:"pid,omitempty"`
 	CPUPercent           float64 `json:"cpu_percent"`
 	MemoryRSSBytes       uint64  `json:"memory_rss_bytes"`
@@ -85,6 +86,7 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 	}
 
 	if stats.Running && pid > 0 {
+		stats.WindowFullscreen = host.IsProcessWindowFullscreen(uint32(pid))
 		if sample, err := host.SampleProcessStats(pid); err == nil {
 			a.mu.Lock()
 			prev := a.procSamples[name]

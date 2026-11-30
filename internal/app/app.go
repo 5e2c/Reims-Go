@@ -835,6 +835,9 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 		err, failTitle = a.RestartVM(name), i18n.M(loc, "tray.notify.restart_fail", vars)
 	case tray.ActShowWindow:
 		err, failTitle = a.FocusVMWindow(name), i18n.M(loc, "tray.notify.focus_fail", vars)
+	case tray.ActToggleFullscreen:
+		_, err = a.ToggleVMFullscreen(name)
+		failTitle = i18n.M(loc, "tray.notify.fullscreen_fail", vars)
 	case tray.ActScreenshot:
 		if err = a.CopyVMScreenshot(name); err == nil && tm != nil {
 			tm.Notify(i18n.T(loc, "tray.notify.screenshot_ok"), name, false)

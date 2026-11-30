@@ -3,6 +3,7 @@
 package host
 
 import (
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -27,6 +28,10 @@ func ForegroundPID() uint32 {
 	if hwnd == 0 {
 		return 0
 	}
+	return windowPID(hwnd)
+}
+
+func windowPID(hwnd uintptr) uint32 {
 	var pid uint32
 	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	return pid
@@ -76,13 +81,20 @@ func FocusProcessWindow(pid uint32) bool {
 	if iconic != 0 {
 		_, _, _ = procShowWindow.Call(found, swRestore)
 	}
+	focusWindow(found)
+	return true
+}
+
+func focusWindow(hwnd uintptr) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	fgHwnd, _, _ := procGetForegroundWindow.Call()
 	curTid, _, _ := procGetCurrentThreadId.Call()
 	var fgTid uintptr
 	if fgHwnd != 0 {
 		fgTid, _, _ = procGetWindowThreadProcessId.Call(fgHwnd, 0)
 	}
-	targetTid, _, _ := procGetWindowThreadProcessId.Call(found, 0)
+	targetTid, _, _ := procGetWindowThreadProcessId.Call(hwnd, 0)
 	attachedFg := false
 	attachedTarget := false
 	if fgTid != 0 && fgTid != curTid {
@@ -95,13 +107,12 @@ func FocusProcessWindow(pid uint32) bool {
 			attachedTarget = true
 		}
 	}
-	_, _, _ = procBringWindowToTop.Call(found)
-	_, _, _ = procSetForegroundWin.Call(found)
+	_, _, _ = procBringWindowToTop.Call(hwnd)
+	_, _, _ = procSetForegroundWin.Call(hwnd)
 	if attachedTarget {
 		_, _, _ = procAttachThreadInput.Call(curTid, targetTid, 0)
 	}
 	if attachedFg {
 		_, _, _ = procAttachThreadInput.Call(curTid, fgTid, 0)
 	}
-	return true
 }

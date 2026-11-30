@@ -430,6 +430,10 @@ export function ToggleBorderless(arg1, arg2) {
   return window['go']['app']['App']['ToggleBorderless'](arg1, arg2);
 }
 
+export function ToggleVMFullscreen(arg1) {
+  return window['go']['app']['App']['ToggleVMFullscreen'](arg1);
+}
+
 export function TypeClipboard(arg1) {
   return window['go']['app']['App']['TypeClipboard'](arg1);
 }

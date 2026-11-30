@@ -22,7 +22,9 @@ import {
   Info,
   Keyboard,
   LifeBuoy,
+  Maximize2,
   MemoryStick,
+  Minimize2,
   Monitor,
   Network,
   Pencil,
@@ -57,6 +59,7 @@ export type VMAction =
   | 'forceStop'
   | 'restart'
   | 'focus'
+  | 'fullscreen'
   | 'screenshot'
   | 'eject'
   | 'finishInstall'
@@ -403,6 +406,13 @@ export const VMPage: React.FC<Props> = ({
         >
           {running && (
             <>
+              {detail?.graphics !== 'vmware-svga' && (
+                <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('fullscreen')}>
+                  {stats?.window_fullscreen
+                    ? <><Minimize2 size={14} /> {tr('exitFullscreen')}</>
+                    : <><Maximize2 size={14} /> {tr('enterFullscreen')}</>}
+                </Menu.Item>
+              )}
               <Menu.Item className="menu-item" disabled={busy} onSelect={() => onAction('restart')}>
                 <RotateCw size={14} /> {tr('restart')}
               </Menu.Item>

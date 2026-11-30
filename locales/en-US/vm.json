@@ -1,5 +1,9 @@
 {
   "showWindow": "Show window",
+  "enterFullscreen": "Enter full screen",
+  "exitFullscreen": "Exit full screen",
+  "toggleFullscreen": "Toggle full screen",
+  "failFullscreen": "Couldn’t toggle full screen",
   "showInstallGuide": "Show install guide",
   "copyScreenshot": "Copy screenshot",
   "toastScreenshotCopied": "VM screenshot copied",
