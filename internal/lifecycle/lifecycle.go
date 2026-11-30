@@ -84,6 +84,20 @@ func (s *Service) StartNamed(ctx context.Context, driverID, name string, stdout,
 	return s.Start(ctx, driver.VMRef{DriverID: driverID, Name: name}, stdout, stderr)
 }
 
+func (s *Service) Delete(ctx context.Context, ref driver.VMRef, keepFiles bool, stdout, stderr io.Writer) error {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return err
+	}
+	if err := d.Delete(ctx, vm.Name, keepFiles, stdout, stderr); err != nil {
+		return err
+	}
+	if s.reg != nil {
+		s.reg.Hooks().DispatchObserve(plugin.EventVMDeleted, plugin.VMEventPayload{VMName: vm.Name, VMDir: vm.Directory, DriverID: d.ID()})
+	}
+	return nil
+}
+
 func (s *Service) Stop(ctx context.Context, ref driver.VMRef, force bool, stdout, stderr io.Writer) error {
 	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
 	if err != nil {

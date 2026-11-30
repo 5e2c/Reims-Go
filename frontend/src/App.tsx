@@ -684,7 +684,7 @@ export const App: React.FC = () => {
       case 'screenshot': return runVMAction(name, action, () => api.CopyVMScreenshot(name), tr('toastScreenshotCopied'))
       case 'stop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, false), tr('toastStopped', { name }))
       case 'forceStop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, true), tr('toastStopped', { name }))
-      case 'restart': return runVMAction(name, action, () => api.RestartVM(name))
+      case 'restart': return runVMAction(name, action, () => api.RestartVMWithDriver(actionDriverID, name))
       case 'eject': return runVMAction(name, action, () => api.EjectInstaller(name), tr('toastEjected'))
       case 'finishInstall': return runVMAction(name, action, () => api.FinishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
       case 'enterRecovery': return runVMAction(name, action, () => api.EnterRecovery(name), tr(isRunning ? 'toastEnterRecoveryNextStart' : 'toastEnterRecovery'))
@@ -703,7 +703,7 @@ export const App: React.FC = () => {
       case 'sendText': return setSendTextTarget(name)
       case 'openFolder':
         return api.OpenVMFolder(name).catch((e) => fail(tr('failOpenFolder'), e))
-      case 'delete': return setDeleteTarget(name)
+      case 'delete': return setDeleteTarget(actionVM ? vmRefKey(actionVM) : name)
     }
   }
 
@@ -734,9 +734,12 @@ export const App: React.FC = () => {
   }
 
   const confirmDelete = (keepFiles: boolean) => {
-    const name = deleteTarget
+    const target = deleteTarget
     setDeleteTarget(null)
-    if (name) runVMAction(name, 'delete', () => api.DeleteVM(name, keepFiles), tr('toastDeleted', { name }))
+    const targetVM = vms.find((v) => vmRefKey(v) === target) ?? vms.find((v) => v.name === target)
+    const name = targetVM?.name ?? target
+    const driverID = targetVM?.driver_id ?? ''
+    if (name) runVMAction(name, 'delete', () => api.DeleteVMWithDriver(driverID, name, keepFiles), tr('toastDeleted', { name }))
   }
 
   const confirmOnlineRecovery = () => {

@@ -1584,12 +1584,9 @@ func (a *App) stopVMLegacy(name string, force bool) error {
 	return nil
 }
 
-func (a *App) RestartVM(name string) error {
-	_, err := a.restartVM(name)
-	return err
-}
+func (a *App) RestartVM(name string) error { return a.RestartVMWithDriver("", name) }
 
-func (a *App) restartVM(name string) (stopped bool, err error) {
+func (a *App) restartVMLegacy(name string) (stopped bool, err error) {
 	oldPID := a.cachedVMPID(name)
 	if err := a.StopVM(name, false); err != nil {
 		return false, err
@@ -1621,7 +1618,7 @@ func (a *App) EjectInstaller(name string) error {
 	return nil
 }
 
-func (a *App) DeleteVM(name string, keepFiles bool) error {
+func (a *App) deleteVMLegacy(name string, keepFiles bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err

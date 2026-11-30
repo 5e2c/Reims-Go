@@ -172,3 +172,72 @@ func (a *App) StopVMWithDriver(driverID, name string, force bool) error {
 	a.emitLifecycleStateChanged()
 	return nil
 }
+
+func (a *App) RestartVMWithDriver(driverID, name string) error {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc != nil && driverID == "" {
+		if _, vm, err := svc.Resolve(context.Background(), driverID, name); err == nil && vm.DriverID != driver.BuiltinReimsMacOSDriverID {
+			if err := a.StopVMWithDriver(driverID, name, false); err != nil {
+				return err
+			}
+			return a.StartVMWithDriver(driverID, name)
+		}
+	}
+	if driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
+		if err := a.StopVMWithDriver(driverID, name, false); err != nil {
+			return err
+		}
+		return a.StartVMWithDriver(driverID, name)
+	}
+	_, err := a.restartVMLegacy(name)
+	return err
+}
+
+func (a *App) DeleteVM(name string, keepFiles bool) error {
+	return a.DeleteVMWithDriver("", name, keepFiles)
+}
+
+func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc == nil {
+		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
+			return errors.New("driver is unavailable without the plugin manager")
+		}
+		return a.deleteVMLegacy(name, keepFiles)
+	}
+	_, vm, err := svc.Resolve(context.Background(), driverID, name)
+	if err != nil {
+		return err
+	}
+	ref := vm.Ref()
+	key := ref.Key()
+	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
+		a.cancelRebootWatcher(ref.Name)
+		stopVMMonitor(ref.Name)
+	}
+	w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(ref.DriverID, ref.Name, line) })
+	if err := svc.Delete(context.Background(), ref, keepFiles, w, w); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	delete(a.pendingChanges, key)
+	delete(a.transitions, key)
+	delete(a.diskPaths, key)
+	delete(a.procSamples, key)
+	gt := a.guestTools
+	a.mu.Unlock()
+	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
+		releaseVMTyping(ref.Name)
+		releaseVMThumbnail(ref.Name)
+	}
+	if gt != nil {
+		gt.UnregisterVM(key)
+	}
+	a.wakePoll()
+	a.emitLifecycleStateChanged()
+	return nil
+}

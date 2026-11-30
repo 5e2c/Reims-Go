@@ -13,9 +13,9 @@ import (
 )
 
 type appSecondDriver struct {
-	id            string
-	vms           []driver.VMInfo
-	starts, stops int
+	id                     string
+	vms                    []driver.VMInfo
+	starts, stops, deletes int
 }
 
 func (d *appSecondDriver) ID() string                                    { return d.id }
@@ -55,6 +55,7 @@ func (d *appSecondDriver) Stop(context.Context, string, bool, io.Writer, io.Writ
 	return nil
 }
 func (d *appSecondDriver) Delete(context.Context, string, bool, io.Writer, io.Writer) error {
+	d.deletes++
 	return nil
 }
 
@@ -86,7 +87,13 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err := a.startHandedVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if drv.starts != 2 || drv.stops != 1 {
-		t.Fatalf("starts=%d stops=%d", drv.starts, drv.stops)
+	if err := a.RestartVMWithDriver(driverID, "ubuntu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DeleteVMWithDriver(driverID, "ubuntu", false); err != nil {
+		t.Fatal(err)
+	}
+	if drv.starts != 3 || drv.stops != 2 || drv.deletes != 1 {
+		t.Fatalf("starts=%d stops=%d deletes=%d", drv.starts, drv.stops, drv.deletes)
 	}
 }

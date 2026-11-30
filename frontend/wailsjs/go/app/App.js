@@ -434,6 +434,14 @@ export function StopVMWithDriver(arg1, arg2, arg3) {
   return window['go']['app']['App']['StopVMWithDriver'](arg1, arg2, arg3);
 }
 
+export function RestartVMWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['RestartVMWithDriver'](arg1, arg2);
+}
+
+export function DeleteVMWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['DeleteVMWithDriver'](arg1, arg2, arg3);
+}
+
 export function StopVM(arg1, arg2) {
   return window['go']['app']['App']['StopVM'](arg1, arg2);
 }
