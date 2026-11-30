@@ -222,6 +222,10 @@ export function ShowMainWindow():Promise<void>;
 
 export function StartVM(arg1:string):Promise<void>;
 
+export function StartVMWithDriver(arg1:string,arg2:string):Promise<void>;
+
+export function StopVMWithDriver(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
 export function StopVM(arg1:string,arg2:boolean):Promise<void>;
 
 export function SuggestDataRoots():Promise<Array<app.DataRootChoice>>;

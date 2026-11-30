@@ -271,7 +271,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | :--- | :--- | :--- |
 | `builtin.bridge.guest-tools` | `internal/guesttools`、`guesttools_flow.go` | 提供传输服务 + `vm.beforeStart`（注入桥接参数与环境变量）+ `vm.afterStart` + `vm.card`；共享文件夹、盘符共享、防休眠逐步拆为功能扩展 |
 | `builtin.input` | `host/ime_hook_windows.go` | 提供输入服务与 `inputFilters`；IME 桥成为其上的功能，停用时卸载钩子线程 |
-| `builtin.guest.macos` | `internal/macos/guest`、`internal/macos/installguide`、`macosdriver`、`vmstart.Prepare` 各步骤 | 静态 `guestDrivers` + `host.preflight` + 启动准备与冷重启 Hook + 条件提供的 `ui.install-guide` 服务；设置 `install_guide`、`whpx_fallback`、`win10_cold_reboot` |
+| `builtin.guest.macos` | `internal/macos/guest`、`internal/macos/installguide`、`macosdriver`、`vmstart.Prepare` 各步骤 | 静态 `guestDrivers` + `host.preflight` + 驱动内启动准备与冷重启意图 + 条件提供的 `ui.install-guide` 服务；设置 `install_guide`、`whpx_fallback`、`win10_cold_reboot` |
 | `builtin.core`（系统插件） | `internal/plugin/builtin/core.go` | `themes`：默认主题 |
 
 > 下一步：Guest Tools 的 macOS 客体代理与辅助盘镜像迁入 macOS 插件，传输服务留在宿主；启动准备改由驱动自己执行。见 [guest-plugin-migration.md](guest-plugin-migration.md) 步骤 2。

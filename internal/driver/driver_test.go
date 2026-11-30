@@ -29,7 +29,7 @@ func (f *fakeDriver) ValidateCreate(context.Context, CreateRequest) []Validation
 func (f *fakeDriver) Create(context.Context, CreateRequest, io.Writer, io.Writer) error     { return nil }
 func (f *fakeDriver) ValidateSet(context.Context, SetRequest) []ValidationIssue             { return nil }
 func (f *fakeDriver) Set(context.Context, SetRequest, io.Writer, io.Writer) error           { return nil }
-func (f *fakeDriver) Start(context.Context, string, io.Writer, io.Writer) error             { return nil }
+func (f *fakeDriver) Start(context.Context, StartRequest) (StartResult, error)               { return StartResult{}, nil }
 func (f *fakeDriver) Stop(context.Context, string, bool, io.Writer, io.Writer) error        { return nil }
 func (f *fakeDriver) Delete(context.Context, string, bool, io.Writer, io.Writer) error      { return nil }
 

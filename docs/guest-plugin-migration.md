@@ -119,7 +119,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 
 ### 步骤 2：VM 引用与启动链路
 
-**2a. `VMRef` 贯穿宿主（已落地）**（原计划在步骤 3，提前是因为统一启动入口就要按归属解析 VM）
+**2a. `VMRef` 身份、内部索引与 list/start/stop 用户入口已落地**（原计划在步骤 3，提前是因为统一启动入口就要按归属解析 VM）
 
 - 引入 `VMRef{DriverID, Name}`；`Router.ResolveVM` 遇到多个同名结果时返回歧义错误；`ListAllVMs` 不再按名称去重。
 - 驱动在清单中声明 VM 根目录（第 3 节），路由与"驱动不可用"扫描遍历所有已声明的根。
@@ -127,7 +127,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - `PluginRecord.VMSettings` 的键改为 `VMRef` 的规范字符串，随版本 v3 迁移：已有键全部归属 `builtin.driver.reims-macos`。
 - 界面进程交接参数增加驱动；只给名称且不重名时仍可用。
 
-**2b. 驱动自有准备与第三方意图分开**
+**2b. 驱动自有准备与第三方意图分开（启动链路已落地，Guest Tools 拆分待完成）**
 
 - `Driver.Start` 改为接收启动请求：`VMRef`、第三方插件经 `vm.beforeStart` 给出的意图（参数片段、环境变量、启动后动作），以及日志输出。
 - 启动前检查（WHPX、运行时兼容）与启动准备由驱动自己完成。macOS 的离线辅助盘、恢复启动、引导语言、WHPX 兼容降级、Win10 冷重启、Guest Tools 辅助盘从 `vm.beforeStart` 移入 macOS 驱动的 `Start`，"先准备恢复环境，再写引导语言"的顺序由驱动保证。

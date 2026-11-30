@@ -16,6 +16,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/lifecycle"
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
@@ -375,16 +376,31 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	if len(args) == 0 {
 		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
 	}
-	prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	if err != nil {
-		return err
+	var prep *vmstart.Prep
+	var client *reims.Client
+	var active *rt.Installed
+	initReims := func() error {
+		if prep != nil {
+			return nil
+		}
+		p, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
+		if err != nil {
+			return err
+		}
+		prep, client, active = p, p.Client, &p.Runtime
+		return nil
 	}
-	client, active := prep.Client, &prep.Runtime
 	ctx := context.Background()
 
 	switch args[0] {
 	case "list":
-		vms, err := client.ListRaw(ctx)
+		mgr, router, err := openCLIPluginManager(cfg, false)
+		if err != nil {
+			return err
+		}
+		defer mgr.Close()
+		svc := lifecycle.New(mgr.Registry(), router, nil)
+		vms, err := svc.List(ctx)
 		if err != nil {
 			return err
 		}
@@ -443,11 +459,16 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 				return err
 			}
 			if *start {
-				return drv.Start(ctx, name, os.Stdout, os.Stderr)
+				svc := lifecycle.New(mgr.Registry(), router, nil)
+				_, err := svc.Start(ctx, driver.NewVMRef(drv.ID(), name), os.Stdout, os.Stderr)
+				return err
 			}
 			return nil
 		}
 		startAfterCreate := *start
+		if err := initReims(); err != nil {
+			return err
+		}
 		opts := reims.CreateOpts{
 			Name:      name,
 			Dir:       *dir,
@@ -490,7 +511,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			}
 		}
 		if startAfterCreate {
-			if err := startVM(ctx, cfg, prep, name, viaWindow); err != nil {
+			if err := startVM(ctx, cfg, name, viaWindow); err != nil {
 				return err
 			}
 		}
@@ -500,6 +521,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		fmt.Println(i18n.T(loc, "vm.install_guide.step3", name))
 		return nil
 	case "set":
+		if err := initReims(); err != nil {
+			return err
+		}
 		fs := flag.NewFlagSet("vm set", flag.ContinueOnError)
 		cpus := fs.Int("cpus", 0, "vCPU count")
 		mem := fs.String("memory", "", "RAM size")
@@ -538,21 +562,37 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		return nil
 	case "start":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm start <name>")
+		fs := flag.NewFlagSet("vm start", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
 		}
-		return startVM(ctx, cfg, prep, args[1], viaWindow)
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm start [--driver <id>] <name>")
+		}
+		return startVMWithDriver(ctx, cfg, *driverID, fs.Arg(0), viaWindow)
 	case "stop":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: reims-go vm stop <name>")
+		fs := flag.NewFlagSet("vm stop", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
 		}
-		return client.Stop(ctx, args[1], os.Stdout, os.Stderr)
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm stop [--driver <id>] <name>")
+		}
+		return stopVM(ctx, cfg, *driverID, fs.Arg(0), false)
 	case "eject":
+		if err := initReims(); err != nil {
+			return err
+		}
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm eject <name>")
 		}
 		return client.Eject(ctx, args[1], os.Stdout, os.Stderr)
 	case "type":
+		if err := initReims(); err != nil {
+			return err
+		}
 		// Paste as keystrokes: the text argument, else stdin.
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm type <name> [text]  (no text: read stdin)")

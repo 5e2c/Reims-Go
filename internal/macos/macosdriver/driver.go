@@ -29,13 +29,27 @@ var ReimsMacOSCapabilities = []string{
 
 // ReimsMacOSDriver adapts internal/macos/reims into the generic driver.Driver interface
 // as the compiled-in `builtin.driver.reims-macos` extension (§3.2, §5.3).
-type ReimsMacOSDriver struct {
-	getConfig func() config.Config
+type Options struct {
+	OwnerID             string
+	WHPXFallbackEnabled func() bool
+	ColdRebootEnabled   func() bool
+	MigrateLedger       func(*plugin.ArgLedger)
 }
 
+type ReimsMacOSDriver struct {
+	getConfig func() config.Config
+	opts      Options
+}
+
+var _ driver.Driver = (*ReimsMacOSDriver)(nil)
+
 // NewReimsMacOSDriver creates the built-in macOS driver adapter.
-func NewReimsMacOSDriver(getConfig func() config.Config) *ReimsMacOSDriver {
-	return &ReimsMacOSDriver{getConfig: getConfig}
+func NewReimsMacOSDriver(getConfig func() config.Config, options ...Options) *ReimsMacOSDriver {
+	var opts Options
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	return &ReimsMacOSDriver{getConfig: getConfig, opts: opts}
 }
 
 func (d *ReimsMacOSDriver) ID() string { return driver.BuiltinReimsMacOSDriverID }
@@ -46,7 +60,9 @@ func (d *ReimsMacOSDriver) DisplayName() plugin.LocalizedText {
 
 func (d *ReimsMacOSDriver) RuntimeKind() string     { return rt.DefaultKind }
 func (d *ReimsMacOSDriver) RuntimeAPIRange() string { return "^1.0.0" }
-func (d *ReimsMacOSDriver) Capabilities() []string  { return append([]string(nil), ReimsMacOSCapabilities...) }
+func (d *ReimsMacOSDriver) Capabilities() []string {
+	return append([]string(nil), ReimsMacOSCapabilities...)
+}
 
 func (d *ReimsMacOSDriver) CreateSchema() *plugin.SettingsSchema {
 	return nil // Uses the native macOS CreateWizard UI
@@ -57,15 +73,20 @@ func (d *ReimsMacOSDriver) SettingsSchema() *plugin.SettingsSchema {
 }
 
 func (d *ReimsMacOSDriver) client() (*reims.Client, error) {
+	c, _, err := d.startClient()
+	return c, err
+}
+
+func (d *ReimsMacOSDriver) startClient() (*reims.Client, rt.Installed, error) {
 	cfg := d.getConfig()
 	active, err := rt.ResolveForKind(&cfg, d.RuntimeKind())
 	if err != nil {
-		return nil, err
+		return nil, rt.Installed{}, err
 	}
 	if err := rt.CheckCompatibility(d.RuntimeKind(), d.RuntimeAPIRange(), *active); err != nil {
-		return nil, err
+		return nil, rt.Installed{}, err
 	}
-	return reims.NewClient(&cfg, *active), nil
+	return reims.NewClient(&cfg, *active), *active, nil
 }
 
 func (d *ReimsMacOSDriver) List(ctx context.Context) ([]driver.VMInfo, error) {
@@ -82,6 +103,7 @@ func (d *ReimsMacOSDriver) List(ctx context.Context) ([]driver.VMInfo, error) {
 		out = append(out, driver.VMInfo{
 			Name:         it.Name,
 			DriverID:     d.ID(),
+			Directory:    it.Dir,
 			DriverName:   "macOS (Reims vGPU)",
 			State:        it.State,
 			PID:          it.PID,
@@ -189,14 +211,6 @@ func (d *ReimsMacOSDriver) Set(ctx context.Context, req driver.SetRequest, stdou
 	}
 	opts.Name = req.Name
 	return c.Set(ctx, opts, stdout, stderr)
-}
-
-func (d *ReimsMacOSDriver) Start(ctx context.Context, name string, stdout, stderr io.Writer) error {
-	c, err := d.client()
-	if err != nil {
-		return err
-	}
-	return c.StartWithCompat(ctx, name, stdout, stderr, nil)
 }
 
 func (d *ReimsMacOSDriver) Stop(ctx context.Context, name string, force bool, stdout, stderr io.Writer) error {

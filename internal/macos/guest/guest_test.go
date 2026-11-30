@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
@@ -46,6 +47,13 @@ func TestGuestPluginOwnsStaticDriverAndInstallGuide(t *testing.T) {
 	if _, ok := reg.GuestDriver(IDDriver); !ok {
 		t.Fatal("driver ID changed or was not registered")
 	}
+	router := driver.NewRouter(reg, nil)
+	if drv, err := router.DriverByID(IDDriver); err != nil || drv.ID() != IDDriver {
+		t.Fatalf("registered driver does not satisfy driver.Driver: %v, %v", drv, err)
+	}
+	if reg.Hooks().HasSubscribers(plugin.EventVMBeforeStart) {
+		t.Fatal("macOS disk preparation must not run in vm.beforeStart")
+	}
 	if _, ok := reg.LookupService(ServiceInstallGuide); !ok {
 		t.Fatal("install guide service missing")
 	}
@@ -57,66 +65,6 @@ func TestGuestPluginOwnsStaticDriverAndInstallGuide(t *testing.T) {
 	}
 	if _, ok := reg.GuestDriver(IDDriver); ok {
 		t.Fatal("driver remained after guest plugin disable")
-	}
-}
-
-func dispatchStart(t *testing.T, settings map[string]any, facts map[string]any, caps []string) plugin.StartIntent {
-	t.Helper()
-	reg := plugin.NewRegistry(nil)
-	if err := Register(reg, testCallbacks(t, settings), nil); err != nil {
-		t.Fatal(err)
-	}
-	reg.Reconcile(context.Background())
-	intents, err := reg.Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
-		VMName: "mac1", VMDir: t.TempDir(), DriverID: IDDriver, RuntimeCaps: caps, HostFacts: facts,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, in := range intents {
-		if in.PluginID == ID {
-			return in
-		}
-	}
-	t.Fatalf("no guest start intent in %+v", intents)
-	return plugin.StartIntent{}
-}
-
-func argKeys(in plugin.StartIntent) []string {
-	var keys []string
-	for _, a := range in.Args {
-		keys = append(keys, a.Key)
-	}
-	return keys
-}
-
-var whpxHostFacts = map[string]any{
-	"host.needs_cold_reboot": false, "host.whpx_irqchip": true, "host.whpx_nested_virt": false,
-}
-
-func TestStartStepsAndWorkaroundSettings(t *testing.T) {
-	in := dispatchStart(t, nil, whpxHostFacts, nil)
-	if !slices.Equal(argKeys(in), []string{keyKernelIrqchip}) {
-		t.Fatalf("args = %v", argKeys(in))
-	}
-	for _, k := range []string{keyOfflineHelper, keyWin10ColdReboot} {
-		if !slices.Contains(in.ClearKeys, k) {
-			t.Errorf("missing clear %q", k)
-		}
-	}
-	in = dispatchStart(t, nil, whpxHostFacts, []string{"nested-virt-nonfatal"})
-	if len(in.Args) != 0 || !slices.Contains(in.ClearKeys, keyKernelIrqchip) {
-		t.Fatalf("capable runtime: %+v", in)
-	}
-	off := map[string]any{SettingWHPXFallback: false, SettingWin10ColdReboot: false}
-	win10 := map[string]any{"host.needs_cold_reboot": true}
-	in = dispatchStart(t, nil, win10, nil)
-	if !slices.Contains(argKeys(in), keyWin10ColdReboot) || len(in.PostStart) != 1 {
-		t.Fatalf("Win10: %+v", in)
-	}
-	in = dispatchStart(t, off, win10, nil)
-	if len(in.Args) != 0 || len(in.PostStart) != 0 {
-		t.Fatalf("disabled workarounds: %+v", in)
 	}
 }
 

@@ -195,8 +195,8 @@ export const App: React.FC = () => {
       setLoadError('')
       setSelected((cur) => {
         if (PAGE_IDS.includes(cur)) return cur
-        if ((s.vms ?? []).some((v) => v.name === cur)) return cur
-        return s.vms && s.vms.length > 0 ? s.vms[0].name : HOST_ID
+        if ((s.vms ?? []).some((v) => vmRefKey(v) === cur || v.name === cur)) return cur
+        return s.vms && s.vms.length > 0 ? vmRefKey(s.vms[0]) : HOST_ID
       })
       if (reloadDetail) setDetailRevision((revision) => revision + 1)
     } catch (e) {
@@ -267,13 +267,13 @@ export const App: React.FC = () => {
   const vms = state?.vms ?? []
   const runningVMCount = vms.filter((v) => (state?.transitions[vmRefKey(v)] ?? v.state) === 'running').length
   const selectedVM = !PAGE_IDS.includes(selected)
-    ? vms.find((v) => v.name === selected)
+    ? vms.find((v) => vmRefKey(v) === selected) ?? vms.find((v) => v.name === selected)
     : undefined
 
   useEffect(() => {
     if (!selectedVM) { setDetail(null); return }
     api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
-  }, [selectedVM?.name, selectedVM?.state, state?.transitions[selectedVM ? vmRefKey(selectedVM) : ''], detailRevision])
+  }, [selectedVM?.name, selectedVM?.driver_id, selectedVM?.state, state?.transitions[selectedVM ? vmRefKey(selectedVM) : ''], detailRevision])
 
   // Display names (the VM's note, .reims-go-note): shown in place of the VM's
   // name in the sidebar and page title; the name itself stays the identifier.
@@ -661,6 +661,9 @@ export const App: React.FC = () => {
   }
 
   const onVMActionFor = (name: string, action: VMAction, isRunning: boolean) => {
+    const actionVM = vms.find((v) => vmRefKey(v) === name) ?? vms.find((v) => v.name === name)
+    const actionDriverID = actionVM?.driver_id ?? ''
+    name = actionVM?.name ?? name
     const activeBusy = activeVMBusy(name)
     if (
       activeBusy
@@ -671,7 +674,7 @@ export const App: React.FC = () => {
       return
     }
     switch (action) {
-      case 'start': return runVMAction(name, action, () => api.StartVM(name))
+      case 'start': return runVMAction(name, action, () => api.StartVMWithDriver(actionDriverID, name))
       case 'focus': return api.FocusVMWindow(name).catch((e) => fail(tr('failFocus'), e))
       case 'fullscreen':
         return runVMAction(name, action, async () => {
@@ -679,8 +682,8 @@ export const App: React.FC = () => {
           refreshVMStats(name, { window_fullscreen: isFullscreen })
         })
       case 'screenshot': return runVMAction(name, action, () => api.CopyVMScreenshot(name), tr('toastScreenshotCopied'))
-      case 'stop': return runVMAction(name, action, () => api.StopVM(name, false), tr('toastStopped', { name }))
-      case 'forceStop': return runVMAction(name, action, () => api.StopVM(name, true), tr('toastStopped', { name }))
+      case 'stop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, false), tr('toastStopped', { name }))
+      case 'forceStop': return runVMAction(name, action, () => api.StopVMWithDriver(actionDriverID, name, true), tr('toastStopped', { name }))
       case 'restart': return runVMAction(name, action, () => api.RestartVM(name))
       case 'eject': return runVMAction(name, action, () => api.EjectInstaller(name), tr('toastEjected'))
       case 'finishInstall': return runVMAction(name, action, () => api.FinishInstall(name), tr(isRunning ? 'toastExitRecoveryNextStart' : 'toastInstallFinished'))
@@ -706,16 +709,16 @@ export const App: React.FC = () => {
 
   const onVMAction = (action: VMAction) => {
     if (!selectedVM) return
-    return onVMActionFor(selectedVM.name, action, selectedVM.state === 'running')
+    return onVMActionFor(vmRefKey(selectedVM), action, selectedVM.state === 'running')
   }
 
   const onSidebarContextAction = (name: string, action: VMAction | 'settings') => {
+    const vm = vms.find((v) => vmRefKey(v) === name) ?? vms.find((v) => v.name === name)
     if (action === 'settings') {
       setSelected(name)
-      api.GetVMDetail(name).then((d) => { setDetail(d); setShowSettings(true) }).catch((e) => fail(tr('failGeneric'), e))
+      api.GetVMDetail(vm?.name ?? name).then((d) => { setDetail(d); setShowSettings(true) }).catch((e) => fail(tr('failGeneric'), e))
       return
     }
-    const vm = vms.find((v) => v.name === name)
     const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm?.state ?? 'stopped'
     onVMActionFor(name, action, st === 'running')
   }
@@ -723,11 +726,11 @@ export const App: React.FC = () => {
   // The state's own main action (Start, or Show Window while running), shared by
   // Ctrl+Enter and a double-click in the sidebar.
   const primaryAction = (name: string) => {
-    const vm = vms.find((v) => v.name === name)
-    if (!vm || activeVMBusy(name)) return
-    const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm.state
-    if (st === 'stopped') onVMActionFor(name, 'start', false)
-    else if (st === 'running') onVMActionFor(name, 'focus', true)
+    const vm = vms.find((v) => vmRefKey(v) === name) ?? vms.find((v) => v.name === name)
+    if (!vm || activeVMBusy(vm.name)) return
+    const st = state?.transitions[vmRefKey(vm)] ?? vm.state
+    if (st === 'stopped') onVMActionFor(vmRefKey(vm), 'start', false)
+    else if (st === 'running') onVMActionFor(vmRefKey(vm), 'focus', true)
   }
 
   const confirmDelete = (keepFiles: boolean) => {
@@ -871,7 +874,7 @@ export const App: React.FC = () => {
     else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
     else if (k === 'l') { e.preventDefault(); toggleLogs() }
     else if (k === 'b' && !showSetup) { e.preventDefault(); toggleSidebar() }
-    else if (k === 'enter' && selectedVM && !e.shiftKey) { e.preventDefault(); primaryAction(selectedVM.name) }
+    else if (k === 'enter' && selectedVM && !e.shiftKey) { e.preventDefault(); primaryAction(vmRefKey(selectedVM)) }
   }
   useEffect(() => {
     const h = (e: KeyboardEvent) => shortcutRef.current(e)

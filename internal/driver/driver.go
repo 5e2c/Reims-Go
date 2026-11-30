@@ -88,6 +88,21 @@ type SetRequest struct {
 	Changes map[string]any `json:"changes,omitempty"`
 }
 
+// StartRequest carries a VM reference, third-party start intents and log sinks.
+// Disk preparation belongs to the driver and runs only after hooks have finished.
+type StartRequest struct {
+	Ref           VMRef
+	Intents       []plugin.StartIntent
+	ActivePlugins map[string]bool
+	Stdout        io.Writer
+	Stderr        io.Writer
+}
+
+// StartResult contains host-controlled actions to run after a successful start.
+type StartResult struct {
+	PostStart []plugin.PostStartAction
+}
+
 // Driver is the core contract implemented by both builtin.driver.reims-macos
 // and external L3 Sidecar guest drivers (such as Linux) (§5.3).
 type Driver interface {
@@ -105,7 +120,7 @@ type Driver interface {
 	Create(ctx context.Context, req CreateRequest, stdout, stderr io.Writer) error
 	ValidateSet(ctx context.Context, req SetRequest) []ValidationIssue
 	Set(ctx context.Context, req SetRequest, stdout, stderr io.Writer) error
-	Start(ctx context.Context, name string, stdout, stderr io.Writer) error
+	Start(ctx context.Context, req StartRequest) (StartResult, error)
 	Stop(ctx context.Context, name string, force bool, stdout, stderr io.Writer) error
 	Delete(ctx context.Context, name string, keepFiles bool, stdout, stderr io.Writer) error
 }

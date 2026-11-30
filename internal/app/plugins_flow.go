@@ -18,6 +18,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -201,6 +202,7 @@ func (a *App) initPlugins() {
 	a.mu.Lock()
 	a.pluginMgr = mgr
 	a.driverRouter = drvRouter
+	a.lifecycleSvc = vmlifecycle.New(mgr.Registry(), drvRouter, a.startHookPayload)
 	a.runtimeKinds = kindReg
 	a.mu.Unlock()
 
@@ -216,6 +218,8 @@ func (a *App) shutdownPlugins() {
 	mgr := a.pluginMgr
 	a.pluginMgr = nil
 	a.pluginMarket = nil
+	a.lifecycleSvc = nil
+	a.driverRouter = nil
 	a.mu.Unlock()
 	i18n.SetPluginCatalogs(nil)
 	if mgr != nil {

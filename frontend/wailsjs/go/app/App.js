@@ -426,6 +426,14 @@ export function StartVM(arg1) {
   return window['go']['app']['App']['StartVM'](arg1);
 }
 
+export function StartVMWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['StartVMWithDriver'](arg1, arg2);
+}
+
+export function StopVMWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StopVMWithDriver'](arg1, arg2, arg3);
+}
+
 export function StopVM(arg1, arg2) {
   return window['go']['app']['App']['StopVM'](arg1, arg2);
 }

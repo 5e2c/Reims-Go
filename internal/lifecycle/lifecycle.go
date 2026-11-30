@@ -1,0 +1,102 @@
+// Package lifecycle provides the single driver-routed VM lifecycle used by GUI and CLI.
+package lifecycle
+
+import (
+	"context"
+	"io"
+
+	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/plugin"
+)
+
+type PayloadFn func(context.Context, driver.Driver, driver.VMInfo, plugin.BeforeStartPayload) (plugin.BeforeStartPayload, error)
+
+type Service struct {
+	reg       *plugin.Registry
+	router    *driver.Router
+	payloadFn PayloadFn
+}
+
+func New(reg *plugin.Registry, router *driver.Router, payloadFn PayloadFn) *Service {
+	return &Service{reg: reg, router: router, payloadFn: payloadFn}
+}
+
+func (s *Service) List(ctx context.Context) ([]driver.VMInfo, error) { return s.router.ListAllVMs(ctx) }
+
+func (s *Service) Resolve(ctx context.Context, driverID, name string) (driver.Driver, driver.VMInfo, error) {
+	if driverID != "" {
+		return s.router.ResolveRef(ctx, driver.NewVMRef(driverID, name))
+	}
+	return s.router.ResolveVM(ctx, name)
+}
+
+func defaultPayload(d driver.Driver, vm driver.VMInfo) plugin.BeforeStartPayload {
+	p := plugin.BeforeStartPayload{VMName: vm.Name, VMDir: vm.Directory, DriverID: d.ID(),
+		RuntimeKind: d.RuntimeKind(), VMCaps: d.Capabilities(), State: vm.State}
+	if vm.DriverData != nil {
+		p.ExtraArgs, _ = vm.DriverData["extra_args"].(string)
+		p.HasInstaller, _ = vm.DriverData["has_installer"].(bool)
+		p.InstallerPath, _ = vm.DriverData["installer_path"].(string)
+	}
+	return p
+}
+
+func (s *Service) Start(ctx context.Context, ref driver.VMRef, stdout, stderr io.Writer) (driver.StartResult, error) {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return driver.StartResult{}, err
+	}
+	ref = vm.Ref()
+	payload := defaultPayload(d, vm)
+	if s.payloadFn != nil {
+		var payloadErr error
+		payload, payloadErr = s.payloadFn(ctx, d, vm, payload)
+		if payloadErr != nil {
+			return driver.StartResult{}, payloadErr
+		}
+	}
+	var intents []plugin.StartIntent
+	var active map[string]bool
+	if s.reg != nil {
+		active = s.reg.ActivePluginIDs()
+		intents, err = s.reg.Hooks().DispatchBeforeStart(ctx, payload)
+		if err != nil {
+			return driver.StartResult{}, err
+		}
+	}
+	result, err := d.Start(ctx, driver.StartRequest{Ref: ref, Intents: intents, ActivePlugins: active, Stdout: stdout, Stderr: stderr})
+	if err != nil {
+		return driver.StartResult{}, err
+	}
+	if s.reg != nil {
+		ev := plugin.VMEventPayload{VMName: ref.Name, VMDir: vm.Directory, DriverID: ref.DriverID}
+		for _, action := range result.PostStart {
+			if action.Kind == "qmp.watch_cold_reboot" {
+				ev.QMPAddr, _ = action.Params["qmp_addr"].(string)
+			}
+		}
+		s.reg.Hooks().DispatchObserve(plugin.EventVMAfterStart, ev)
+	}
+	return result, nil
+}
+
+func (s *Service) StartNamed(ctx context.Context, driverID, name string, stdout, stderr io.Writer) (driver.StartResult, error) {
+	return s.Start(ctx, driver.VMRef{DriverID: driverID, Name: name}, stdout, stderr)
+}
+
+func (s *Service) Stop(ctx context.Context, ref driver.VMRef, force bool, stdout, stderr io.Writer) error {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return err
+	}
+	if s.reg != nil {
+		s.reg.Hooks().DispatchObserve(plugin.EventVMBeforeStop, plugin.VMEventPayload{VMName: vm.Name, VMDir: vm.Directory, DriverID: d.ID()})
+	}
+	if err := d.Stop(ctx, ref.Name, force, stdout, stderr); err != nil {
+		return err
+	}
+	if s.reg != nil {
+		s.reg.Hooks().DispatchObserve(plugin.EventVMAfterStop, plugin.VMEventPayload{VMName: vm.Name, VMDir: vm.Directory, DriverID: d.ID()})
+	}
+	return nil
+}

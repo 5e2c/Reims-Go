@@ -50,7 +50,7 @@ export const Sidebar: React.FC<Props> = ({
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
   const ctxOpenedByPointerRef = useRef(false)
-  const ids = [...vms.map((v) => v.name), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
+  const ids = [...vms.map((v) => vmRefKey(v)), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -124,17 +124,17 @@ export const Sidebar: React.FC<Props> = ({
             const vmBusy = !!busyAction
             const label = displayNames[vm.name] || vm.name
             const trigger = navBtn(
-              vm.name,
+              vmRefKey(vm),
               label,
               <VersionArt shape="tile" major={macosMajors[vm.name] ?? null} name={label} />,
               'nav-icon-art',
               t(locale, `state_${st}` as I18nKey),
               statusKind(st),
-              onActivate ? () => onActivate(vm.name) : undefined,
+              onActivate ? () => onActivate(vmRefKey(vm)) : undefined,
             )
             if (!onVMContextAction) return trigger
             return (
-              <Ctx.Root key={vm.name}>
+              <Ctx.Root key={vmRefKey(vm)}>
                 <Ctx.Trigger
                   asChild
                   onContextMenu={(e) => {
@@ -156,51 +156,51 @@ export const Sidebar: React.FC<Props> = ({
                     }}
                   >
                     {stopped && (
-                      <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'start')}>
+                      <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'start')}>
                         <Play size={14} /> {tr('start')}
                       </Ctx.Item>
                     )}
                     {running && (
                       <>
-                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'focus')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'focus')}>
                           <AppWindow size={14} /> {tr('showWindow')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'fullscreen')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'fullscreen')}>
                           <Maximize2 size={14} /> {tr('toggleFullscreen')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'screenshot')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'screenshot')}>
                           <Camera size={14} /> {tr('copyScreenshot')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'stop')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'stop')}>
                           <Square size={14} /> {tr('stop')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'restart')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'restart')}>
                           <RotateCw size={14} /> {tr('restart')}
                         </Ctx.Item>
                       </>
                     )}
                     {(running || transitioning) && (
-                      <Ctx.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onVMContextAction(vm.name, 'forceStop')}>
+                      <Ctx.Item className="menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onVMContextAction(vmRefKey(vm), 'forceStop')}>
                         <Power size={14} /> {tr('forceStop')}
                       </Ctx.Item>
                     )}
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'settings')}>
+                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'settings')}>
                       <Settings size={14} /> {tr('settingsEllipsis')}
                     </Ctx.Item>
-                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'openSharedFolder')}>
+                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'openSharedFolder')}>
                       <FolderOpen size={14} /> {tr('openSharedFolder')}
                     </Ctx.Item>
                     {stopped && (
-                      <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'cloneVM')}>
+                      <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'cloneVM')}>
                         <CopyPlus size={14} /> {tr('cloneVM')}
                       </Ctx.Item>
                     )}
-                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vm.name, 'openFolder')}>
+                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'openFolder')}>
                       <FolderOpen size={14} /> {tr('openFolder')}
                     </Ctx.Item>
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item danger" disabled={vmBusy || running || transitioning} onSelect={() => onVMContextAction(vm.name, 'delete')}>
+                    <Ctx.Item className="menu-item danger" disabled={vmBusy || running || transitioning} onSelect={() => onVMContextAction(vmRefKey(vm), 'delete')}>
                       <Trash size={14} /> {tr('delete')}
                     </Ctx.Item>
                   </Ctx.Content>

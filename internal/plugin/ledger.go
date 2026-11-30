@@ -348,6 +348,16 @@ func sanitizeEnvPrefix(pluginID string) string {
 // validates option allowlists & env prefixes, updates the ledger, and returns
 // the single merged extra-args string ready for one `reims-ctl set` call (§4.4).
 func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlugins map[string]bool, intents []StartIntent) ReconcileResult {
+	return reconcileStartIntents(currentExtraArgs, ledger, activePlugins, "", intents)
+}
+
+// ReconcileStartIntentsForDriver additionally grants the owning driver control
+// of its own VM, without trusting other external plugins by ID prefix.
+func ReconcileStartIntentsForDriver(currentExtraArgs string, ledger *ArgLedger, activePlugins map[string]bool, driverOwner string, intents []StartIntent) ReconcileResult {
+	return reconcileStartIntents(currentExtraArgs, ledger, activePlugins, driverOwner, intents)
+}
+
+func reconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlugins map[string]bool, driverOwner string, intents []StartIntent) ReconcileResult {
 	if ledger == nil {
 		ledger = &ArgLedger{Version: 1, Owners: map[string][]ArgFragment{}}
 	}
@@ -386,7 +396,8 @@ func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 
 	for _, intent := range intents {
 		pid := intent.PluginID
-		isBuiltin := strings.HasPrefix(pid, "builtin.")
+		isOwner := driverOwner != "" && pid == driverOwner
+		isBuiltin := isOwner || strings.HasPrefix(pid, "builtin.")
 		res.Warnings = append(res.Warnings, intent.Warnings...)
 		for _, ps := range intent.PostStart {
 			if !isBuiltin && (ps.Kind == "qmp.watch_cold_reboot" || ps.Kind == "guesttools.sync") {
@@ -421,7 +432,9 @@ func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 			var valid []ArgFragment
 			for _, frag := range intent.Args {
 				frag.PluginID = pid
-				if !isBuiltin {
+				if isOwner {
+					frag.Builtin = true
+				} else if !isBuiltin {
 					frag.Builtin = false
 				}
 				if err := ValidateArgFragment(frag); err != nil {
@@ -444,7 +457,7 @@ func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 		}
 
 		for k, v := range intent.Env {
-			if !ValidateEnvKey(pid, k) {
+			if !ValidateEnvKey(pid, k) && !(isOwner && AllowedHostEnvVars[k]) {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("plugin %s env %q rejected (outside namespace/allowlist)", pid, k))
 				continue
 			}

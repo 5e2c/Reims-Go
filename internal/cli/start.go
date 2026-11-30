@@ -12,11 +12,8 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	"github.com/Nwflower/reims-go/internal/macos/guest"
-	"github.com/Nwflower/reims-go/internal/plugin"
-	"github.com/Nwflower/reims-go/internal/vmstart"
+	"github.com/Nwflower/reims-go/internal/lifecycle"
 )
 
 // startHandoffTimeout bounds how long `vm start` waits for the window to
@@ -31,51 +28,36 @@ const startHandoffTimeout = 5 * time.Minute
 //
 // viaWindow is false when --data-root points elsewhere than the window's
 // data root could; the VM then starts here, without those two.
-func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name string, viaWindow bool) error {
-	rep := host.Inspect(cfg.DataRoot)
-	d, err := prep.Client.Show(ctx, name)
+func startVM(ctx context.Context, cfg *config.Config, name string, viaWindow bool) error {
+	return startVMWithDriver(ctx, cfg, "", name, viaWindow)
+}
+
+func startVMWithDriver(ctx context.Context, cfg *config.Config, driverID, name string, viaWindow bool) error {
+	mgr, router, err := openCLIPluginManager(cfg, false)
 	if err != nil {
 		return err
 	}
-	if d.State == "running" {
-		// Preparation rewrites extra-args and the OpenCore image; never under a live VM.
-		return fmt.Errorf("%s", i18n.T(cfg.Locale, "vm.already_running", name))
-	}
-	if err := prep.CheckWHPX(rep); err != nil {
-		return err
-	}
-	if err := prep.CheckMemory(d.Memory, rep); err != nil {
+	defer mgr.Close()
+	svc := lifecycle.New(mgr.Registry(), router, nil)
+	_, vm, err := svc.Resolve(ctx, driverID, name)
+	if err != nil {
 		return err
 	}
 	if viaWindow && windowHandoffWorks {
-		return startInWindow(ctx, cfg, driver.BuiltinReimsMacOSDriverID, name)
+		return startInWindow(ctx, cfg, vm.DriverID, vm.Name)
 	}
+	_, err = svc.Start(ctx, vm.Ref(), os.Stdout, os.Stderr)
+	return err
+}
 
-	// Honour the core plugin's WHPX setting, as the window does.
-	st := plugin.ReadState(cfg.DataRoot)
-	prep.SkipWHPXFallback = !guest.SettingOnInState(st, guest.SettingWHPXFallback)
-	prep.Prepare(ctx, name, rep, &d)
-	if err := prep.Client.StartWithCompat(ctx, name, os.Stdout, os.Stderr, func(msg string) {
-		fmt.Fprintln(os.Stderr, msg)
-	}); err != nil {
+func stopVM(ctx context.Context, cfg *config.Config, driverID, name string, force bool) error {
+	mgr, router, err := openCLIPluginManager(cfg, false)
+	if err != nil {
 		return err
 	}
-	vms, err := prep.Client.List(ctx)
-	if err != nil {
-		return nil
-	}
-	for _, vm := range vms {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			vmDir := vm.Dir
-			if vmDir == "" {
-				vmDir = d.Directory
-			}
-			if line, _ := vmstart.ApplyVMAffinity(cfg.Locale, rep, vmDir, cfg.AutoPinPCores, *vm.PID, d.CPUs, false); line != "" {
-				fmt.Fprintln(os.Stderr, line)
-			}
-		}
-	}
-	return nil
+	defer mgr.Close()
+	svc := lifecycle.New(mgr.Registry(), router, nil)
+	return svc.Stop(ctx, driver.VMRef{DriverID: driverID, Name: name}, force, os.Stdout, os.Stderr)
 }
 
 func startInWindow(ctx context.Context, cfg *config.Config, driverID, name string) error {

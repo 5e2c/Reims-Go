@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/cli"
-	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
@@ -72,11 +71,7 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 }
 
 func (a *App) startHandedVM(driverID, name string) error {
-	ref := driver.NewVMRef(driverID, name)
-	if ref.DriverID != driver.BuiltinReimsMacOSDriverID {
-		return fmt.Errorf("VM %q belongs to driver %q; its lifecycle is not available in the legacy window starter", name, ref.DriverID)
-	}
-	return a.StartVM(name)
+	return a.StartVMWithDriver(driverID, name)
 }
 
 // logCapture keeps the last few log lines one source emits while it is

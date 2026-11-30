@@ -19,6 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
@@ -109,6 +110,7 @@ type App struct {
 	pluginMgr      *plugin.Manager
 	pluginMarket   *plugin.MarketClient
 	driverRouter   *driver.Router
+	lifecycleSvc   *vmlifecycle.Service
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
 	themeMode      installguide.Theme
@@ -487,6 +489,17 @@ func (a *App) client() (*reims.Client, error) {
 }
 
 func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	if svc != nil {
+		vms, err := svc.List(ctx)
+		out := make([]reims.VMListItem, 0, len(vms))
+		for _, vm := range vms {
+			out = append(out, reims.VMListItem{Name: vm.Name, DriverID: vm.DriverID, Dir: vm.Directory, PID: vm.PID, State: vm.State})
+		}
+		return out, err
+	}
 	c, err := a.client()
 	if err != nil {
 		return nil, err
@@ -1378,7 +1391,7 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	return strings.TrimSpace(s)
 }
 
-func (a *App) StartVM(name string) error {
+func (a *App) startVMLegacy(name string) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
@@ -1530,7 +1543,7 @@ func (a *App) StartVM(name string) error {
 	return nil
 }
 
-func (a *App) StopVM(name string, force bool) error {
+func (a *App) stopVMLegacy(name string, force bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
