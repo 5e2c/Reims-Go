@@ -142,6 +142,10 @@ export function GetActiveTheme() {
   return window['go']['app']['App']['GetActiveTheme']();
 }
 
+export function GetLicenseTexts() {
+  return window['go']['app']['App']['GetLicenseTexts']();
+}
+
 export function GetPluginSettings(arg1, arg2) {
   return window['go']['app']['App']['GetPluginSettings'](arg1, arg2);
 }

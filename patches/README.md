@@ -7,7 +7,7 @@
 1. **不长期维护 fork**：所有底层修复优先向上游仓库（[`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) / [`steelbrain/qemu-reims-vgpu`](https://github.com/steelbrain/qemu-reims-vgpu)）提交 PR，目标是补丁队列清零。
 2. **人工提 PR，冲突即停**：更新上游基线时由 [`scripts/apply-patch-series.ps1`](../scripts/apply-patch-series.ps1) 按顺序执行 `git apply --check`。已合入上游（反向检查通过）的补丁会自动跳过并开 Issue 提醒退役；遇到冲突时立刻中止构建，不自动改写补丁。
 3. **文件格式约束**：所有 `.patch` 文件必须为 **无 BOM、LF 行尾**（由 `.gitattributes` 中的 `*.patch -text` 约束），避免 `git apply` 在 Windows 上失败。
-4. **来源透明**：每个运行时包的 `manifest.json` 与 `patches/` 目录必须如实记录实际应用的全部补丁及哈希。
+4. **来源透明与协议兼容**：每个运行时包的 `manifest.json` 与 `patches/` 目录必须如实记录实际应用的全部补丁及哈希；本目录补丁不适用根目录的 Apache-2.0，而是遵循目标上游兼容协议（详见 [`patches/LICENSE`](LICENSE)）。
 
 ---
 

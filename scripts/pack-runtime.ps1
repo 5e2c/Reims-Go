@@ -283,6 +283,9 @@ if ($keyFiles.Count -ne 5 -or (Compare-Object $expectedKeyFiles $keyFiles)) {
 Copy-Item -LiteralPath (Join-Path $repoRoot 'NOTICE.md') -Destination "$bundleDir\NOTICE.md"
 foreach ($ps in $patchSpecs) { Copy-Item -LiteralPath (Join-Path $patchesDir $ps.Name) -Destination "$bundleDir\patches\" }
 Copy-Item -LiteralPath (Join-Path $patchesDir 'README.md') -Destination "$bundleDir\patches\README.md"
+if (Test-Path -LiteralPath (Join-Path $patchesDir 'LICENSE')) {
+    Copy-Item -LiteralPath (Join-Path $patchesDir 'LICENSE') -Destination "$bundleDir\patches\LICENSE"
+}
 # The order the patches above were applied in (only those really applied).
 Write-Utf8 "$bundleDir\patches\series.txt" ((($patchSpecs | ForEach-Object { '{0,-11} {1}' -f $_.Target, $_.Name }) -join "`n") + "`n")
 $licenses = @{
@@ -303,14 +306,32 @@ $bash = Join-Path $Msys2 'usr\bin\bash.exe'
 $dlls = @(Get-ChildItem -LiteralPath "$bundleDir\qemu\bin" -Filter '*.dll' -File | Sort-Object Name)
 $pkgLines = [Collections.Generic.List[string]]::new()
 $pkgSet = [ordered]@{}
+$pkgNames = [ordered]@{}
 foreach ($d in $dlls) {
     $owner = (& $bash -lc "LC_ALL=C pacman -Qqo /clang64/bin/$($d.Name) 2>/dev/null" | Select-Object -First 1)
     if ($owner) {
         $ver = (& $bash -lc "LC_ALL=C pacman -Q $owner" | Select-Object -First 1).Split(' ')[1]
         $pkgLines.Add("$($d.Name)`t$owner`t$ver")
         $pkgSet["$owner $ver"] = $true
+        $pkgNames[$owner] = $true
     } else {
         $pkgLines.Add("$($d.Name)`t(not from an MSYS2 package: built with qemu, source in the source package)`t-")
+    }
+}
+# Bundle each MSYS2 package's installed license texts under licenses/msys2/.
+$msysLicRoot = Join-Path $bundleDir 'licenses\msys2'
+foreach ($owner in $pkgNames.Keys) {
+    $licFiles = @(& $bash -lc "LC_ALL=C pacman -Ql $owner 2>/dev/null" | ForEach-Object {
+        if ($_ -match '^\S+\s+(/clang64/share/licenses/.+)$' -and -not $Matches[1].EndsWith('/')) { $Matches[1] }
+    })
+    foreach ($lf in $licFiles) {
+        $rel = $lf.Substring('/clang64/share/licenses/'.Length)
+        $srcFile = Join-Path $Msys2 ($lf.TrimStart('/') -replace '/', '\')
+        if (Test-Path -LiteralPath $srcFile -PathType Leaf) {
+            $dstFile = Join-Path $msysLicRoot ($rel -replace '/', '\')
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $dstFile))
+            Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+        }
     }
 }
 $msysText = @"
@@ -322,7 +343,7 @@ $msysText = @"
 # The same files are also at:
 #   https://repo.msys2.org/mingw/sources/   (<package>-<version>.src.tar.zst, by pkgbase)
 #   https://github.com/msys2/MINGW-packages (build recipes)
-# Licenses: see each package's /clang64/share/licenses/<package>/ in MSYS2.
+# Licenses: bundled under licenses/msys2/ from each package's /clang64/share/licenses/ in MSYS2.
 
 DLL`tPACKAGE`tVERSION
 $($pkgLines -join "`n")
@@ -355,6 +376,20 @@ if (-not $utilTree) { throw "reims-util source at $utilCommit not found under $c
 if (-not $m2vTree)  { throw "metal2vulkan source at $m2vCommit not found under $checkouts" }
 Export-GitTree $utilTree $utilCommit (Join-Path $srcDir "reims-util-$($utilCommit.Substring(0, 7))")
 Export-GitTree $m2vTree  $m2vCommit  (Join-Path $srcDir "metal2vulkan-$($m2vCommit.Substring(0, 7))")
+foreach ($extra in @(
+    @{ Name = 'reims-util'; Tree = $utilTree },
+    @{ Name = 'metal2vulkan'; Tree = $m2vTree }
+)) {
+    foreach ($lf in @('LICENSE', 'LICENSE.txt', 'LICENSE.md', 'COPYING', 'COPYING.LIB')) {
+        $srcLic = Join-Path $extra.Tree $lf
+        if (Test-Path -LiteralPath $srcLic -PathType Leaf) {
+            Copy-Item -LiteralPath $srcLic -Destination (Join-Path "$bundleDir\licenses" "$($extra.Name)-$lf") -Force
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $extra.Tree 'LICENSES') -PathType Container) {
+        Copy-Item -Path (Join-Path $extra.Tree 'LICENSES\*') -Destination "$bundleDir\licenses\" -Recurse -Force
+    }
+}
 
 New-Item -ItemType Directory -Force -Path "$srcDir\patches" | Out-Null
 Copy-Item -Path "$bundleDir\patches\*" -Destination "$srcDir\patches\"

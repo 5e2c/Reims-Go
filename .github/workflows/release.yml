@@ -105,7 +105,7 @@ jobs:
           if ($LASTEXITCODE) { throw "wails build failed ($LASTEXITCODE)" }
           Copy-Item (Join-Path 'build\bin' "reims-go-$tag-windows-amd64.exe") $guiOut
           $zipOut = [IO.Path]::ChangeExtension($guiOut, '.zip')
-          Compress-Archive -LiteralPath $guiOut -DestinationPath $zipOut -CompressionLevel Optimal -Force
+          Compress-Archive -LiteralPath @($guiOut, 'LICENSE', 'NOTICE.md') -DestinationPath $zipOut -CompressionLevel Optimal -Force
           $lines = @(Get-Item -LiteralPath $guiOut, $zipOut | ForEach-Object {
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
             "$h  $($_.Name)"

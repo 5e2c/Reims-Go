@@ -22,6 +22,12 @@ var assets embed.FS
 //go:embed assets/logo.png
 var trayIconPNG []byte
 
+//go:embed LICENSE
+var licenseText string
+
+//go:embed NOTICE.md
+var noticeText string
+
 func main() {
 	args := os.Args[1:]
 	if cli.IsCommand(args) {
@@ -37,6 +43,7 @@ func main() {
 		cancel()
 	}
 
+	app.RegisterLicenseTexts(licenseText, noticeText)
 	desktopApp, hooks := app.New(trayIconPNG, launch)
 	err := wails.Run(&options.App{
 		Title:       "Reims-Go",

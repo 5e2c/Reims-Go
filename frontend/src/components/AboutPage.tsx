@@ -1,9 +1,11 @@
-import { Copy, Download, ExternalLink, RotateCw } from 'lucide-react'
+import { Copy, Download, ExternalLink, RotateCw, Scale } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { I18nKey, t } from '../i18n'
 import { taskDetail } from '../lib/tasks'
 import { AppUpdateInfo, Locale, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
+import { Modal } from '../ui/dialog'
+import { Segmented } from '../ui/settings'
 import { api } from '../wails'
 import { REPO_URL } from './TitleMenus'
 import type { UpdatePhase } from './UpdateCapsule'
@@ -38,6 +40,18 @@ export const AboutPage: React.FC<Props> = ({
   const [qqInstalled, setQQInstalled] = useState<boolean | null>(null)
   const [openingQQ, setOpeningQQ] = useState(false)
   const [qqLaunchErr, setQQLaunchErr] = useState('')
+  const [licenseOpen, setLicenseOpen] = useState(false)
+  const [licenseTab, setLicenseTab] = useState<'notice' | 'license'>('notice')
+  const [licenses, setLicenses] = useState<{ license: string; notice: string } | null>(null)
+
+  const openLicenses = () => {
+    setLicenseOpen(true)
+    if (!licenses) {
+      api.GetLicenseTexts()
+        .then((res) => setLicenses({ license: res?.license ?? '', notice: res?.notice ?? '' }))
+        .catch((e) => onError(tr('failGeneric'), e))
+    }
+  }
 
   const runUpdateCheck = async (force: boolean) => {
     setCheckingUpdate(true)
@@ -178,6 +192,20 @@ export const AboutPage: React.FC<Props> = ({
           </div>
           <div className="row">
             <div className="row-main">
+              <div className="row-title">{tr('aboutLicensesTitle')}</div>
+              <div className="row-sub">{tr('aboutLicensesSub')}</div>
+            </div>
+            <div className="row-right">
+              <Button icon={<Scale size={14} aria-hidden="true" />} onClick={openLicenses}>
+                {tr('aboutLicensesView')}
+              </Button>
+              <Button variant="ghost" icon={<ExternalLink size={14} aria-hidden="true" />} onClick={() => openURL(`${REPO_URL}/blob/main/NOTICE.md`)}>
+                {tr('openShort')}
+              </Button>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
               <div className="row-title">
                 {tr('aboutQQGroup')} <span className="mono">{QQ_GROUP_ID}</span>
                 {qqInstalled === false && (
@@ -216,6 +244,43 @@ export const AboutPage: React.FC<Props> = ({
           </div>
         </div>
       </section>
+      {licenseOpen && (
+        <Modal
+          title={tr('aboutLicensesTitle')}
+          subtitle={tr('aboutLicensesSub')}
+          closeLabel={tr('close')}
+          onClose={() => setLicenseOpen(false)}
+        >
+          <div className="dialog-body license-modal-body">
+            <Segmented
+              label={tr('aboutLicensesTitle')}
+              value={licenseTab}
+              onChange={setLicenseTab}
+              options={[
+                { value: 'notice', label: tr('aboutLicensesTabNotice') },
+                { value: 'license', label: tr('aboutLicensesTabLicense') },
+              ]}
+            />
+            <pre className="license-pre">
+              {licenses
+                ? (licenseTab === 'notice' ? licenses.notice : licenses.license)
+                : '…'}
+            </pre>
+          </div>
+          <div className="dialog-foot">
+            <Button
+              variant="ghost"
+              icon={<ExternalLink size={14} aria-hidden="true" />}
+              onClick={() => openURL(`${REPO_URL}/blob/main/${licenseTab === 'notice' ? 'NOTICE.md' : 'LICENSE'}`)}
+            >
+              {tr('aboutLicensesOpenGitHub')}
+            </Button>
+            <Button variant="primary" onClick={() => setLicenseOpen(false)}>
+              {tr('close')}
+            </Button>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

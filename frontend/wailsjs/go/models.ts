@@ -152,6 +152,20 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class LicenseTexts {
+	    license: string;
+	    notice: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LicenseTexts(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.license = source["license"];
+	        this.notice = source["notice"];
+	    }
+	}
 	export class PendingChange {
 	    field: string;
 	    from: string;
