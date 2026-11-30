@@ -685,6 +685,16 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
             })}
           />
         )}
+        {stats && ((stats.disk_backing_depth ?? 0) >= 2 || stats.disk_backing_broken) && (
+          <SetValue
+            title={tr('factBackingChain')}
+            value={
+              stats.disk_backing_broken
+                ? tr('diagBackingChainBroken', { depth: stats.disk_backing_depth ?? 1 })
+                : tr('diagBackingChainWarn', { depth: stats.disk_backing_depth ?? 2 })
+            }
+          />
+        )}
         <SetRow
           {...rowProps('disk_controller')}
           title={tr('diskController')}

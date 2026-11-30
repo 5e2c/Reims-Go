@@ -2,6 +2,14 @@
 
 本文件只记录 Reims-Go 桌面应用的变化。便携运行时（`runtime-*`）的版本另见 [Releases](https://github.com/Nwflower/Reims-Go/releases)。
 
+## Unreleased
+
+### 新功能与优化
+
+- 新增三层系统盘小文件 I/O 基准与采样工具套件（`scripts/io-bench/`：`darwin/amd64` 客体基准、QMP `query-blockstats` / 延迟直方图采样与语言无关 Windows `PhysicalDisk` 计数器采集），`internal/qmp` 补充通用 `Query` 与块层统计查询方法。
+- 统一 `qcow2` 建盘选项来源：空间回收（`CompactDisk`）与 CoW 派生（`CreateCoWOverlay`）自动读取源镜像的 `compat`、`cluster_size`、`lazy_refcounts`、`extended_l2`、`refcount_bits` 与 `compression_type` 并原样透传，导入转换统一使用与上游一致的默认选项。
+- 新增宿主侧 CoW backing 链深度体检（无须提权）：当虚拟系统盘 CoW 派生链深度 ≥ 2 层或父镜像缺失时，在 `reims-go doctor`、宿主机体检及虚拟机详情/存储设置页一致展示提示。
+
 ## v0.2.8 — 2026-11-29
 
 ### 优化与修复

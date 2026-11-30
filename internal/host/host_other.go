@@ -16,6 +16,7 @@ func Inspect(dataRoot string) Report {
 		LogicalCPUs:           runtime.NumCPU(),
 		CPUTopology:           DefaultCPUTopology(runtime.NumCPU()),
 		DataRoot:              dataRoot,
+		DeepBackingChains:     InspectVMDiskChains(dataRoot),
 		WHPX:                  WHPXUnsupported,
 		RecommendedResolution: rec,
 		DisplayPresets:        presets,

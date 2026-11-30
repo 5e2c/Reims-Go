@@ -22,6 +22,9 @@ type VMStats struct {
 	DiskActualBytes      uint64  `json:"disk_actual_bytes"`
 	DiskVirtualBytes     uint64  `json:"disk_virtual_bytes"`
 	DiskFormat           string  `json:"disk_format,omitempty"`
+	DiskBackingDepth     int     `json:"disk_backing_depth,omitempty"`
+	DiskBackingBroken    bool    `json:"disk_backing_broken,omitempty"`
+	DiskBackingDepthWarn bool    `json:"disk_backing_depth_warn,omitempty"`
 	UptimeSeconds        int64   `json:"uptime_seconds"`
 	GuestToolsConnected  bool    `json:"guest_tools_connected"`
 	GuestToolsMountMode  string  `json:"guest_tools_mount_mode,omitempty"`
@@ -75,6 +78,9 @@ func (a *App) GetVMStats(name string) (VMStats, error) {
 			stats.DiskActualBytes = du.ActualBytes
 			stats.DiskVirtualBytes = du.VirtualBytes
 			stats.DiskFormat = du.Format
+			stats.DiskBackingDepth = du.BackingDepth
+			stats.DiskBackingBroken = du.BackingBroken
+			stats.DiskBackingDepthWarn = du.BackingDepth >= host.BackingChainWarnDepth || du.BackingBroken
 		}
 	}
 

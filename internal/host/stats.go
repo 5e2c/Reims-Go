@@ -3,8 +3,24 @@ package host
 import (
 	"encoding/binary"
 	"os"
+	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 )
+
+// BackingChainWarnDepth is the CoW backing chain depth threshold at which
+// read-through across multiple qcow2 layers warrants a host/UI/CLI advisory.
+const BackingChainWarnDepth = 2
+
+// BackingChainIssue summarizes one VM disk whose qcow2 CoW backing chain
+// exceeds BackingChainWarnDepth or references a missing parent image.
+type BackingChainIssue struct {
+	VMName string `json:"vm_name"`
+	Path   string `json:"path"`
+	Depth  int    `json:"depth"`
+	Broken bool   `json:"broken,omitempty"`
+}
 
 // ProcessSample is a point-in-time CPU time + memory snapshot for a running process.
 type ProcessSample struct {
@@ -18,10 +34,12 @@ type ProcessSample struct {
 
 // DiskUsage reports host-allocated vs virtual logical capacity of a VM disk image.
 type DiskUsage struct {
-	Path         string `json:"path,omitempty"`
-	ActualBytes  uint64 `json:"actual_bytes"`
-	VirtualBytes uint64 `json:"virtual_bytes"`
-	Format       string `json:"format,omitempty"`
+	Path          string `json:"path,omitempty"`
+	ActualBytes   uint64 `json:"actual_bytes"`
+	VirtualBytes  uint64 `json:"virtual_bytes"`
+	Format        string `json:"format,omitempty"`
+	BackingDepth  int    `json:"backing_depth,omitempty"`
+	BackingBroken bool   `json:"backing_broken,omitempty"`
 }
 
 // ComputeCPUPercent computes host CPU utilization percentage between two samples.
@@ -68,8 +86,141 @@ func InspectDiskUsage(path string) (DiskUsage, error) {
 	if vSize, ok := readQCOW2VirtualSize(path); ok {
 		usage.VirtualBytes = vSize
 		usage.Format = "qcow2"
+		usage.BackingDepth, usage.BackingBroken = InspectQCOW2BackingDepth(path)
 	}
 	return usage, nil
+}
+
+// InspectQCOW2BackingDepth walks a qcow2 image's header backing_file chain
+// without invoking qemu-img or requiring elevation. Returns depth (0 for a
+// standalone image, 1 for a direct CoW overlay, >=2 for nested overlays) and
+// whether any parent image in the chain is missing or unreadable.
+func InspectQCOW2BackingDepth(path string) (depth int, broken bool) {
+	const maxChainWalk = 32
+	visited := make(map[string]struct{})
+	cur := path
+	for i := 0; i < maxChainWalk; i++ {
+		norm := strings.ToLower(filepath.Clean(cur))
+		if _, seen := visited[norm]; seen {
+			return depth, true
+		}
+		visited[norm] = struct{}{}
+
+		backing, hasBacking, err := readQCOW2BackingPath(cur)
+		if err != nil {
+			if depth > 0 {
+				return depth, true
+			}
+			return 0, false
+		}
+		if !hasBacking {
+			return depth, false
+		}
+		depth++
+		next := backing
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(filepath.Dir(cur), next)
+		}
+		if _, err := os.Stat(next); err != nil {
+			return depth, true
+		}
+		cur = next
+	}
+	return depth, true
+}
+
+func readQCOW2BackingPath(path string) (string, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false, err
+	}
+	defer f.Close()
+	var hdr [24]byte
+	if _, err := f.ReadAt(hdr[:], 0); err != nil {
+		return "", false, err
+	}
+	if hdr[0] != 'Q' || hdr[1] != 'F' || hdr[2] != 'I' || hdr[3] != 0xfb {
+		return "", false, nil
+	}
+	ver := binary.BigEndian.Uint32(hdr[4:8])
+	if ver < 2 || ver > 3 {
+		return "", false, nil
+	}
+	off := binary.BigEndian.Uint64(hdr[8:16])
+	size := binary.BigEndian.Uint32(hdr[16:20])
+	if off == 0 || size == 0 {
+		return "", false, nil
+	}
+	if size > 4096 {
+		return "", true, os.ErrInvalid
+	}
+	buf := make([]byte, size)
+	if _, err := f.ReadAt(buf, int64(off)); err != nil {
+		return "", true, err
+	}
+	return strings.TrimSpace(string(buf)), true, nil
+}
+
+// InspectVMDiskChains scans VM directories under dataRoot and reports any
+// qcow2 system disk whose backing chain depth is >= BackingChainWarnDepth or
+// has a missing backing file.
+func InspectVMDiskChains(dataRoot string) []BackingChainIssue {
+	if strings.TrimSpace(dataRoot) == "" {
+		return nil
+	}
+	vmsDir := filepath.Join(dataRoot, "data", "reims-ctl", "vms")
+	entries, err := os.ReadDir(vmsDir)
+	if err != nil {
+		return nil
+	}
+	var issues []BackingChainIssue
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		vmDir := filepath.Join(vmsDir, e.Name())
+		diskPath := resolveDiskPathFromVMToml(vmDir)
+		if diskPath == "" {
+			continue
+		}
+		if _, err := os.Stat(diskPath); err != nil {
+			continue
+		}
+		depth, broken := InspectQCOW2BackingDepth(diskPath)
+		if depth >= BackingChainWarnDepth || broken {
+			issues = append(issues, BackingChainIssue{
+				VMName: e.Name(),
+				Path:   diskPath,
+				Depth:  depth,
+				Broken: broken,
+			})
+		}
+	}
+	sort.Slice(issues, func(i, j int) bool { return issues[i].VMName < issues[j].VMName })
+	return issues
+}
+
+func resolveDiskPathFromVMToml(vmDir string) string {
+	raw, err := os.ReadFile(filepath.Join(vmDir, "vm.toml"))
+	if err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			t := strings.TrimSpace(line)
+			if strings.HasPrefix(t, "disk") && strings.Contains(t, "=") {
+				parts := strings.SplitN(t, "=", 2)
+				if strings.TrimSpace(parts[0]) == "disk" {
+					val := strings.TrimSpace(parts[1])
+					val = strings.Trim(val, `"'`)
+					if val != "" {
+						if filepath.IsAbs(val) {
+							return val
+						}
+						return filepath.Join(vmDir, val)
+					}
+				}
+			}
+		}
+	}
+	return filepath.Join(vmDir, "disk.qcow2")
 }
 
 // readQCOW2VirtualSize reads the 8-byte big-endian virtual size from a QCOW2

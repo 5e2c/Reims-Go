@@ -83,9 +83,10 @@ type Report struct {
 	// 16G guest failed ("Cannot set up guest memory"). portable-runtime-spec.md §5.1.
 	CommitAvailGB             float64          `json:"commit_avail_gb"`
 	CommitLimitGB             float64          `json:"commit_limit_gb"`
-	DataRoot                  string           `json:"data_root"`
-	DataRootDriveType         string           `json:"data_root_drive_type,omitempty"`
-	FreeDiskGB                float64          `json:"free_disk_gb"`
+	DataRoot                  string              `json:"data_root"`
+	DataRootDriveType         string              `json:"data_root_drive_type,omitempty"`
+	DeepBackingChains         []BackingChainIssue `json:"deep_backing_chains,omitempty"`
+	FreeDiskGB                float64             `json:"free_disk_gb"`
 	WHPX                      WHPXState        `json:"whpx"`
 	WHPXCaps                  WHPXCapabilities `json:"whpx_caps"`
 	NeedsColdRebootWorkaround bool             `json:"needs_cold_reboot_workaround"`

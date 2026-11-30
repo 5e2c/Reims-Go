@@ -139,3 +139,16 @@ func TestSelectSafeAffinityThreeTierArrowLake(t *testing.T) {
 		t.Fatalf("14 vCPU: got %+v, want all", p)
 	}
 }
+
+func TestEvaluateOptimizationsDeepBackingChain(t *testing.T) {
+	rep := Report{
+		DeepBackingChains: []BackingChainIssue{
+			{VMName: "dev-clone", Path: `D:\vms\dev-clone\disk.qcow2`, Depth: 2},
+		},
+	}
+	opts := EvaluateOptimizations(rep, nil)
+	o := findOpt(t, opts, "cow_backing_chain")
+	if o.Status != "recommended" || !o.Recommended || o.Detail != "dev-clone(depth=2)" {
+		t.Fatalf("cow_backing_chain = %+v", o)
+	}
+}

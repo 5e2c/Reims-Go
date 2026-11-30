@@ -234,5 +234,24 @@ func EvaluateOptimizations(rep Report, runtimePatches []string) []Optimization {
 		})
 	}
 
+	// 5. CoW backing chain depth advisory (when any VM disk has depth >= 2 or broken parent)
+	if len(rep.DeepBackingChains) > 0 {
+		var parts []string
+		for _, c := range rep.DeepBackingChains {
+			if c.Broken {
+				parts = append(parts, fmt.Sprintf("%s(depth=%d,broken)", c.VMName, c.Depth))
+			} else {
+				parts = append(parts, fmt.Sprintf("%s(depth=%d)", c.VMName, c.Depth))
+			}
+		}
+		out = append(out, Optimization{
+			ID:          "cow_backing_chain",
+			Status:      "recommended",
+			Supported:   true,
+			Recommended: true,
+			Detail:      strings.Join(parts, ", "),
+		})
+	}
+
 	return out
 }

@@ -378,6 +378,9 @@ export namespace app {
 	    disk_actual_bytes: number;
 	    disk_virtual_bytes: number;
 	    disk_format?: string;
+	    disk_backing_depth?: number;
+	    disk_backing_broken?: boolean;
+	    disk_backing_depth_warn?: boolean;
 	    uptime_seconds: number;
 	    guest_tools_connected: boolean;
 	    guest_tools_mount_mode?: string;
@@ -398,6 +401,9 @@ export namespace app {
 	        this.disk_actual_bytes = source["disk_actual_bytes"];
 	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
 	        this.disk_format = source["disk_format"];
+	        this.disk_backing_depth = source["disk_backing_depth"];
+	        this.disk_backing_broken = source["disk_backing_broken"];
+	        this.disk_backing_depth_warn = source["disk_backing_depth_warn"];
 	        this.uptime_seconds = source["uptime_seconds"];
 	        this.guest_tools_connected = source["guest_tools_connected"];
 	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
@@ -540,6 +546,24 @@ export namespace host {
 	        this.output_devices = source["output_devices"];
 	        this.input_devices = source["input_devices"];
 	        this.default_backend = source["default_backend"];
+	    }
+	}
+	export class BackingChainIssue {
+	    vm_name: string;
+	    path: string;
+	    depth: number;
+	    broken?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BackingChainIssue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.vm_name = source["vm_name"];
+	        this.path = source["path"];
+	        this.depth = source["depth"];
+	        this.broken = source["broken"];
 	    }
 	}
 	export class DisplayInfo {
@@ -698,6 +722,7 @@ export namespace host {
 	    commit_limit_gb: number;
 	    data_root: string;
 	    data_root_drive_type?: string;
+	    deep_backing_chains?: BackingChainIssue[];
 	    free_disk_gb: number;
 	    whpx: string;
 	    whpx_caps: WHPXCapabilities;
@@ -742,6 +767,7 @@ export namespace host {
 	        this.commit_limit_gb = source["commit_limit_gb"];
 	        this.data_root = source["data_root"];
 	        this.data_root_drive_type = source["data_root_drive_type"];
+	        this.deep_backing_chains = this.convertValues(source["deep_backing_chains"], BackingChainIssue);
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
 	        this.whpx_caps = this.convertValues(source["whpx_caps"], WHPXCapabilities);

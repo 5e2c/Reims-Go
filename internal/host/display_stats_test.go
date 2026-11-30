@@ -163,6 +163,74 @@ func TestInspectDiskUsageQCOW2(t *testing.T) {
 	if usage.ActualBytes == 0 {
 		t.Fatalf("ActualBytes should be non-zero")
 	}
+	if usage.BackingDepth != 0 || usage.BackingBroken {
+		t.Fatalf("standalone BackingDepth=%d Broken=%v, want 0/false", usage.BackingDepth, usage.BackingBroken)
+	}
+}
+
+func writeTestQCOW2(t *testing.T, path, backing string) {
+	t.Helper()
+	hdr := make([]byte, 512)
+	copy(hdr[0:4], []byte{'Q', 'F', 'I', 0xfb})
+	binary.BigEndian.PutUint32(hdr[4:8], 3)
+	binary.BigEndian.PutUint64(hdr[24:32], 64<<30)
+	if backing != "" {
+		const off = uint64(128)
+		binary.BigEndian.PutUint64(hdr[8:16], off)
+		binary.BigEndian.PutUint32(hdr[16:20], uint32(len(backing)))
+		copy(hdr[off:], []byte(backing))
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, hdr, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInspectQCOW2BackingDepthAndVMDiskChains(t *testing.T) {
+	root := t.TempDir()
+	vms := filepath.Join(root, "data", "reims-ctl", "vms")
+	base := filepath.Join(vms, "base-vm", "disk.qcow2")
+	l1 := filepath.Join(vms, "cow-l1", "disk.qcow2")
+	l2 := filepath.Join(vms, "cow-l2", "disk.qcow2")
+	broken := filepath.Join(vms, "cow-broken", "disk.qcow2")
+	cycleA := filepath.Join(root, "cycle-a.qcow2")
+	cycleB := filepath.Join(root, "cycle-b.qcow2")
+
+	writeTestQCOW2(t, base, "")
+	writeTestQCOW2(t, l1, base)
+	writeTestQCOW2(t, l2, l1)
+	writeTestQCOW2(t, broken, filepath.Join(root, "missing.qcow2"))
+	writeTestQCOW2(t, cycleA, "cycle-b.qcow2")
+	writeTestQCOW2(t, cycleB, "cycle-a.qcow2")
+
+	if d, br := InspectQCOW2BackingDepth(base); d != 0 || br {
+		t.Fatalf("base = (%d, %v), want (0, false)", d, br)
+	}
+	if d, br := InspectQCOW2BackingDepth(l1); d != 1 || br {
+		t.Fatalf("l1 = (%d, %v), want (1, false)", d, br)
+	}
+	if d, br := InspectQCOW2BackingDepth(l2); d != 2 || br {
+		t.Fatalf("l2 = (%d, %v), want (2, false)", d, br)
+	}
+	if d, br := InspectQCOW2BackingDepth(broken); d != 1 || !br {
+		t.Fatalf("broken = (%d, %v), want (1, true)", d, br)
+	}
+	if _, br := InspectQCOW2BackingDepth(cycleA); !br {
+		t.Fatalf("expected cycle to be flagged broken")
+	}
+
+	issues := InspectVMDiskChains(root)
+	if len(issues) != 2 {
+		t.Fatalf("InspectVMDiskChains returned %d issues, want 2: %+v", len(issues), issues)
+	}
+	if issues[0].VMName != "cow-broken" || !issues[0].Broken {
+		t.Fatalf("issues[0] = %+v", issues[0])
+	}
+	if issues[1].VMName != "cow-l2" || issues[1].Depth != 2 || issues[1].Broken {
+		t.Fatalf("issues[1] = %+v", issues[1])
+	}
 }
 
 func TestComputeCPUPercentAndSelfSample(t *testing.T) {

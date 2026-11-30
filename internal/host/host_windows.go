@@ -164,6 +164,7 @@ func Inspect(dataRoot string) Report {
 		rep.FreeDiskGB = freeGB
 	}
 	rep.DataRootDriveType = probeDriveType(dataRoot)
+	rep.DeepBackingChains = InspectVMDiskChains(dataRoot)
 	rep.Displays = probeDisplays()
 	rep.PrimaryDisplay = PrimaryDisplayOf(rep.Displays)
 	rep.DisplayPresets, rep.RecommendedResolution = RecommendDisplayPresets(rep.PrimaryDisplay)

@@ -250,6 +250,16 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 	} else {
 		fmt.Printf("%-36s: %s\n", i18n.T(loc, "doctor.runtime"), i18n.T(loc, "doctor.runtime.active", active.Commit, active.Dir))
 	}
+	if len(rep.DeepBackingChains) > 0 {
+		fmt.Printf("%s:\n", i18n.T(loc, "doctor.cow_chain"))
+		for _, c := range rep.DeepBackingChains {
+			if c.Broken {
+				fmt.Printf("  ! %s\n", i18n.T(loc, "doctor.cow_chain.broken", c.VMName, c.Depth, c.Path))
+			} else {
+				fmt.Printf("  ! %s\n", i18n.T(loc, "doctor.cow_chain.item", c.VMName, c.Depth, host.BackingChainWarnDepth))
+			}
+		}
+	}
 	return nil
 }
 

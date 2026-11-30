@@ -639,6 +639,19 @@ export const VMPage: React.FC<Props> = ({
         </div>
       )}
 
+      {stats && (stats.disk_backing_depth_warn || (stats.disk_backing_depth ?? 0) >= 2 || stats.disk_backing_broken) && (
+        <div className="notice">
+          <span className="notice-main">
+            <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+            <span>
+              {stats.disk_backing_broken
+                ? tr('diagBackingChainBroken', { depth: stats.disk_backing_depth ?? 1 })
+                : tr('diagBackingChainWarn', { depth: stats.disk_backing_depth ?? 2 })}
+            </span>
+          </span>
+        </div>
+      )}
+
       {(host.memory_load_pct ?? 0) >= 85 && (
         <div className="notice">
           <span className="notice-main">
