@@ -1,6 +1,7 @@
 package guesttools
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -198,6 +199,7 @@ type registeredVM struct {
 // (reachable from QEMU SLIRP guests as http://10.0.2.2:<port>).
 type Server struct {
 	mu               sync.RWMutex
+	clipWriteMu      sync.Mutex
 	clip             Clipboard
 	vms              map[string]*registeredVM // keyed by VM name
 	davHandlers      map[string]*webdav.Handler
@@ -759,15 +761,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (s *Server) readClipboardPayload(acceptImage bool) (ClipPayload, error) {
-	if acceptImage {
-		return s.clip.Read()
+func (s *Server) readClipboardState(wantImage bool) (ClipPayload, uint32, error) {
+	if clip, ok := s.clip.(interface {
+		readClipboard(bool) (ClipPayload, uint32, error)
+	}); ok {
+		return clip.readClipboard(wantImage)
 	}
-	text, err := s.clip.ReadText()
-	if err != nil {
-		return ClipPayload{}, err
-	}
-	return ClipPayload{Kind: ClipText, Data: []byte(text)}, nil
+	// A clipboard without atomic snapshots can return a newer payload with
+	// this sequence, which is safe for a subsequent conditional write.
+	seq := s.clip.SequenceNumber()
+	payload, err := s.clip.Read()
+	return payload, seq, err
+}
+
+func setClipboardSeq(w http.ResponseWriter, seq uint32) {
+	w.Header().Set("X-Clip-Seq", strconv.FormatUint(uint64(seq), 10))
 }
 
 func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
@@ -776,53 +784,42 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	policy := s.EffectiveClipboardPolicy(vm.name)
-	if !policy.Enabled {
-		writeFeatureDisabled(w, "clipboard")
-		return
-	}
 	switch r.Method {
 	case http.MethodGet:
-		waitSec := 0
-		if rawWait := r.URL.Query().Get("wait"); rawWait != "" {
-			if n, err := strconv.Atoi(rawWait); err == nil && n > 0 {
-				if n > MaxLongPollSec {
-					n = MaxLongPollSec
-				}
-				waitSec = n
-			}
-		}
-		if policy.Direction == ClipboardGuestToHost {
-			// Hold the long-poll instead of returning 204 immediately so the
-			// guest agent loop does not busy-spin CPU in guest-to-host mode (M11).
-			if waitSec > 0 {
-				ch := s.clipNotifyChan()
-				timer := time.NewTimer(time.Duration(waitSec) * time.Second)
-				select {
-				case <-ch:
-					timer.Stop()
-				case <-timer.C:
-				case <-r.Context().Done():
-					timer.Stop()
-					return
-				}
-			}
-			w.WriteHeader(http.StatusNoContent)
+		s.getClipboard(w, r, vm.name)
+	case http.MethodPost, http.MethodPut:
+		s.postClipboard(w, r, vm.name)
+	default:
+		if !s.EffectiveClipboardPolicy(vm.name).Enabled {
+			writeFeatureDisabled(w, "clipboard")
 			return
 		}
-		acceptImage := policy.SyncImages && (strings.EqualFold(r.URL.Query().Get("accept"), "image") ||
-			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "image/png"))
-		since := r.URL.Query().Get("since")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
 
-		deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
-		for {
-			if !s.EffectiveClipboardPolicy(vm.name).Enabled {
-				writeFeatureDisabled(w, "clipboard")
-				return
-			}
-			if ov := s.takeClipOverride(vm.name); ov != nil {
-				s.touchLastSeen(vm.name)
+func (s *Server) getClipboard(w http.ResponseWriter, r *http.Request, vmName string) {
+	waitSec, err := strconv.Atoi(r.URL.Query().Get("wait"))
+	if err != nil {
+		waitSec = 0
+	}
+	deadline := time.Now().Add(time.Duration(max(0, min(waitSec, MaxLongPollSec))) * time.Second)
+	wantsImage := strings.EqualFold(r.URL.Query().Get("accept"), "image") ||
+		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "image/png")
+	since := r.URL.Query().Get("since")
+
+	for {
+		ch := s.clipNotifyChan()
+		policy := s.EffectiveClipboardPolicy(vmName)
+		if !policy.Enabled {
+			writeFeatureDisabled(w, "clipboard")
+			return
+		}
+		if policy.Direction != ClipboardGuestToHost {
+			if ov := s.takeClipOverride(vmName); ov != nil {
+				s.touchLastSeen(vmName)
 				atomic.AddUint64(&s.clipStatsH2G, 1)
+				setClipboardSeq(w, s.clip.SequenceNumber())
 				w.Header().Set("X-Clip-Hash", ov.hash)
 				w.Header().Set("X-Clip-Kind", string(ClipText))
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -830,128 +827,171 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 				close(ov.servedCh)
 				return
 			}
-			payload, err := s.readClipboardPayload(acceptImage)
+
+			wantImage := wantsImage && policy.SyncImages
+			payload, seq, err := s.readClipboardState(wantImage)
 			if err != nil {
 				atomic.AddUint64(&s.clipStatsErr, 1)
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			if payload.Kind == ClipPNG && len(payload.Data) > policy.MaxImageBytes {
-				payload = ClipPayload{Kind: ClipText, Data: nil}
-			}
-			h := payloadHash(payload)
-			if since == "" || since != h {
-				s.touchLastSeen(vm.name)
-				atomic.AddUint64(&s.clipStatsH2G, 1)
-				w.Header().Set("X-Clip-Hash", h)
-				if payload.Kind == ClipPNG {
-					w.Header().Set("X-Clip-Kind", string(ClipPNG))
-					w.Header().Set("Content-Type", "image/png")
+			syncable := payload.Kind == ClipText || (payload.Kind == ClipPNG &&
+				wantImage && len(payload.Data) <= policy.MaxImageBytes)
+			if syncable {
+				h := payloadHash(payload)
+				if since != h || time.Until(deadline) <= 0 {
+					setClipboardSeq(w, seq)
+					w.Header().Set("X-Clip-Hash", h)
+					w.Header().Set("X-Clip-Kind", string(payload.Kind))
+					s.touchLastSeen(vmName)
+					if since == h {
+						w.WriteHeader(http.StatusNotModified)
+						return
+					}
+					atomic.AddUint64(&s.clipStatsH2G, 1)
+					if payload.Kind == ClipPNG {
+						w.Header().Set("Content-Type", "image/png")
+					} else {
+						w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+					}
 					_, _ = w.Write(payload.Data)
-				} else {
-					w.Header().Set("X-Clip-Kind", string(ClipText))
-					w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-					_, _ = w.Write(payload.Data)
+					return
 				}
-				return
-			}
-			if waitSec <= 0 {
-				w.Header().Set("X-Clip-Hash", h)
-				w.Header().Set("X-Clip-Kind", string(payload.Kind))
+			} else if time.Until(deadline) <= 0 {
+				s.touchLastSeen(vmName)
+				setClipboardSeq(w, seq)
 				w.WriteHeader(http.StatusNotModified)
 				return
 			}
-			rem := time.Until(deadline)
-			if rem <= 0 {
-				s.touchLastSeen(vm.name)
-				w.Header().Set("X-Clip-Hash", h)
-				w.Header().Set("X-Clip-Kind", string(payload.Kind))
-				w.WriteHeader(http.StatusNotModified)
-				return
-			}
-			ch := s.clipNotifyChan()
-			timer := time.NewTimer(rem)
-			select {
-			case <-ch:
-				timer.Stop()
-			case <-timer.C:
-				s.touchLastSeen(vm.name)
-				w.Header().Set("X-Clip-Hash", h)
-				w.Header().Set("X-Clip-Kind", string(payload.Kind))
-				w.WriteHeader(http.StatusNotModified)
-				return
-			case <-r.Context().Done():
-				timer.Stop()
-				return
-			}
-		}
-
-	case http.MethodPost, http.MethodPut:
-		if policy.Direction == ClipboardHostToGuest {
+		} else if time.Until(deadline) <= 0 {
+			// Keep guest-to-host-only agents from busy-looping.
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		limit := policy.MaxImageBytes
-		if limit <= 0 || limit > MaxClipboardBytes {
-			limit = MaxClipboardBytes
-		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
-		if err != nil {
-			atomic.AddUint64(&s.clipStatsErr, 1)
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if len(body) > limit {
-			http.Error(w, "clipboard too large", http.StatusRequestEntityTooLarge)
-			return
-		}
-		ct := strings.ToLower(r.Header.Get("Content-Type"))
-		if strings.Contains(ct, "image/png") {
-			if !policy.SyncImages {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			if !IsPNG(body) {
-				http.Error(w, "clipboard payload must be a valid PNG", http.StatusBadRequest)
-				return
-			}
-			h := payloadHash(ClipPayload{Kind: ClipPNG, Data: body})
-			if cur, err := s.clip.Read(); err != nil || payloadHash(cur) != h {
-				if err := s.clip.WritePNG(body); err != nil {
-					atomic.AddUint64(&s.clipStatsErr, 1)
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
-				atomic.AddUint64(&s.clipStatsG2H, 1)
-				s.broadcastClipChange()
-			}
-			w.Header().Set("X-Clip-Kind", string(ClipPNG))
-			w.Header().Set("X-Clip-Hash", h)
-			w.WriteHeader(http.StatusOK)
-			return
-		}
 
+		timer := time.NewTimer(time.Until(deadline))
+		select {
+		case <-ch:
+			timer.Stop()
+		case <-timer.C:
+			// Re-read after the timeout in case the watcher has yet to notify us.
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		}
+	}
+}
+
+var errClipboardConflict = errors.New("host clipboard changed")
+
+func (s *Server) postClipboard(w http.ResponseWriter, r *http.Request, vmName string) {
+	policy := s.EffectiveClipboardPolicy(vmName)
+	if !policy.Enabled {
+		writeFeatureDisabled(w, "clipboard")
+		return
+	}
+	isImage := strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "image/png")
+	if policy.Direction == ClipboardHostToGuest || (isImage && !policy.SyncImages) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	var baseSeq *uint32
+	if raw := r.Header.Get("X-Clip-Base-Seq"); policy.Direction != ClipboardGuestToHost && raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil {
+			http.Error(w, "invalid X-Clip-Base-Seq", http.StatusBadRequest)
+			return
+		}
+		base := uint32(n)
+		baseSeq = &base
+	}
+
+	limit := MaxClipboardBytes
+	if isImage {
+		limit = policy.MaxImageBytes
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+	if err != nil {
+		atomic.AddUint64(&s.clipStatsErr, 1)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(body) > limit {
+		http.Error(w, "clipboard too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	payload := ClipPayload{Kind: ClipText, Data: body}
+	if isImage {
+		if !IsPNG(body) {
+			http.Error(w, "clipboard payload must be a valid PNG", http.StatusBadRequest)
+			return
+		}
+		payload.Kind = ClipPNG
+	} else {
 		if !utf8.Valid(body) {
 			http.Error(w, "clipboard payload must be valid UTF-8", http.StatusBadRequest)
 			return
 		}
-		text := strings.ReplaceAll(string(body), "\r\n", "\n")
-		h := textHash(text)
-		if cur, err := s.clip.ReadText(); err != nil || textHash(cur) != h {
-			if err := s.clip.WriteText(text); err != nil {
-				atomic.AddUint64(&s.clipStatsErr, 1)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			atomic.AddUint64(&s.clipStatsG2H, 1)
-			s.broadcastClipChange()
-		}
-		w.Header().Set("X-Clip-Kind", string(ClipText))
-		w.Header().Set("X-Clip-Hash", h)
-		w.WriteHeader(http.StatusOK)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		payload.Data = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
 	}
+	h := payloadHash(payload)
+	seq, err := s.applyClipboardPost(payload, baseSeq)
+	if errors.Is(err, errClipboardConflict) {
+		setClipboardSeq(w, seq)
+		http.Error(w, errClipboardConflict.Error(), http.StatusConflict)
+		return
+	}
+	if err != nil {
+		atomic.AddUint64(&s.clipStatsErr, 1)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	setClipboardSeq(w, seq)
+	w.Header().Set("X-Clip-Kind", string(payload.Kind))
+	w.Header().Set("X-Clip-Hash", h)
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) applyClipboardPost(payload ClipPayload, baseSeq *uint32) (uint32, error) {
+	s.clipWriteMu.Lock()
+	defer s.clipWriteMu.Unlock()
+
+	seq := s.clip.SequenceNumber()
+	if baseSeq != nil && seq != *baseSeq {
+		return seq, errClipboardConflict
+	}
+	current, seq, err := s.readClipboardState(true)
+	if err == nil {
+		if baseSeq != nil && seq != *baseSeq {
+			return seq, errClipboardConflict
+		}
+		if current.Kind == payload.Kind && bytes.Equal(current.Data, payload.Data) {
+			return seq, nil
+		}
+	}
+
+	if clip, ok := s.clip.(interface {
+		writeClipboard(ClipPayload, *uint32) (uint32, error)
+	}); ok {
+		seq, err = clip.writeClipboard(payload, baseSeq)
+	} else {
+		seq = s.clip.SequenceNumber()
+		if baseSeq != nil && seq != *baseSeq {
+			return seq, errClipboardConflict
+		}
+		if payload.Kind == ClipPNG {
+			err = s.clip.WritePNG(payload.Data)
+		} else {
+			err = s.clip.WriteText(string(payload.Data))
+		}
+		seq = s.clip.SequenceNumber()
+	}
+	if err == nil {
+		atomic.AddUint64(&s.clipStatsG2H, 1)
+		s.broadcastClipChange()
+	}
+	return seq, err
 }
 
 func (s *Server) takeClipOverride(vmName string) *pendingClipOverride {
