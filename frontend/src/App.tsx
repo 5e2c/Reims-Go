@@ -362,6 +362,21 @@ export const App: React.FC = () => {
   const setChannel = (alpha: boolean) => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
+  const appUpdateChannel = state?.config.app_update_channel === 'alpha' || state?.config.app_update_channel === 'dev'
+    ? state.config.app_update_channel
+    : 'stable'
+  const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
+    await api.SetAppUpdateChannel(ch)
+    setDismissedUpdate('')
+    try { localStorage.removeItem('reims-go-update-dismissed') } catch {}
+    await refresh()
+    try {
+      setAppUpdate(await api.CheckAppUpdate(true))
+    } catch (e) {
+      setAppUpdate(null)
+      throw e
+    }
+  }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
 
   // In-app update: one task per release; its state drives the sidebar capsule
@@ -1047,6 +1062,8 @@ export const App: React.FC = () => {
                 <AboutPage
                   locale={locale}
                   appVersion={state.app_version}
+                  appUpdateChannel={appUpdateChannel}
+                  onAppUpdateChannel={setAppUpdateChannel}
                   appUpdate={appUpdate}
                   onAppUpdate={setAppUpdate}
                   updatePhase={updatePhase}

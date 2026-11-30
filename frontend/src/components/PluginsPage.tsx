@@ -1,14 +1,15 @@
 import {
-  AlertTriangle, BadgeCheck, Boxes, Clipboard, Code2, Compass, Cpu, Disc3, FolderOpen, Keyboard,
-  Layers, Monitor, PackagePlus, Palette, Puzzle, RefreshCw, RotateCcw, Search,
-  Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2,
+  AlertTriangle, BadgeCheck, Boxes, CheckCircle2, Clipboard, Code2, Compass, Cpu, Disc3, Download,
+  FolderOpen, Globe, Keyboard, Layers, Monitor, PackagePlus, Palette, Puzzle, RefreshCw, RotateCcw,
+  Search, Settings2, Shield, ShieldAlert, ShieldCheck, Sparkles, Store, Terminal, Trash2,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
 import '../i18n/domains/plugins.gen'
 import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import {
-  ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions,
+  ActiveThemePayload, CustomThemeScheme, Locale, MarketBrowseResult, MarketCatalogItem,
+  PluginInfo, PluginUIContributions, ScanReport,
 } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -84,6 +85,7 @@ export const PluginsPage: React.FC<Props> = ({
   locale, appearance, safeMode, onRefresh, onError, onThemeChanged,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const [activeTab, setActiveTab] = useState<'installed' | 'market'>('installed')
   const [query, setQuery] = useState('')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [contribs, setContribs] = useState<PluginUIContributions | null>(null)
@@ -91,12 +93,30 @@ export const PluginsPage: React.FC<Props> = ({
   const [loading, setLoading] = useState(true)
   const [busyID, setBusyID] = useState('')
   const [approveTarget, setApproveTarget] = useState<PluginInfo | null>(null)
+  const [approveReport, setApproveReport] = useState<ScanReport | null>(null)
   const [approveChecked, setApproveChecked] = useState(false)
   const [settingsTarget, setSettingsTarget] = useState<PluginInfo | null>(null)
   const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({})
   const [logTarget, setLogTarget] = useState<{ id: string; text: string } | null>(null)
   const [removeTarget, setRemoveTarget] = useState<PluginInfo | null>(null)
   const [deleteSchemeTarget, setDeleteSchemeTarget] = useState<CustomThemeScheme | null>(null)
+
+  // Static risk scan modal state (pre-install .zip preview or installed plugin scan)
+  const [scanModal, setScanModal] = useState<{
+    mode: 'archive' | 'installed'
+    archivePath?: string
+    report: ScanReport
+  } | null>(null)
+  const [scanBusy, setScanBusy] = useState(false)
+
+  // Lazy Plugin Market state (never fetched until user switches to Market tab, §8.1)
+  const [marketQuery, setMarketQuery] = useState('')
+  const [marketKind, setMarketKind] = useState('')
+  const [marketAlpha, setMarketAlpha] = useState(false)
+  const [marketLoading, setMarketLoading] = useState(false)
+  const [marketLoadedOnce, setMarketLoadedOnce] = useState(false)
+  const [marketResult, setMarketResult] = useState<MarketBrowseResult | null>(null)
+  const [marketInstallingID, setMarketInstallingID] = useState('')
 
   // Theme scheme editor state (§5.1)
   const [schemeEditorOpen, setSchemeEditorOpen] = useState(false)
@@ -121,12 +141,40 @@ export const PluginsPage: React.FC<Props> = ({
     }
   }
 
+  const loadMarket = async (opts?: { q?: string; kind?: string; alpha?: boolean; forceRefresh?: boolean }) => {
+    setMarketLoading(true)
+    try {
+      const res = await api.BrowsePluginMarket(
+        opts?.q ?? marketQuery,
+        opts?.kind ?? marketKind,
+        opts?.alpha ?? marketAlpha,
+        opts?.forceRefresh ?? false,
+      )
+      setMarketResult(res)
+      setMarketLoadedOnce(true)
+    } catch (e) {
+      onError(tr('pluginFailMarketLoad'), e)
+    } finally {
+      setMarketLoading(false)
+    }
+  }
+
   useEffect(() => { void reload() }, [safeMode])
+
+  useEffect(() => {
+    if (activeTab !== 'market') return
+    const timer = window.setTimeout(() => {
+      void loadMarket({ q: marketQuery, kind: marketKind, alpha: marketAlpha, forceRefresh: false })
+    }, marketLoadedOnce ? 180 : 0)
+    return () => window.clearTimeout(timer)
+  }, [activeTab, marketQuery, marketKind, marketAlpha])
 
   const togglePlugin = async (p: PluginInfo, enable: boolean) => {
     if (enable && p.needs_approval) {
       setApproveChecked(false)
+      setApproveReport(null)
       setApproveTarget(p)
+      void api.ScanInstalledPlugin(p.id).then(setApproveReport).catch(() => {})
       return
     }
     setBusyID(p.id)
@@ -147,6 +195,7 @@ export const PluginsPage: React.FC<Props> = ({
     if (!approveTarget || !approveChecked) return
     const target = approveTarget
     setApproveTarget(null)
+    setApproveReport(null)
     setBusyID(target.id)
     try {
       await api.EnablePlugin(target.id, true)
@@ -164,11 +213,57 @@ export const PluginsPage: React.FC<Props> = ({
     try {
       const path = await api.PickFile(tr('pluginImportTitle'), '*.zip')
       if (!path) return
-      await api.InstallPluginArchive(path)
+      setScanBusy(true)
+      const report = await api.InspectPluginArchive(path)
+      setScanModal({ mode: 'archive', archivePath: path, report })
+    } catch (e) {
+      onError(tr('pluginFailScan'), e)
+    } finally {
+      setScanBusy(false)
+    }
+  }
+
+  const confirmInstallScannedArchive = async () => {
+    if (!scanModal || scanModal.mode !== 'archive' || !scanModal.archivePath || scanModal.report.hard_blocked) return
+    const archivePath = scanModal.archivePath
+    setScanBusy(true)
+    try {
+      await api.InstallPluginArchive(archivePath)
+      setScanModal(null)
       await reload()
       onRefresh()
+      if (marketLoadedOnce) void loadMarket({ forceRefresh: false })
     } catch (e) {
       onError(tr('pluginFailImport'), e)
+    } finally {
+      setScanBusy(false)
+    }
+  }
+
+  const inspectInstalledPlugin = async (p: PluginInfo) => {
+    setScanBusy(true)
+    try {
+      const report = await api.ScanInstalledPlugin(p.id)
+      setScanModal({ mode: 'installed', report })
+    } catch (e) {
+      onError(tr('pluginFailScan'), e)
+    } finally {
+      setScanBusy(false)
+    }
+  }
+
+  const installFromMarket = async (item: MarketCatalogItem) => {
+    const id = item.entry.id
+    setMarketInstallingID(id)
+    try {
+      await api.InstallMarketPlugin(id, marketAlpha)
+      await reload()
+      onRefresh()
+      await loadMarket({ forceRefresh: false })
+    } catch (e) {
+      onError(tr('pluginFailMarketInstall'), e)
+    } finally {
+      setMarketInstallingID('')
     }
   }
 
@@ -361,6 +456,9 @@ export const PluginsPage: React.FC<Props> = ({
           )}
         </div>
         <div className="row-right">
+          {!isBuiltin && (
+            <IconButton label={tr('pluginScanInspect')} icon={<Shield size={15} />} onClick={() => void inspectInstalledPlugin(p)} />
+          )}
           {hasAppSettings(p) && (
             <IconButton label={tr('pluginSettings')} icon={<Settings2 size={15} />} onClick={() => void openPluginSettings(p)} />
           )}
@@ -396,6 +494,128 @@ export const PluginsPage: React.FC<Props> = ({
     )
   }
 
+  const renderScanReportBody = (report: ScanReport) => {
+    const hard = report.hard_findings ?? []
+    const caps = report.capabilities ?? []
+    const pending = report.pending_findings ?? []
+    const execs = report.executables ?? []
+    return (
+      <div className="stack-3">
+        <div className={`notice ${report.hard_blocked ? 'notice-error' : report.needs_approval ? 'notice-warn' : 'notice-ok'}`}>
+          <span className="notice-main">
+            {report.hard_blocked
+              ? <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
+              : report.needs_approval
+                ? <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+                : <CheckCircle2 size={15} className="notice-icon" aria-hidden="true" />}
+            <span>{locText(report.headline, locale, report.hard_blocked ? 'Blocked' : 'Passed')}</span>
+          </span>
+        </div>
+
+        {report.native_exec_notice && locText(report.native_exec_notice, locale, '') && (
+          <div className="notice notice-warn">
+            <span className="notice-main">
+              <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
+              <span>{locText(report.native_exec_notice, locale, '')}</span>
+            </span>
+          </div>
+        )}
+
+        {hard.length > 0 && (
+          <div className="plugin-scan-section">
+            <div className="plugin-scan-section-title is-danger">{tr('pluginScanHardSection')}</div>
+            <div className="list">
+              {hard.map((f, idx) => (
+                <div className="row" key={`${f.check}-${idx}`}>
+                  <div className="row-main">
+                    <div className="row-title">
+                      <span className="badge badge-danger">{f.check}</span>
+                      {f.target && <span className="mono">{f.target}</span>}
+                    </div>
+                    <div className="row-sub">{locText(f.localized, locale, f.message)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {caps.length > 0 && (
+          <div className="plugin-scan-section">
+            <div className="plugin-scan-section-title">{tr('pluginScanCapabilitiesSection')}</div>
+            <div className="list">
+              {caps.map((c) => (
+                <div className="row" key={c.id}>
+                  <div className="row-main">
+                    <div className="row-title">
+                      <span className={`badge${c.level === 'high' ? ' badge-warn' : ''}`}>{c.level.toUpperCase()}</span>
+                      <span>{locText(c.title, locale, c.id)}</span>
+                      <span className="mono muted" style={{ fontSize: 'var(--fs-11)' }}>{c.id}</span>
+                    </div>
+                    <div className="row-sub">{locText(c.summary, locale, '')}</div>
+                    {(c.examples?.length ?? 0) > 0 && (
+                      <div className="plugin-scan-examples mono">
+                        {c.examples!.map((ex, i) => <div key={i}>· {ex}</div>)}
+                        {(c.extra_count ?? 0) > 0 && (
+                          <div className="muted">· {tr('pluginScanMoreItems', { count: c.extra_count! })}</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(pending.length > 0 || execs.length > 0) && (
+          <div className="plugin-scan-section">
+            <div className="plugin-scan-section-title">{tr('pluginScanAdvisoriesSection')}</div>
+            <div className="list">
+              {pending.map((f, idx) => (
+                <div className="row" key={`pend-${f.check}-${idx}`}>
+                  <div className="row-main">
+                    <div className="row-title">
+                      <span className="badge">{f.check}</span>
+                      {f.target && <span className="mono">{f.target}</span>}
+                    </div>
+                    <div className="row-sub">{locText(f.localized, locale, f.message)}</div>
+                  </div>
+                </div>
+              ))}
+              {execs.map((ex) => (
+                <div className="row" key={ex.path}>
+                  <div className="row-main">
+                    <div className="row-title">
+                      <span className={`badge${ex.declared ? '' : ' badge-danger'}`}>{ex.declared ? 'EXE' : 'UNLISTED'}</span>
+                      <span className="mono">{ex.path}</span>
+                    </div>
+                    <div className="row-sub mono selectable">SHA-256: {ex.sha256}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const marketSourceLabel = (src?: string) => {
+    if (src === 'remote') return tr('pluginMarketSourceRemote')
+    if (src === 'cache') return tr('pluginMarketSourceCache')
+    return tr('pluginMarketSourceFallback')
+  }
+
+  const marketKindIcon = (kind?: string) => {
+    switch (kind) {
+      case 'theme': return { tone: 'purple', icon: <Palette size={18} aria-hidden="true" /> }
+      case 'locale': return { tone: 'sky', icon: <Globe size={18} aria-hidden="true" /> }
+      case 'driver': return { tone: 'indigo', icon: <Monitor size={18} aria-hidden="true" /> }
+      default: return { tone: 'teal', icon: <Puzzle size={18} aria-hidden="true" /> }
+    }
+  }
+
   const showThemeHero = themes.length > 1 && !q
   const showSearch = plugins.length > SEARCH_THRESHOLD
   const noMatches = !loading && !!q && filteredBuiltins.length === 0 && filteredExternal.length === 0
@@ -411,7 +631,7 @@ export const PluginsPage: React.FC<Props> = ({
           {!loading && <span>{tr('pluginActiveCount', { active: activeCount, total: plugins.length })}</span>}
         </div>
         <div className="actions">
-          {showSearch && (
+          {activeTab === 'installed' && showSearch && (
             <div className="plugins-search-wrap">
               <Search size={13} className="plugins-search-icon" aria-hidden="true" />
               <input
@@ -424,15 +644,177 @@ export const PluginsPage: React.FC<Props> = ({
               />
             </div>
           )}
-          <IconButton label={tr('refresh')} icon={<RefreshCw size={16} />} onClick={() => void reload()} />
+          <IconButton
+            label={activeTab === 'market' ? tr('pluginMarketRefresh') : tr('refresh')}
+            icon={<RefreshCw size={16} />}
+            onClick={() => activeTab === 'market' ? void loadMarket({ forceRefresh: true }) : void reload()}
+          />
           <IconButton label={tr('pluginLinkDevBtn')} icon={<FolderOpen size={16} />} onClick={linkDevDir} />
-          <Button variant="primary" icon={<PackagePlus size={14} aria-hidden="true" />} onClick={importLocalZip}>
+          <Button variant="primary" disabled={scanBusy} icon={<PackagePlus size={14} aria-hidden="true" />} onClick={importLocalZip}>
             {tr('pluginImportBtn')}
           </Button>
         </div>
       </header>
 
-      {showThemeHero && (
+      <div className="plugins-tabs" role="tablist" aria-label={tr('sidebarPlugins')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'installed'}
+          className={`plugin-cat-pill${activeTab === 'installed' ? ' is-active' : ''}`}
+          onClick={() => setActiveTab('installed')}
+        >
+          <Puzzle size={13} aria-hidden="true" />
+          {tr('pluginTabInstalled')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'market'}
+          className={`plugin-cat-pill${activeTab === 'market' ? ' is-active' : ''}`}
+          onClick={() => setActiveTab('market')}
+        >
+          <Store size={13} aria-hidden="true" />
+          {tr('pluginTabMarket')}
+        </button>
+      </div>
+
+      {activeTab === 'market' ? (
+        <section className="section">
+          <div className="plugins-market-toolbar">
+            <div className="plugins-search-wrap plugins-market-search-wrap">
+              <Search size={13} className="plugins-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                className="input plugins-market-search"
+                aria-label={tr('pluginMarketSearchPlaceholder')}
+                placeholder={tr('pluginMarketSearchPlaceholder')}
+                value={marketQuery}
+                onChange={(e) => setMarketQuery(e.target.value)}
+              />
+            </div>
+            <div className="plugins-market-kinds">
+              {[
+                { id: '', label: tr('pluginMarketKindAll') },
+                { id: 'theme', label: tr('pluginMarketKindTheme') },
+                { id: 'locale', label: tr('pluginMarketKindLocale') },
+                { id: 'driver', label: tr('pluginMarketKindDriver') },
+                { id: 'tool', label: tr('pluginMarketKindTool') },
+              ].map((k) => (
+                <button
+                  key={k.id || 'all'}
+                  type="button"
+                  className={`plugin-cat-pill${marketKind === k.id ? ' is-active' : ''}`}
+                  onClick={() => setMarketKind(k.id)}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <div className="plugins-market-meta">
+              <label className="hstack" style={{ fontSize: 'var(--fs-12)', color: 'var(--text-2)', cursor: 'pointer' }}>
+                <input type="checkbox" checked={marketAlpha} onChange={(e) => setMarketAlpha(e.target.checked)} />
+                <span>{tr('pluginMarketIncludeAlpha')}</span>
+              </label>
+              {marketResult && (
+                <span className="badge">{marketSourceLabel(marketResult.source)}</span>
+              )}
+            </div>
+          </div>
+
+          {marketResult?.stale && marketResult.fetch_error && (
+            <div className="notice notice-warn" style={{ marginBottom: 'var(--sp-3)' }}>
+              <span className="notice-main">
+                <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+                <span>{tr('pluginMarketStaleBanner')}</span>
+              </span>
+            </div>
+          )}
+
+          {(marketResult?.withdrawn_installed ?? []).map((w) => (
+            <div className="notice notice-warn" style={{ marginBottom: 'var(--sp-3)' }} key={w.id}>
+              <span className="notice-main">
+                <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
+                <span>
+                  {tr('pluginMarketWithdrawnInstalledWarn', { id: w.id, reason: locText(w.reason, locale, '') })}
+                  {w.instead_id ? ` · ${tr('pluginMarketWithdrawnInstead', { target: w.instead_name || w.instead_id })}` : ''}
+                </span>
+              </span>
+            </div>
+          ))}
+
+          {marketLoading && !marketResult ? (
+            <div className="list"><div className="row plugin-row"><span className="muted">…</span></div></div>
+          ) : (marketResult?.items ?? []).length === 0 ? (
+            <div className="plugins-empty">{tr('pluginMarketEmpty')}</div>
+          ) : (
+            <div className="list">
+              {(marketResult?.items ?? []).map((item) => {
+                const e = item.entry
+                const vis = marketKindIcon(e.kind)
+                const trust = trustMeta(e.trust)
+                const desc = locText(e.description, locale, '')
+                const changelog = locText(e.changelog, locale, '')
+                const isBusy = marketInstallingID === e.id
+                const blocked = !!item.withdrawn || !item.compatible || !!safeMode
+                return (
+                  <div className="row plugin-row" key={e.id}>
+                    <div className={`plugin-app-icon tone-${vis.tone}`}>{vis.icon}</div>
+                    <div className="row-main">
+                      <div className="row-title">
+                        <span className="plugin-row-name">{locText(e.name, locale, e.id)}</span>
+                        {e.channel === 'alpha' && <span className="badge badge-warn">alpha</span>}
+                        {item.withdrawn && <span className="badge badge-danger">{tr('pluginMarketWithdrawn')}</span>}
+                        {!item.compatible && <span className="badge badge-warn">{tr('pluginMarketIncompatible')}</span>}
+                      </div>
+                      {desc && <div className="row-sub plugin-row-desc" title={desc}>{desc}</div>}
+                      <div className="row-sub plugin-row-meta">
+                        <span className={`plugin-trust ${trust.cls}`}>{trust.icon}{e.publisher || trust.label}</span>
+                        <span className="mono">v{e.version}</span>
+                        {e.tier && <span className="mono">{e.tier}</span>}
+                        {(item.high_risk_permissions?.length ?? 0) > 0 && (
+                          <span className="plugin-row-alert">
+                            <ShieldAlert size={12} aria-hidden="true" />
+                            <span>{tr('pluginHighRiskNotice')}</span>
+                          </span>
+                        )}
+                      </div>
+                      {changelog && <div className="row-sub muted">{changelog}</div>}
+                      {!item.compatible && item.incompatible_reason && (
+                        <div className="row-sub plugin-row-alert">{item.incompatible_reason}</div>
+                      )}
+                      {item.withdrawn && (
+                        <div className="row-sub plugin-row-alert">
+                          {locText(item.withdrawn.reason, locale, '')}
+                          {item.withdrawn.instead_id ? ` · ${tr('pluginMarketWithdrawnInstead', { target: item.withdrawn.instead_name || item.withdrawn.instead_id })}` : ''}
+                        </div>
+                      )}
+                    </div>
+                    <div className="row-right">
+                      {item.installed && !item.update_available ? (
+                        <Button disabled>{tr('pluginMarketInstalled')}</Button>
+                      ) : (
+                        <Button
+                          variant={item.update_available ? 'primary' : undefined}
+                          disabled={blocked || isBusy}
+                          icon={<Download size={13} aria-hidden="true" />}
+                          onClick={() => void installFromMarket(item)}
+                        >
+                          {item.update_available
+                            ? tr('pluginMarketUpdate', { version: e.version })
+                            : tr('pluginMarketInstall')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          {showThemeHero && (
         <section className="section">
           <div className="section-title">{tr('pluginThemeSection')}</div>
           <div className="theme-hero-card">
@@ -574,20 +956,56 @@ export const PluginsPage: React.FC<Props> = ({
       ) : (
         <div className="rg-slot-anchor" data-rg-slot="settings.plugin" />
       )}
+        </>
+      )}
+
+      {scanModal && (
+        <Modal
+          title={scanModal.mode === 'archive' ? tr('pluginScanArchiveTitle') : tr('pluginScanModalTitle')}
+          subtitle={scanModal.report.plugin_id ? `${locText(scanModal.report.name, locale, scanModal.report.plugin_id)} · v${scanModal.report.version || '—'}` : scanModal.archivePath}
+          closeLabel={tr('close')}
+          onClose={() => { if (!scanBusy) setScanModal(null) }}
+        >
+          <div style={{ padding: 'var(--sp-4)', maxHeight: 440, overflow: 'auto' }}>
+            {renderScanReportBody(scanModal.report)}
+          </div>
+          <div className="dialog-foot">
+            <span className="muted mono" style={{ fontSize: 'var(--fs-11)' }}>
+              {scanModal.report.tier ? `${scanModal.report.tier} · ${scanModal.report.trust || 'community'}` : ''}
+            </span>
+            <span className="hstack">
+              {scanModal.mode === 'archive' ? (
+                <>
+                  <Button variant="ghost" disabled={scanBusy} onClick={() => setScanModal(null)}>{tr('cancel')}</Button>
+                  <Button
+                    variant="primary"
+                    disabled={scanBusy || scanModal.report.hard_blocked}
+                    onClick={() => void confirmInstallScannedArchive()}
+                  >
+                    {scanModal.report.hard_blocked ? tr('pluginScanBlockedBtn') : tr('pluginScanInstallConfirm')}
+                  </Button>
+                </>
+              ) : (
+                <Button variant="primary" onClick={() => setScanModal(null)}>{tr('pluginDone')}</Button>
+              )}
+            </span>
+          </div>
+        </Modal>
+      )}
 
       {approveTarget && (
         <Modal
           title={tr('pluginApproveTitle')}
           subtitle={locText(approveTarget.name, locale, approveTarget.id)}
           closeLabel={tr('close')}
-          onClose={() => setApproveTarget(null)}
+          onClose={() => { setApproveTarget(null); setApproveReport(null) }}
         >
-          <div className="stack-3" style={{ padding: 'var(--sp-4)' }}>
+          <div className="stack-3" style={{ padding: 'var(--sp-4)', maxHeight: 440, overflow: 'auto' }}>
             {(approveTarget.tier === 'L3' || (approveTarget.permissions ?? []).some((p) => p.name === 'ui:script')) && (
               <div className="notice notice-warn">
                 <span className="notice-main">
                   <ShieldAlert size={15} className="notice-icon" aria-hidden="true" />
-                  <span>{tr('pluginApproveL3Warn')}</span>
+                  <span>{approveReport?.native_exec_notice ? locText(approveReport.native_exec_notice, locale, tr('pluginApproveL3Warn')) : tr('pluginApproveL3Warn')}</span>
                 </span>
               </div>
             )}
@@ -601,6 +1019,24 @@ export const PluginsPage: React.FC<Props> = ({
               )}
               <div className="row"><div className="row-main"><div className="row-title">{tr('pluginRequestedPerms')}</div><div className="row-sub mono">{(approveTarget.permissions ?? []).length > 0 ? (approveTarget.permissions ?? []).map((p) => `${p.name} (${p.level})`).join(', ') : '—'}</div></div></div>
             </div>
+            {(approveReport?.capabilities?.length ?? 0) > 0 && (
+              <div className="plugin-scan-section">
+                <div className="plugin-scan-section-title">{tr('pluginScanCapabilitiesSection')}</div>
+                <div className="list">
+                  {approveReport!.capabilities!.map((c) => (
+                    <div className="row" key={c.id}>
+                      <div className="row-main">
+                        <div className="row-title">
+                          <span className={`badge${c.level === 'high' ? ' badge-warn' : ''}`}>{c.level.toUpperCase()}</span>
+                          <span>{locText(c.title, locale, c.id)}</span>
+                        </div>
+                        <div className="row-sub">{locText(c.summary, locale, '')}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <label className="hstack" style={{ cursor: 'pointer' }}>
               <input type="checkbox" checked={approveChecked} onChange={(e) => setApproveChecked(e.target.checked)} />
               <span>{tr('pluginApproveCheckbox')}</span>
@@ -609,7 +1045,7 @@ export const PluginsPage: React.FC<Props> = ({
           <div className="dialog-foot">
             <span />
             <span className="hstack">
-              <Button variant="ghost" onClick={() => setApproveTarget(null)}>{tr('cancel')}</Button>
+              <Button variant="ghost" onClick={() => { setApproveTarget(null); setApproveReport(null) }}>{tr('cancel')}</Button>
               <Button variant="primary" disabled={!approveChecked} onClick={() => void confirmApprove()}>
                 {tr('pluginApproveConfirm')}
               </Button>

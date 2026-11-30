@@ -16,8 +16,8 @@ import {
 } from '../wailsjs/runtime/runtime'
 import type {
   ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
-  LogEntry, PluginInfo, PluginUIContributions, RemoteRuntime, RuntimeKindSpec,
-  Task, VMAffinityStatus, VMAffinityUpdate,
+  LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, RemoteRuntime,
+  RuntimeKindSpec, ScanReport, Task, VMAffinityStatus, VMAffinityUpdate,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -144,6 +144,10 @@ export const api = {
   ListRemoteRuntimes: boundGo.ListRemoteRuntimes as () => Promise<RemoteRuntime[] | null>,
   SuggestDataRoots: boundGo.SuggestDataRoots as () => Promise<DataRootChoice[] | null>,
   ListPlugins: boundGo.ListPlugins as () => Promise<PluginInfo[] | null>,
+  InspectPluginArchive: boundGo.InspectPluginArchive as (path: string) => Promise<ScanReport>,
+  ScanInstalledPlugin: boundGo.ScanInstalledPlugin as (id: string) => Promise<ScanReport>,
+  BrowsePluginMarket: boundGo.BrowsePluginMarket as (query: string, kind: string, includeAlpha: boolean, forceRefresh: boolean) => Promise<MarketBrowseResult>,
+  InstallMarketPlugin: boundGo.InstallMarketPlugin as (id: string, includeAlpha: boolean) => Promise<PluginInfo>,
   GetPluginUIContributions: boundGo.GetPluginUIContributions as () => Promise<PluginUIContributions>,
   GetActiveTheme: boundGo.GetActiveTheme as () => Promise<ActiveThemePayload>,
   ListDrivers: boundGo.ListDrivers as () => Promise<DriverSummary[] | null>,

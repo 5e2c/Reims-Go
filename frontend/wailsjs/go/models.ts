@@ -459,6 +459,7 @@ export namespace config {
 	    auto_pin_pcores: boolean;
 	    default_gpu?: string;
 	    runtime_channel?: string;
+	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -473,6 +474,7 @@ export namespace config {
 	        this.auto_pin_pcores = source["auto_pin_pcores"];
 	        this.default_gpu = source["default_gpu"];
 	        this.runtime_channel = source["runtime_channel"];
+	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
 	}
@@ -1694,6 +1696,246 @@ export namespace plugin {
 		    return a;
 		}
 	}
+	export class Engines {
+	    'reims-go'?: string;
+	    pluginApi?: string;
+	    uiApi?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Engines(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this['reims-go'] = source["reims-go"];
+	        this.pluginApi = source["pluginApi"];
+	        this.uiApi = source["uiApi"];
+	    }
+	}
+	export class ScanFinding {
+	    severity: string;
+	    check: string;
+	    target?: string;
+	    message: string;
+	    localized?: LocalizedText;
+
+	    static createFrom(source: any = {}) {
+	        return new ScanFinding(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.severity = source["severity"];
+	        this.check = source["check"];
+	        this.target = source["target"];
+	        this.message = source["message"];
+	        this.localized = source["localized"] ? new LocalizedText(source["localized"]) : undefined;
+	    }
+	}
+	export class ExecutableFile {
+	    path: string;
+	    sha256: string;
+	    declared: boolean;
+	    size_bytes: number;
+
+	    static createFrom(source: any = {}) {
+	        return new ExecutableFile(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.sha256 = source["sha256"];
+	        this.declared = source["declared"];
+	        this.size_bytes = source["size_bytes"];
+	    }
+	}
+	export class CapabilityItem {
+	    id: string;
+	    level: string;
+	    title: LocalizedText;
+	    summary: LocalizedText;
+	    examples?: string[];
+	    extra_count?: number;
+
+	    static createFrom(source: any = {}) {
+	        return new CapabilityItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.level = source["level"];
+	        this.title = new LocalizedText(source["title"]);
+	        this.summary = new LocalizedText(source["summary"]);
+	        this.examples = source["examples"];
+	        this.extra_count = source["extra_count"];
+	    }
+	}
+	export class ScanReport {
+	    plugin_id?: string;
+	    version?: string;
+	    name?: LocalizedText;
+	    tier?: string;
+	    trust?: string;
+	    publisher?: string;
+	    license?: string;
+	    passed: boolean;
+	    hard_blocked: boolean;
+	    needs_approval: boolean;
+	    headline: LocalizedText;
+	    native_exec_notice?: LocalizedText;
+	    hard_findings?: ScanFinding[];
+	    capabilities?: CapabilityItem[];
+	    pending_findings?: ScanFinding[];
+	    executables?: ExecutableFile[];
+
+	    static createFrom(source: any = {}) {
+	        return new ScanReport(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.plugin_id = source["plugin_id"];
+	        this.version = source["version"];
+	        this.name = source["name"] ? new LocalizedText(source["name"]) : undefined;
+	        this.tier = source["tier"];
+	        this.trust = source["trust"];
+	        this.publisher = source["publisher"];
+	        this.license = source["license"];
+	        this.passed = source["passed"];
+	        this.hard_blocked = source["hard_blocked"];
+	        this.needs_approval = source["needs_approval"];
+	        this.headline = new LocalizedText(source["headline"]);
+	        this.native_exec_notice = source["native_exec_notice"] ? new LocalizedText(source["native_exec_notice"]) : undefined;
+	        this.hard_findings = (source["hard_findings"] || []).map((x: any) => new ScanFinding(x));
+	        this.capabilities = (source["capabilities"] || []).map((x: any) => new CapabilityItem(x));
+	        this.pending_findings = (source["pending_findings"] || []).map((x: any) => new ScanFinding(x));
+	        this.executables = (source["executables"] || []).map((x: any) => new ExecutableFile(x));
+	    }
+	}
+	export class MarketEntry {
+	    id: string;
+	    version: string;
+	    name: LocalizedText;
+	    description: LocalizedText;
+	    publisher: string;
+	    license: string;
+	    channel: string;
+	    trust: string;
+	    kind?: string;
+	    tier?: string;
+	    homepage?: string;
+	    readme_url?: string;
+	    engines: Engines;
+	    platforms?: string[];
+	    permissions?: string[];
+	    download_url: string;
+	    sha256: string;
+	    size_bytes?: number;
+	    signer?: string;
+	    changelog?: LocalizedText;
+	    tags?: string[];
+	    updated_at?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new MarketEntry(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.version = source["version"];
+	        this.name = new LocalizedText(source["name"]);
+	        this.description = new LocalizedText(source["description"]);
+	        this.publisher = source["publisher"];
+	        this.license = source["license"];
+	        this.channel = source["channel"];
+	        this.trust = source["trust"];
+	        this.kind = source["kind"];
+	        this.tier = source["tier"];
+	        this.homepage = source["homepage"];
+	        this.readme_url = source["readme_url"];
+	        this.engines = new Engines(source["engines"]);
+	        this.platforms = source["platforms"];
+	        this.permissions = source["permissions"];
+	        this.download_url = source["download_url"];
+	        this.sha256 = source["sha256"];
+	        this.size_bytes = source["size_bytes"];
+	        this.signer = source["signer"];
+	        this.changelog = source["changelog"] ? new LocalizedText(source["changelog"]) : undefined;
+	        this.tags = source["tags"];
+	        this.updated_at = source["updated_at"];
+	    }
+	}
+	export class MarketWithdrawal {
+	    id: string;
+	    reason: LocalizedText;
+	    instead_id?: string;
+	    instead_name?: string;
+	    withdrawn_at?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new MarketWithdrawal(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.reason = new LocalizedText(source["reason"]);
+	        this.instead_id = source["instead_id"];
+	        this.instead_name = source["instead_name"];
+	        this.withdrawn_at = source["withdrawn_at"];
+	    }
+	}
+	export class MarketCatalogItem {
+	    entry: MarketEntry;
+	    installed: boolean;
+	    installed_version?: string;
+	    update_available: boolean;
+	    compatible: boolean;
+	    incompatible_reason?: string;
+	    withdrawn?: MarketWithdrawal;
+	    high_risk_permissions?: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new MarketCatalogItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entry = new MarketEntry(source["entry"]);
+	        this.installed = source["installed"];
+	        this.installed_version = source["installed_version"];
+	        this.update_available = source["update_available"];
+	        this.compatible = source["compatible"];
+	        this.incompatible_reason = source["incompatible_reason"];
+	        this.withdrawn = source["withdrawn"] ? new MarketWithdrawal(source["withdrawn"]) : undefined;
+	        this.high_risk_permissions = source["high_risk_permissions"];
+	    }
+	}
+	export class MarketBrowseResult {
+	    source: string;
+	    stale: boolean;
+	    fetch_error?: string;
+	    updated_at?: string;
+	    items: MarketCatalogItem[];
+	    withdrawn_installed?: MarketWithdrawal[];
+
+	    static createFrom(source: any = {}) {
+	        return new MarketBrowseResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.stale = source["stale"];
+	        this.fetch_error = source["fetch_error"];
+	        this.updated_at = source["updated_at"];
+	        this.items = (source["items"] || []).map((x: any) => new MarketCatalogItem(x));
+	        this.withdrawn_installed = (source["withdrawn_installed"] || []).map((x: any) => new MarketWithdrawal(x));
+	    }
+	}
 
 }
 
@@ -2192,6 +2434,7 @@ export namespace version {
 	export class UpdateInfo {
 	    current: string;
 	    latest: string;
+	    channel?: string;
 	    has_update: boolean;
 	    page_url?: string;
 	    download_url?: string;
@@ -2208,6 +2451,7 @@ export namespace version {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.current = source["current"];
 	        this.latest = source["latest"];
+	        this.channel = source["channel"];
 	        this.has_update = source["has_update"];
 	        this.page_url = source["page_url"];
 	        this.download_url = source["download_url"];

@@ -15,6 +15,8 @@ export function AttachGuestTools(arg1:string):Promise<void>;
 
 export function AttachInstaller(arg1:string,arg2:string):Promise<string>;
 
+export function BrowsePluginMarket(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<plugin.MarketBrowseResult>;
+
 export function CanOpenQQGroup():Promise<boolean>;
 
 export function CancelTask(arg1:string):Promise<void>;
@@ -109,7 +111,11 @@ export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
 
+export function InspectPluginArchive(arg1:string):Promise<plugin.ScanReport>;
+
 export function InstallAppUpdate():Promise<void>;
+
+export function InstallMarketPlugin(arg1:string,arg2:boolean):Promise<plugin.PluginInfo>;
 
 export function InstallPluginArchive(arg1:string):Promise<plugin.PluginInfo>;
 
@@ -179,9 +185,13 @@ export function RestoreSnapshot(arg1:string,arg2:string):Promise<void>;
 
 export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<void>;
 
+export function ScanInstalledPlugin(arg1:string):Promise<plugin.ScanReport>;
+
 export function SetActiveTheme(arg1:string,arg2:string):Promise<void>;
 
 export function SetAutoPinPCores(arg1:boolean):Promise<void>;
+
+export function SetAppUpdateChannel(arg1:string):Promise<void>;
 
 export function SetDataRoot(arg1:string):Promise<void>;
 

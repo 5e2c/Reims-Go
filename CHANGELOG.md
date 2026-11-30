@@ -9,6 +9,10 @@
 - 新增三层系统盘小文件 I/O 基准与采样工具套件（`scripts/io-bench/`：`darwin/amd64` 客体基准、QMP `query-blockstats` / 延迟直方图采样与语言无关 Windows `PhysicalDisk` 计数器采集），`internal/qmp` 补充通用 `Query` 与块层统计查询方法。
 - 统一 `qcow2` 建盘选项来源：空间回收（`CompactDisk`）与 CoW 派生（`CreateCoWOverlay`）自动读取源镜像的 `compat`、`cluster_size`、`lazy_refcounts`、`extended_l2`、`refcount_bits` 与 `compression_type` 并原样透传，导入转换统一使用与上游一致的默认选项。
 - 新增宿主侧 CoW backing 链深度体检（无须提权）：当虚拟系统盘 CoW 派生链深度 ≥ 2 层或父镜像缺失时，在 `reims-go doctor`、宿主机体检及虚拟机详情/存储设置页一致展示提示。
+- 完善插件静态安全准入与插件市场能力：
+  - 新增统一静态安全扫描与硬拦截门禁（`internal/plugin/scanner.go`）：拦截 L1/L4 插件夹带可执行文件或系统脚本、L3 插件未声明二进制、SVG `<script>`/`on*`/`javascript:` 主动内容、主题/交互脚本宿主逃逸（`window.go`/`window.runtime`/`eval`/`Function`）及未声明网络调用；针对 L3 Sidecar 原生程序如实声明完整 Windows 账户权限并展示可执行文件 SHA-256 与通俗能力说明。
+  - 新增惰性插件市场客户端（`internal/plugin/market.go`）：支持静态远程 `index.json` 拉取（环境变量 `REIMS_GO_PLUGIN_MARKET_URL` 自定义镜像或离线模式）、内存/磁盘双层缓存与内嵌离线兜底、软撤回（`withdrawn`）拦截与替代提示、下载前 `engines`/`platforms` 兼容预检与 SHA-256 强校验。
+  - CLI 新增 `reims-go plugin search`、`reims-go plugin update`、`reims-go plugin install <id>` 及支持 `.zip`/`--json` 三段式安全报告的 `reims-go plugin doctor`；界面「插件」页新增「插件市场」标签页、本地包导入前静态安全报告弹窗与已安装插件安全扫描入口。
 
 ## v0.2.8 — 2026-11-29
 

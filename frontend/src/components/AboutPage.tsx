@@ -13,9 +13,13 @@ import type { UpdatePhase } from './UpdateCapsule'
 
 const QQ_GROUP_ID = '1136042744'
 
+export type AppUpdateChannel = 'stable' | 'alpha' | 'dev'
+
 interface Props {
   locale: Locale
   appVersion?: string
+  appUpdateChannel: AppUpdateChannel
+  onAppUpdateChannel: (channel: AppUpdateChannel) => Promise<void> | void
   /** Latest update check, shared with the sidebar's update button. */
   appUpdate: AppUpdateInfo | null
   onAppUpdate: (info: AppUpdateInfo) => void
@@ -32,11 +36,12 @@ interface Props {
 
 /** About page: version and updates, project links and the community group. */
 export const AboutPage: React.FC<Props> = ({
-  locale, appVersion, appUpdate, onAppUpdate, updatePhase, updateTask, installing,
+  locale, appVersion, appUpdateChannel, onAppUpdateChannel, appUpdate, onAppUpdate, updatePhase, updateTask, installing,
   onDownloadUpdate, onCancelUpdate, onInstallUpdate, onCopy, onError,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [switchingChannel, setSwitchingChannel] = useState(false)
   const [updateErr, setUpdateErr] = useState('')
   const [qqInstalled, setQQInstalled] = useState<boolean | null>(null)
   const [openingQQ, setOpeningQQ] = useState(false)
@@ -96,8 +101,26 @@ export const AboutPage: React.FC<Props> = ({
     }
   }
 
+  const handleChannelChange = async (next: AppUpdateChannel) => {
+    if (next === appUpdateChannel || switchingChannel) return
+    setSwitchingChannel(true)
+    setUpdateErr('')
+    try {
+      await onAppUpdateChannel(next)
+    } catch (e) {
+      setUpdateErr(String(e).replace(/^Error:\s*/, ''))
+    } finally {
+      setSwitchingChannel(false)
+    }
+  }
+
   const version = appVersion ?? appUpdate?.current ?? ''
   const pct = updateTask && updateTask.percent >= 0 ? Math.round(updateTask.percent) : null
+  const updateAvailableKey: I18nKey = appUpdate?.channel === 'dev'
+    ? 'appUpdateAvailableDev'
+    : appUpdate?.channel === 'alpha'
+      ? 'appUpdateAvailableAlpha'
+      : 'appUpdateAvailable'
 
   let updateSub: React.ReactNode = null
   if (updatePhase === 'downloading') {
@@ -114,7 +137,7 @@ export const AboutPage: React.FC<Props> = ({
   } else if (updatePhase === 'failed') {
     updateSub = <div className="row-sub warn-text" title={updateTask?.error}>{tr('updateFailedSub')}</div>
   } else if (appUpdate?.has_update) {
-    updateSub = <div className="row-sub">{tr('appUpdateAvailable', { v: appUpdate.latest })}</div>
+    updateSub = <div className="row-sub">{tr(updateAvailableKey, { v: appUpdate.latest })}</div>
   } else if (updateErr) {
     updateSub = <div className="row-sub" title={updateErr}>{tr('appUpdateLookupFailed')}</div>
   }
@@ -161,6 +184,30 @@ export const AboutPage: React.FC<Props> = ({
                 </Button>
               )}
               {updateAction}
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('appUpdateChannelTitle')}</div>
+              <div className="row-sub">
+                {appUpdateChannel === 'stable'
+                  ? tr('appUpdateChannelSubStable')
+                  : tr('appUpdateChannelSubKeepOld', {
+                      channel: appUpdateChannel === 'dev' ? tr('appUpdateChannelDev') : tr('appUpdateChannelAlpha'),
+                    })}
+              </div>
+            </div>
+            <div className="row-right">
+              <Segmented
+                label={tr('appUpdateChannelTitle')}
+                value={appUpdateChannel}
+                onChange={(v) => void handleChannelChange(v)}
+                options={[
+                  { value: 'stable' as AppUpdateChannel, label: tr('appUpdateChannelStable'), disabled: switchingChannel || checkingUpdate || updatePhase === 'downloading' || installing },
+                  { value: 'alpha' as AppUpdateChannel, label: tr('appUpdateChannelAlpha'), disabled: switchingChannel || checkingUpdate || updatePhase === 'downloading' || installing },
+                  { value: 'dev' as AppUpdateChannel, label: tr('appUpdateChannelDev'), disabled: switchingChannel || checkingUpdate || updatePhase === 'downloading' || installing },
+                ]}
+              />
             </div>
           </div>
         </div>

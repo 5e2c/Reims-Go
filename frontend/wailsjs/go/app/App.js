@@ -14,6 +14,10 @@ export function AttachInstaller(arg1, arg2) {
   return window['go']['app']['App']['AttachInstaller'](arg1, arg2);
 }
 
+export function BrowsePluginMarket(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['BrowsePluginMarket'](arg1, arg2, arg3, arg4);
+}
+
 export function CanOpenQQGroup() {
   return window['go']['app']['App']['CanOpenQQGroup']();
 }
@@ -202,8 +206,16 @@ export function GetVMThumbnail(arg1) {
   return window['go']['app']['App']['GetVMThumbnail'](arg1);
 }
 
+export function InspectPluginArchive(arg1) {
+  return window['go']['app']['App']['InspectPluginArchive'](arg1);
+}
+
 export function InstallAppUpdate() {
   return window['go']['app']['App']['InstallAppUpdate']();
+}
+
+export function InstallMarketPlugin(arg1, arg2) {
+  return window['go']['app']['App']['InstallMarketPlugin'](arg1, arg2);
 }
 
 export function InstallPluginArchive(arg1) {
@@ -342,6 +354,10 @@ export function SaveCustomThemeScheme(arg1) {
   return window['go']['app']['App']['SaveCustomThemeScheme'](arg1);
 }
 
+export function ScanInstalledPlugin(arg1) {
+  return window['go']['app']['App']['ScanInstalledPlugin'](arg1);
+}
+
 export function SetActiveTheme(arg1, arg2) {
   return window['go']['app']['App']['SetActiveTheme'](arg1, arg2);
 }
@@ -368,6 +384,10 @@ export function SetMinimizeToTray(arg1) {
 
 export function SetPluginSettings(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetPluginSettings'](arg1, arg2, arg3);
+}
+
+export function SetAppUpdateChannel(arg1) {
+  return window['go']['app']['App']['SetAppUpdateChannel'](arg1);
 }
 
 export function SetRuntimeChannel(arg1) {
