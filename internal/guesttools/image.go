@@ -309,57 +309,79 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":5}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":6}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
 read_local_clipboard() {
     out_file="$1"
-    # Fast path: inspect macOS clipboard types via osascript to detect screenshots/images.
     cinfo=$(osascript -e 'clipboard info' 2>/dev/null || true)
-    has_text=0
     case "$cinfo" in
-        *utf8*|*"Unicode text"*|*string*) has_text=1 ;;
+        *utf8*|*"Unicode text"*|*string*)
+            if pbpaste >"$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+                echo "text"
+                return 0
+            fi
+            ;;
     esac
-    if [ "$has_text" -eq 0 ]; then
-        case "$cinfo" in
-            *PNGf*)
-                rm -f "$out_file"
-                if osascript -e "set fp to open for access POSIX file \"$out_file\" with write permission" \
-                             -e "set eof fp to 0" \
-                             -e "write (the clipboard as «class PNGf») to fp" \
-                             -e "close access fp" >/dev/null 2>&1 && [ -s "$out_file" ]; then
-                    echo "png"
-                    return 0
-                fi
-                ;;
-            *TIFF*)
-                tiff_tmp="$TMP_DIR/clip_in.tiff"
-                rm -f "$tiff_tmp" "$out_file"
-                if osascript -e "set fp to open for access POSIX file \"$tiff_tmp\" with write permission" \
-                             -e "set eof fp to 0" \
-                             -e "write (the clipboard as TIFF picture) to fp" \
-                             -e "close access fp" >/dev/null 2>&1 && [ -s "$tiff_tmp" ]; then
-                    if sips -s format png "$tiff_tmp" --out "$out_file" >/dev/null 2>&1 && [ -s "$out_file" ]; then
-                        rm -f "$tiff_tmp"
-                        echo "png"
-                        return 0
-                    fi
-                fi
+    case "$cinfo" in
+        *PNGf*)
+            rm -f "$out_file"
+            if osascript -e "set fp to open for access POSIX file \"$out_file\" with write permission" \
+                         -e "set eof fp to 0" \
+                         -e "write (the clipboard as «class PNGf») to fp" \
+                         -e "close access fp" >/dev/null 2>&1 && [ -s "$out_file" ]; then
+                echo "png"
+                return 0
+            fi
+            ;;
+    esac
+    case "$cinfo" in
+        *TIFF*)
+            tiff_tmp="$TMP_DIR/clip_in.tiff"
+            rm -f "$tiff_tmp" "$out_file"
+            if osascript -e "set fp to open for access POSIX file \"$tiff_tmp\" with write permission" \
+                         -e "set eof fp to 0" \
+                         -e "write (the clipboard as TIFF picture) to fp" \
+                         -e "close access fp" >/dev/null 2>&1 && [ -s "$tiff_tmp" ] &&
+               sips -s format png "$tiff_tmp" --out "$out_file" >/dev/null 2>&1 && [ -s "$out_file" ]; then
                 rm -f "$tiff_tmp"
-                ;;
-        esac
-    fi
-    pbpaste >"$out_file" 2>/dev/null || : >"$out_file"
-    echo "text"
+                echo "png"
+                return 0
+            fi
+            rm -f "$tiff_tmp"
+            ;;
+    esac
+    case "$cinfo" in
+        *PNGf*|*TIFF*)
+            echo "empty"
+            ;;
+        *)
+            pbpaste >"$out_file" 2>/dev/null || : >"$out_file"
+            echo "text"
+            ;;
+    esac
 }
 
 write_local_png() {
-    in_file="$1"
-    osascript -e "set the clipboard to (read (POSIX file \"$in_file\") as «class PNGf»)" >/dev/null 2>&1 || true
+    osascript -e "set the clipboard to (read (POSIX file \"$1\") as «class PNGf»)" >/dev/null 2>&1
 }
 
-last_clip_hash=""
+local_clip_hash() {
+    case "$1" in
+        png) hash_png_file "$2" ;;
+        text) hash_file "$2" ;;
+        empty) echo "empty" ;;
+    esac
+}
+
+clip_header() {
+    awk -v name="$1:" 'tolower($1)==name {gsub(/\r/,"",$2); print $2; exit}' "$hdr_out"
+}
+
+last_local_hash=""
+last_server_hash=""
+last_server_seq=""
 clip_enabled="1"
 tick=0
 TAB=$(printf '\t')
@@ -375,50 +397,91 @@ sync_clipboard() {
     hdr_out="$TMP_DIR/clip_hdr"
 
     local_kind=$(read_local_clipboard "$clip_in")
-    if [ "$local_kind" = "png" ]; then
-        cur_hash=$(hash_png_file "$clip_in")
-    else
-        cur_hash=$(hash_file "$clip_in")
-    fi
+    cur_hash=$(local_clip_hash "$local_kind" "$clip_in")
+    post_conflict=0
 
-    if [ -n "$last_clip_hash" ] && [ "$cur_hash" != "$last_clip_hash" ]; then
+    if [ "$local_kind" != "empty" ] && [ -n "$last_local_hash" ] && [ "$cur_hash" != "$last_local_hash" ]; then
         ct="text/plain; charset=utf-8"
         [ "$local_kind" = "png" ] && ct="image/png"
-        if curl -fsS -m 5 -X POST \
-            -H "Authorization: Bearer $REIMS_TOKEN" \
-            -H "Content-Type: $ct" \
-            --data-binary "@$clip_in" \
-            "$REIMS_HOST_URL/v1/clipboard" >/dev/null 2>&1; then
-            last_clip_hash="$cur_hash"
+        set --
+        if [ -n "$last_server_seq" ]; then
+            set -- -H "X-Clip-Base-Seq: $last_server_seq"
         fi
-        return 0
+        code=$(curl -sS -m 5 -X POST -D "$hdr_out" -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $REIMS_TOKEN" \
+            -H "Content-Type: $ct" ${1+"$@"} \
+            --data-binary "@$clip_in" \
+            "$REIMS_HOST_URL/v1/clipboard" 2>/dev/null) || code=000
+        case "$code" in
+            200)
+                last_local_hash="$cur_hash"
+                last_server_hash=$(clip_header x-clip-hash)
+                last_server_seq=$(clip_header x-clip-seq)
+                return 0
+                ;;
+            204|413)
+                last_local_hash="$cur_hash"
+                ;;
+            409)
+                post_conflict=1
+                ;;
+        esac
     fi
 
     # Long-poll up to 2s: host changes return immediately (~150ms), idle stays quiet.
     code=$(curl -sS -m 5 -D "$hdr_out" -o "$clip_out" -w '%{http_code}' \
         -H "Authorization: Bearer $REIMS_TOKEN" \
-        "$REIMS_HOST_URL/v1/clipboard?since=$last_clip_hash&wait=2&accept=image" 2>/dev/null || echo "000")
-    if [ "$code" = "200" ]; then
-        new_hash=$(awk 'tolower($1)=="x-clip-hash:" {gsub(/\r/,"",$2); print $2; exit}' "$hdr_out")
-        new_kind=$(awk 'tolower($1)=="x-clip-kind:" {gsub(/\r/,"",$2); print tolower($2); exit}' "$hdr_out")
-        if [ -n "$new_hash" ] && [ "$new_hash" != "$cur_hash" ]; then
-            if [ "$new_kind" = "png" ]; then
-                write_local_png "$clip_out"
-            else
-                pbcopy <"$clip_out" 2>/dev/null || true
+        "$REIMS_HOST_URL/v1/clipboard?since=$last_server_hash&wait=2&accept=image" 2>/dev/null) || code=000
+    case "$code" in
+        200)
+            new_hash=$(clip_header x-clip-hash)
+            [ -n "$new_hash" ] || return 0
+            new_kind=$(clip_header x-clip-kind)
+            new_seq=$(clip_header x-clip-seq)
+            post_get_kind=$(read_local_clipboard "$clip_in")
+            post_get_hash=$(local_clip_hash "$post_get_kind" "$clip_in")
+            if [ "$post_get_hash" != "$cur_hash" ]; then
+                last_server_seq="$new_seq"
+                return 0
             fi
-            last_clip_hash="$new_hash"
-        elif [ -n "$new_hash" ]; then
-            last_clip_hash="$new_hash"
-        fi
-    elif [ "$code" = "503" ]; then
-        # Feature disabled on host: back off instead of busy-looping osascript + curl (M11).
-        sleep 5
-    elif [ "$code" = "304" ] && [ -z "$last_clip_hash" ]; then
-        last_clip_hash="$cur_hash"
-    elif [ "$code" = "000" ]; then
-        sleep 2
-    fi
+            if [ "$new_hash" != "$cur_hash" ]; then
+                if [ "$new_kind" = "png" ]; then
+                    write_local_png "$clip_out" || return 0
+                else
+                    pbcopy <"$clip_out" 2>/dev/null || return 0
+                fi
+                post_get_kind=$(read_local_clipboard "$clip_in")
+                post_get_hash=$(local_clip_hash "$post_get_kind" "$clip_in")
+            fi
+            last_local_hash="$post_get_hash"
+            last_server_hash="$new_hash"
+            last_server_seq="$new_seq"
+            ;;
+        204|304)
+            if [ -z "$last_local_hash" ]; then
+                last_local_hash="$cur_hash"
+            fi
+            if [ "$code" = 204 ]; then
+                last_server_seq=""
+            else
+                new_seq=$(clip_header x-clip-seq)
+                if [ -n "$new_seq" ]; then
+                    last_server_seq="$new_seq"
+                fi
+                new_hash=$(clip_header x-clip-hash)
+                if [ "$post_conflict" = 1 ] && [ -z "$new_hash" ]; then
+                    last_local_hash="$cur_hash"
+                fi
+            fi
+            ;;
+        503)
+            # Feature disabled on host: back off instead of busy-looping osascript + curl (M11).
+            sleep 5
+            ;;
+        000)
+            sleep 2
+            ;;
+    esac
 }
 
 sync_files() {
