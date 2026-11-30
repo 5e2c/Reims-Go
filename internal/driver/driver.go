@@ -116,21 +116,36 @@ type ActionDriver interface {
 	InvokeAction(ctx context.Context, vmName, action string, params map[string]any) (any, error)
 }
 
+// RenamedDriverIDs maps a driver ID that VM owner markers may still carry
+// to the ID that now provides that driver, for when a driver moves to
+// another plugin (e.g. the built-in macOS driver becoming a market plugin,
+// which cannot keep the reserved "builtin." prefix). Markers are not
+// rewritten, so a downgrade still finds its own ID.
+var RenamedDriverIDs = map[string]string{}
+
+// CanonicalDriverID follows RenamedDriverIDs.
+func CanonicalDriverID(id string) string {
+	if to, ok := RenamedDriverIDs[id]; ok && to != "" {
+		return to
+	}
+	return id
+}
+
 // ReadOwnerDriver returns the owning driver ID recorded in `<vmDir>/.reims-go-driver`.
 // Unmarked legacy VMs automatically belong to builtin.driver.reims-macos (§5.3).
 func ReadOwnerDriver(vmDir string) string {
 	if strings.TrimSpace(vmDir) == "" {
-		return BuiltinReimsMacOSDriverID
+		return CanonicalDriverID(BuiltinReimsMacOSDriverID)
 	}
 	raw, err := os.ReadFile(filepath.Join(vmDir, OwnerMarkerFile))
 	if err != nil {
-		return BuiltinReimsMacOSDriverID
+		return CanonicalDriverID(BuiltinReimsMacOSDriverID)
 	}
 	id := strings.TrimSpace(string(raw))
 	if id == "" {
-		return BuiltinReimsMacOSDriverID
+		return CanonicalDriverID(BuiltinReimsMacOSDriverID)
 	}
-	return id
+	return CanonicalDriverID(id)
 }
 
 // WriteOwnerDriver records driverID in `<vmDir>/.reims-go-driver`.
@@ -203,6 +218,7 @@ func (rt *Router) DriverByID(id string) (Driver, error) {
 	if strings.TrimSpace(id) == "" {
 		id = BuiltinReimsMacOSDriverID
 	}
+	id = CanonicalDriverID(id)
 	if rt == nil || rt.reg == nil {
 		return nil, fmt.Errorf("driver %q unavailable: registry not initialized", id)
 	}

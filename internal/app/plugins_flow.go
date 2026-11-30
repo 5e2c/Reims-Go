@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/datamigrate"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
@@ -50,6 +52,15 @@ func (a *App) initPlugins() {
 	dataRoot := a.cfg.DataRoot
 	safeMode := a.launch.SafeMode
 	a.mu.Unlock()
+
+	// Bring the data folder to this build's layout before anything reads it.
+	if res, err := datamigrate.Run(dataRoot, version.Version); err != nil {
+		a.emitLog("app", "Data migration failed: "+err.Error())
+	} else if res.Newer {
+		a.emitLog("app", fmt.Sprintf("Data folder uses layout v%d from a newer Reims-Go (this build knows v%d); leaving it unchanged", res.From, datamigrate.CurrentVersion))
+	} else if len(res.Applied) > 0 {
+		a.emitLog("app", fmt.Sprintf("Data folder upgraded from layout v%d to v%d (%s)", res.From, res.To, strings.Join(res.Applied, ", ")))
+	}
 
 	mgr, err := plugin.NewManager(plugin.ManagerOptions{
 		DataRoot:    dataRoot,
@@ -213,6 +224,13 @@ func (a *App) shutdownPlugins() {
 func (a *App) getPluginMarket() *plugin.MarketClient {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.needsSetup {
+		// The first-run screen has not chosen a data folder yet (a.cfg holds
+		// only the default suggestion), so nothing may be cached or
+		// downloaded into it. A throwaway client keeps the index in memory;
+		// the first call after setup builds the real one.
+		return plugin.NewMarketClient(plugin.MarketClientOptions{HostVersion: version.Version})
+	}
 	if a.pluginMarket != nil {
 		return a.pluginMarket
 	}
@@ -920,6 +938,65 @@ func (a *App) BrowsePluginMarket(query, kind string, includeAlpha, forceRefresh 
 	})
 }
 
+// PeekPluginMarket returns the market from memory, disk cache or the embedded
+// fallback with no network I/O, so the page can paint before
+// BrowsePluginMarket revalidates.
+func (a *App) PeekPluginMarket(query, kind string) plugin.MarketBrowseResult {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	var installed []plugin.PluginInfo
+	if mgr != nil {
+		installed = mgr.Registry().List()
+	}
+	return a.getPluginMarket().Peek(installed, plugin.MarketBrowseOptions{Query: query, Kind: kind})
+}
+
+// SuggestLanguagePack looks up the market once for a language pack matching
+// the OS language, for the first-run screen to offer. It is the one market
+// request made without the user opening the market (§8.1), and returns nil
+// when a built-in language already covers the OS language, the market is
+// unreachable or turned off, or nothing matches.
+func (a *App) SuggestLanguagePack() *plugin.MarketCatalogItem {
+	tag := i18n.DetectOSLocaleTag()
+	if builtinCoversLocale(string(tag)) {
+		return nil
+	}
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	var installed []plugin.PluginInfo
+	if mgr != nil {
+		installed = mgr.Registry().List()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return a.getPluginMarket().SuggestLocalePack(ctx, installed, string(tag))
+}
+
+// builtinCoversLocale reports whether the built-in zh-CN or en-US catalogs
+// already serve tag well enough that a language pack adds nothing.
+func builtinCoversLocale(tag string) bool {
+	s := strings.ToLower(strings.TrimSpace(tag))
+	if s == "" || s == "en" || strings.HasPrefix(s, "en-") {
+		return true
+	}
+	switch s {
+	case "zh", "zh-cn", "zh-sg", "zh-hans", "zh-hans-cn", "zh-hans-sg":
+		return true
+	}
+	return false
+}
+
+// MarketInstallProgress is emitted as "reims:plugin-install" while
+// InstallMarketPlugin runs. Total is 0 when the size is unknown.
+type MarketInstallProgress struct {
+	ID    string `json:"id"`
+	Phase string `json:"phase"` // "download" | "install"
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+}
+
 // InstallMarketPlugin downloads, verifies SHA-256, static-scans, and installs
 // a plugin from the market index.
 func (a *App) InstallMarketPlugin(pluginID string, includeAlpha bool) (*plugin.PluginInfo, error) {
@@ -929,8 +1006,37 @@ func (a *App) InstallMarketPlugin(pluginID string, includeAlpha bool) (*plugin.P
 	if mgr == nil {
 		return nil, errors.New("plugin manager not initialized")
 	}
+	var (
+		progMu   sync.Mutex
+		phase    = plugin.MarketPhaseDownload
+		lastEmit time.Time
+	)
+	emit := func(p MarketInstallProgress) {
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:plugin-install", p)
+		}
+	}
 	info, err := a.getPluginMarket().InstallFromMarket(context.Background(), mgr, pluginID, plugin.MarketInstallOptions{
 		IncludeAlpha: includeAlpha,
+		OnPhase: func(ph string) {
+			progMu.Lock()
+			phase = ph
+			progMu.Unlock()
+			emit(MarketInstallProgress{ID: pluginID, Phase: ph})
+		},
+		OnProgress: func(done, total int64) {
+			progMu.Lock()
+			// ~12 updates a second is smooth enough; always send the last one.
+			now := time.Now()
+			if now.Sub(lastEmit) < 80*time.Millisecond && (total <= 0 || done < total) {
+				progMu.Unlock()
+				return
+			}
+			lastEmit = now
+			ph := phase
+			progMu.Unlock()
+			emit(MarketInstallProgress{ID: pluginID, Phase: ph, Done: done, Total: total})
+		},
 	})
 	if err == nil && a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)

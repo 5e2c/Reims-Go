@@ -306,10 +306,10 @@ func (m *Manager) registerExternalDir(dir string, rec *PluginRecord, safeMode bo
 	})
 }
 
+// computeNeedsApproval applies the same gate to every installed package,
+// official ones included: trust labels a plugin, it does not waive review.
+// Only dev links skip the L3 hash check, since their code changes on every build.
 func computeNeedsApproval(m Manifest, trust TrustLevel, approvedPerms []string, approvedHash, currentHash string) bool {
-	if trust == TrustOfficial {
-		return false
-	}
 	approvedSet := make(map[string]bool, len(approvedPerms))
 	for _, p := range approvedPerms {
 		approvedSet[p] = true
@@ -320,8 +320,8 @@ func computeNeedsApproval(m Manifest, trust TrustLevel, approvedPerms []string, 
 			return true
 		}
 	}
-	// Community L3 sidecar requires explicit hash approval (§7.2).
-	if trust == TrustCommunity && m.InferTier(false) == TierL3 {
+	// An L3 sidecar requires explicit approval of its exact binary hash (§7.2).
+	if trust != TrustDev && m.InferTier(false) == TierL3 {
 		if currentHash == "" || approvedHash != currentHash {
 			return true
 		}
@@ -1019,7 +1019,8 @@ func (m *Manager) ActiveThemePayload() ActiveThemePayload {
 					break
 				}
 			}
-			approved := info.Trust == TrustOfficial || info.Source == SourceBuiltin
+			// Only code shipped inside reims-go.exe is pre-approved.
+			approved := info.Source == SourceBuiltin || info.Source == SourceBundled
 			if !approved && !info.NeedsApproval {
 				for _, ap := range info.ApprovedPermissions {
 					if ap == "ui:script" {

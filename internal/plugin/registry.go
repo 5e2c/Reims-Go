@@ -1422,6 +1422,14 @@ func (r *Registry) entryToInfoLocked(e *pluginEntry) PluginInfo {
 	for _, pr := range m.Provides {
 		provs = append(provs, pr.Service)
 	}
+	tier := m.InferTier(e.def.Source == SourceBuiltin)
+	var locales []string
+	for _, lc := range m.Contributes.Locales {
+		// Same canonical tag the resolved locale packs use (e.g. ja_jp → ja-JP).
+		if canon, ok := i18n.ParseLocale(lc.Locale); ok {
+			locales = append(locales, string(canon))
+		}
+	}
 	return PluginInfo{
 		ID:                  m.ID,
 		Version:             m.Version,
@@ -1432,7 +1440,7 @@ func (r *Registry) entryToInfoLocked(e *pluginEntry) PluginInfo {
 		Homepage:            m.Homepage,
 		Source:              e.def.Source,
 		Trust:               e.def.Trust,
-		Tier:                m.InferTier(e.def.Source == SourceBuiltin),
+		Tier:                tier,
 		State:               e.state,
 		Enabled:             e.def.Desired,
 		Removable:           e.def.Removable,
@@ -1442,6 +1450,8 @@ func (r *Registry) entryToInfoLocked(e *pluginEntry) PluginInfo {
 		Permissions:         perms,
 		ApprovedPermissions: append([]string(nil), e.def.ApprovedPermissions...),
 		NeedsApproval:       e.def.NeedsApproval,
+		Risks:               ManifestRisks(m, tier),
+		Locales:             locales,
 		Requires:            reqs,
 		Provides:            provs,
 		Settings:            m.Settings,

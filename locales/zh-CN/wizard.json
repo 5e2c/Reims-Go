@@ -83,5 +83,7 @@
   "wizardDriverGroup": "客体平台驱动",
   "wizardDriverType": "驱动类型",
   "wizardBasics": "基本信息",
-  "offlineListFailedDetail": "无法读取 Apple 的版本列表：{err}"
+  "offlineListFailedDetail": "无法读取 Apple 的版本列表：{err}",
+  "setupLangPackOffer": "同时安装「{name}」",
+  "setupLangPackFailed": "语言包安装失败，可稍后在插件页重试"
 }

@@ -157,6 +157,8 @@ export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
 
 export function PanelBridgeCall(arg1:string,arg2:string,arg3:Record<string, any>):Promise<any>;
 
+export function PeekPluginMarket(arg1:string,arg2:string):Promise<plugin.MarketBrowseResult>;
+
 export function PickDirectory(arg1:string):Promise<string>;
 
 export function PickFile(arg1:string,arg2:string):Promise<string>;
@@ -220,6 +222,8 @@ export function StartVM(arg1:string):Promise<void>;
 export function StopVM(arg1:string,arg2:boolean):Promise<void>;
 
 export function SuggestDataRoots():Promise<Array<app.DataRootChoice>>;
+
+export function SuggestLanguagePack():Promise<plugin.MarketCatalogItem>;
 
 export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 

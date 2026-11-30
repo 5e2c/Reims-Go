@@ -237,7 +237,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 能力位 | `snapshot`、`cow_clone`、`resize`、`qmp`、`ssh`、`guest_tools`、`affinity`、`opencore`、`recovery`、`cloud_init`、`uefi_iso` 等；UI 与 CLI 按能力位显隐操作 |
 | 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选快照、派生、扩容与通用 `InvokeAction` |
 
-- **VM 归属**：VM 目录内标记文件记录驱动 id；无标记的存量 VM 自动归属 `builtin.driver.reims-macos`，零迁移。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
+- **VM 归属**：VM 目录内的标记文件 `.reims-go-driver` 记录驱动 id；无标记的存量 VM 归属 `builtin.driver.reims-macos`，并由数据迁移补写标记（[architecture.md](architecture.md) §4.7）。有标记的 VM 在其驱动缺席时仍以「驱动不可用」列出。驱动迁到另一个插件、id 随之改变时（市场插件不能使用 `builtin.` 前缀），在 `driver.RenamedDriverIDs` 登记旧 id 到新 id 的映射；标记文件不改写，降级后旧版本仍能识别。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
 - **宿主共享服务**（驱动经反向调用复用）：体检报告、提交内存预检、大小核绑核、QMP 截屏与键入、缩略图、Guest Tools 注册、进程退出监视、任务进度、日志通道、托盘菜单。
 - **VM 进程归宿主托管**：驱动不直接派生 QEMU，而是请求宿主代为启动并返回 PID。这样 VM 进程不随驱动进程的 Job Object 被回收（驱动崩溃或重启不误杀 VM），绑核、退出监视与冷重启补偿也只在宿主实现一份。
 - **配置写入**：`reims-ctl set` 铁律约束 reims 管理的 VM；Linux 驱动自管配置文件，同样不允许 UI 拼接原始命令行。
@@ -332,7 +332,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 ### 7.2 如实声明的信任边界
 
 - L1、L2、L4 的权限由宿主强制。**L3 是原生代码，OS 层面无法约束**，权限只约束其对 Host API 的访问；安装与启用 L3 插件时明确告知「此插件能以你的账户身份执行任意操作」。
-- 信任等级：`official`（官方密钥签名）、`verified`（审核 + 发布者签名）、`community`（仅哈希）、`dev`（本地链接，需开启开发者模式）。`community` 级 L3 插件默认不可启用，需二次确认。
+- 信任等级：`official`、`verified`、`community`、`dev`（本地链接，需开启开发者模式）。`official` / `verified` 有两个来源：一是包内 ed25519 签名与内置密钥匹配；二是包从项目自有市场索引安装，该索引在本次会话经 HTTPS 从内置地址拉取（非过期缓存），且包的 SHA-256 与索引条目一致，此时沿用索引标注的等级。经 `REIMS_GO_PLUGIN_MARKET_URL` 指向的第三方索引不能担保信任，其条目在市场中一律显示为 `community`。其余情况为 `community`（仅哈希）。
+- 信任等级只用于标识来源，不豁免任何检查：所有安装包（含 `official`）都走同一套静态安全扫描、高危权限审批与 L3 可执行文件哈希确认；只有内置与随主程序附带的插件预先批准。
 - 以 AppContainer 或低完整性级别运行 Sidecar 作为后续增强项评估。
 
 ### 7.3 UI 与本地接口安全
@@ -379,7 +380,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 - **安装来源**：本地包导入（首批）、市场索引（后续）、开发者模式本地目录链接。
 - **随主程序附带的插件**：需要时可以标准插件包形式嵌入 `reims-go.exe`，信任等级为 `official`，版本跟随主程序；可启用/停用，不可卸载。
 - **事务安装与静态准入门禁**：下载到 `tmp` → 校验 `SHA256SUMS` 与签名 → 核对包内 `id` / `version` 与预期一致（防偷换）→ 兼容预检 → 静态安全门禁（拦截 L1/L4 夹带可执行/系统脚本、L3 未声明二进制、SVG 主动脚本、`ui:script` 宿主逃逸或未声明联网、市场红线）→ 原子 rename 到 `pkgs/<id>/<version>` → 提交 `state.json`。任一步失败都不改变现状。对 L3 原生程序不声称“代码扫描安全”，仅核对清单完整性与 SHA-256 并向用户如实展示完整当前 Windows 账户权限说明。
-- **市场索引与软撤回**：独立仓库发布轻量静态 `index.json`（二进制包托管在 GitHub Releases，复用运行时下载与代理逻辑；可通过 `REIMS_GO_PLUGIN_MARKET_URL` 配置镜像或 `off` 强制离线），含版本、`engines`、`platforms`、下载地址、SHA-256、签名者与软撤回列表（`withdrawn`，阻止新装并对存量用户展示替代建议）；首次打开市场或执行市场 CLI 命令时惰性拉取，使用内存 + `<DataRoot>/plugins/index-cache.json` 双层缓存与主程序内嵌兜底副本，网络失败不覆写有效缓存。
+- **市场索引与软撤回**：独立仓库发布轻量静态 `index.json`（二进制包托管在 GitHub Releases，复用运行时下载与代理逻辑；可通过 `REIMS_GO_PLUGIN_MARKET_URL` 配置镜像或 `off` 强制离线），含版本、`engines`、`platforms`、下载地址、SHA-256、签名者与软撤回列表（`withdrawn`，阻止新装并对存量用户展示替代建议）；首次打开市场或执行市场 CLI 命令时惰性拉取；唯一例外是首次启动设置页：系统语言不被内置 zh-CN / en-US 覆盖时，按系统语言查一次索引，若有匹配的语言包，就在设置页提供「同时安装」选项（默认勾选，选好数据目录后安装并启用）。索引条目可用 `locales` 显式声明语言包提供的语言，未声明时按标签与名称译文推断。使用内存 + `<DataRoot>/plugins/index-cache.json` 双层缓存与主程序内嵌兜底副本，网络失败不覆写有效缓存。
 - **更新与回滚**：新旧版本并存、切换指针，保留最近若干版本；插件同样区分 `alpha` / `stable` 通道，默认只取 `stable`。
 - **安全模式**：`reims-go --safe-mode` 跳过全部第三方插件，界面顶部显示横幅与插件管理入口；以启动哨兵文件检测上次插件初始化阶段异常退出，下次启动询问是否进入安全模式。
 - **市场红线**：拒收含 Apple 专有文件、SMBIOS 真值或闭源固件的包；运行时包必须附源码与许可证。

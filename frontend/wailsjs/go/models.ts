@@ -1264,6 +1264,20 @@ export namespace plugin {
 	    }
 	}
 	
+	export class MarketKindFacet {
+	    kind: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MarketKindFacet(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.count = source["count"];
+	    }
+	}
 	export class MarketWithdrawal {
 	    id: string;
 	    reason: LocalizedText;
@@ -1324,6 +1338,7 @@ export namespace plugin {
 	    signer?: string;
 	    changelog?: LocalizedText;
 	    tags?: string[];
+	    locales?: string[];
 	    updated_at?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1353,6 +1368,7 @@ export namespace plugin {
 	        this.signer = source["signer"];
 	        this.changelog = this.convertValues(source["changelog"], LocalizedText);
 	        this.tags = source["tags"];
+	        this.locales = source["locales"];
 	        this.updated_at = source["updated_at"];
 	    }
 	
@@ -1383,6 +1399,7 @@ export namespace plugin {
 	    incompatible_reason?: string;
 	    withdrawn?: MarketWithdrawal;
 	    high_risk_permissions?: string[];
+	    risks?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new MarketCatalogItem(source);
@@ -1398,6 +1415,7 @@ export namespace plugin {
 	        this.incompatible_reason = source["incompatible_reason"];
 	        this.withdrawn = this.convertValues(source["withdrawn"], MarketWithdrawal);
 	        this.high_risk_permissions = source["high_risk_permissions"];
+	        this.risks = source["risks"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1424,6 +1442,7 @@ export namespace plugin {
 	    fetch_error?: string;
 	    updated_at?: string;
 	    items: MarketCatalogItem[];
+	    kinds: MarketKindFacet[];
 	    withdrawn_installed?: MarketWithdrawal[];
 	
 	    static createFrom(source: any = {}) {
@@ -1437,6 +1456,7 @@ export namespace plugin {
 	        this.fetch_error = source["fetch_error"];
 	        this.updated_at = source["updated_at"];
 	        this.items = this.convertValues(source["items"], MarketCatalogItem);
+	        this.kinds = this.convertValues(source["kinds"], MarketKindFacet);
 	        this.withdrawn_installed = this.convertValues(source["withdrawn_installed"], MarketWithdrawal);
 	    }
 	
@@ -1458,6 +1478,7 @@ export namespace plugin {
 		    return a;
 		}
 	}
+	
 	
 	
 	
@@ -1668,6 +1689,8 @@ export namespace plugin {
 	    permissions?: PermissionSpec[];
 	    approved_permissions?: string[];
 	    needs_approval: boolean;
+	    risks?: string[];
+	    locales?: string[];
 	    requires?: string[];
 	    provides?: string[];
 	    settings?: SettingsSchema;
@@ -1704,6 +1727,8 @@ export namespace plugin {
 	        this.permissions = this.convertValues(source["permissions"], PermissionSpec);
 	        this.approved_permissions = source["approved_permissions"];
 	        this.needs_approval = source["needs_approval"];
+	        this.risks = source["risks"];
+	        this.locales = source["locales"];
 	        this.requires = source["requires"];
 	        this.provides = source["provides"];
 	        this.settings = this.convertValues(source["settings"], SettingsSchema);

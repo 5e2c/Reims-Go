@@ -716,6 +716,8 @@ type PluginInfo struct {
 	Permissions         []PermissionSpec `json:"permissions,omitempty"`
 	ApprovedPermissions []string         `json:"approved_permissions,omitempty"`
 	NeedsApproval       bool             `json:"needs_approval"`
+	Risks               []string         `json:"risks,omitempty"`
+	Locales             []string         `json:"locales,omitempty"` // UI languages the plugin contributes
 	Requires            []string         `json:"requires,omitempty"`
 	Provides            []string         `json:"provides,omitempty"`
 	Settings            *SettingsSchema  `json:"settings,omitempty"`
