@@ -426,6 +426,18 @@ foreach ($rel in $keyFiles) {
     $fp = Join-Path $bundleDir ($rel -replace '/', '\')
     $hashes[$rel] = Get-Sha256 $fp
 }
+$capabilities = @()
+foreach ($patch in $patchEntries) {
+    $name = $patch.name.ToLowerInvariant()
+    $cap = $null
+    if ($name.Contains('nested-virt-nonfatal')) { $cap = 'nested-virt-nonfatal' }
+    elseif ($name.Contains('startup-ipis')) { $cap = 'win10-startup-ipis' }
+    elseif ($name.Contains('win10-compat')) { $cap = 'win10-compat' }
+    elseif ($name.Contains('coroutine-fiber')) { $cap = 'win32-coroutine-fiber' }
+    elseif ($name.Contains('win32-unicode-input') -and $patch.sha256 -and $patch.sha256 -ne '0b34f7c0ebdf3ca537c7f4523af97967a06924aedba7058dbc978870f561b366') { $cap = 'win32-unicode-input' }
+    elseif ($name.Contains('display-fixed-mode')) { $cap = 'display-fixed-mode' }
+    if ($cap -and $capabilities -notcontains $cap) { $capabilities += $cap }
+}
 $manifest = [ordered]@{
     schema_version     = 2
     name               = $bundleName
@@ -437,6 +449,9 @@ $manifest = [ordered]@{
     util_commit        = $utilCommit
     metal2vulkan_commit = $m2vCommit
     patches            = $patchEntries
+    kind               = 'reims-vgpu'
+    runtime_api        = '1.0.0'
+    capabilities       = $capabilities
     channel            = $Channel
     source_package     = "$srcName.tar.zst"
     symbols_package    = "$symbolsName.tar.zst"

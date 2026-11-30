@@ -2641,6 +2641,9 @@ export namespace runtime {
 	    name_en: string;
 	    required_files?: string[];
 	    default_api_version?: string;
+	    control_executable?: string;
+	    utility_executable?: string;
+	    control_qemu_env?: string;
 	    builtin?: boolean;
 	    plugin_id?: string;
 
@@ -2656,6 +2659,9 @@ export namespace runtime {
 	        this.name_en = source["name_en"];
 	        this.required_files = source["required_files"];
 	        this.default_api_version = source["default_api_version"];
+	        this.control_executable = source["control_executable"];
+	        this.utility_executable = source["utility_executable"];
+	        this.control_qemu_env = source["control_qemu_env"];
 	        this.builtin = source["builtin"];
 	        this.plugin_id = source["plugin_id"];
 	    }
