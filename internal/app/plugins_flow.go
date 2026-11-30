@@ -18,6 +18,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
@@ -30,20 +31,20 @@ import (
 // PluginUIContributions aggregates all active declarative plugin UI contributions
 // for the frontend in a single round-trip (§4.2, §10).
 type PluginUIContributions struct {
-	SafeMode       bool                             `json:"safe_mode"`
-	CrashDetected  bool                             `json:"crash_detected"`
-	Menus          []plugin.MenuContribution        `json:"menus,omitempty"`
-	VMCards        []plugin.VMCardContribution      `json:"vm_cards,omitempty"`
-	SettingsPages  []plugin.SettingsPageContribution `json:"settings_pages,omitempty"`
-	StatusItems    []plugin.StatusItemContribution  `json:"status_items,omitempty"`
-	Panels         []plugin.PanelContribution       `json:"panels,omitempty"`
+	SafeMode       bool                               `json:"safe_mode"`
+	CrashDetected  bool                               `json:"crash_detected"`
+	Menus          []plugin.MenuContribution          `json:"menus,omitempty"`
+	VMCards        []plugin.VMCardContribution        `json:"vm_cards,omitempty"`
+	SettingsPages  []plugin.SettingsPageContribution  `json:"settings_pages,omitempty"`
+	StatusItems    []plugin.StatusItemContribution    `json:"status_items,omitempty"`
+	Panels         []plugin.PanelContribution         `json:"panels,omitempty"`
 	VMTemplates    []plugin.VMTemplateContribution    `json:"vm_templates,omitempty"`
 	Themes         []plugin.ThemeContribution         `json:"themes,omitempty"`
 	Locales        []plugin.ResolvedLocalePack        `json:"locales,omitempty"`
 	RuntimeSources []plugin.RuntimeSourceContribution `json:"runtime_sources,omitempty"`
-	RuntimeKinds   []rt.KindSpec                    `json:"runtime_kinds,omitempty"`
-	Drivers        []driver.DriverSummary           `json:"drivers,omitempty"`
-	AssetToken     string                           `json:"asset_token,omitempty"`
+	RuntimeKinds   []rt.KindSpec                      `json:"runtime_kinds,omitempty"`
+	Drivers        []driver.DriverSummary             `json:"drivers,omitempty"`
+	AssetToken     string                             `json:"asset_token,omitempty"`
 }
 
 func (a *App) initPlugins() {
@@ -58,6 +59,12 @@ func (a *App) initPlugins() {
 	safeMode := a.launch.SafeMode
 	a.mu.Unlock()
 
+	// Idempotent fallback for embedders that construct a Manager directly;
+	// normal startup already ran this as data layout v2 in dataroot.Open.
+	if err := guest.MigrateFiles(dataRoot); err != nil {
+		a.emitLog("plugin", "Could not migrate macOS guest state: "+err.Error())
+		return
+	}
 	mgr, err := plugin.NewManager(plugin.ManagerOptions{
 		DataRoot:    dataRoot,
 		HostVersion: version.Version,
@@ -174,8 +181,8 @@ func (a *App) initPlugins() {
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		a.emitLog("plugin", "Builtin extension register error: "+err.Error())
 	}
-	if err := builtin.MigrateRetired(mgr); err != nil {
-		a.emitLog("plugin", "Could not migrate merged core plugin state: "+err.Error())
+	if err := guest.Register(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
+		a.emitLog("plugin", "macOS guest plugin register error: "+err.Error())
 	}
 	if err := mgr.LoadExternal(); err != nil {
 		a.emitLog("plugin", "External plugin load warning: "+err.Error())
@@ -438,6 +445,17 @@ func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
 				gt.SetGlobalClipboardPolicy(pol)
 			} else {
 				gt.SetVMClipboardPolicy(vmName, &pol)
+			}
+		}
+	}
+	if pluginID == guest.ID && vmName == "" {
+		a.mu.Lock()
+		mgr := a.pluginMgr
+		a.mu.Unlock()
+		if mgr != nil {
+			wantGuide := guest.SettingOn(mgr.GetSettings(guest.ID, "", false), guest.SettingInstallGuide)
+			if wantGuide != a.installGuideEnabled() {
+				a.reloadPlugins()
 			}
 		}
 	}

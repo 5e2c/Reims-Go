@@ -6,6 +6,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -58,9 +59,10 @@ func TestInstallGuideFollowsPluginSwitch(t *testing.T) {
 		GetConfig:         func() config.Config { return *cfg },
 		SyncInstallGuides: a.wakePoll,
 	}
-	if err := builtin.RegisterAll(mgr.Registry(), cb, func(id string, def bool) bool {
-		return id == builtin.IDInstallGuide && def
-	}); err != nil {
+	if err := builtin.RegisterAll(mgr.Registry(), cb, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := guest.Register(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		t.Fatal(err)
 	}
 	mgr.Registry().Reconcile(context.Background())
@@ -77,7 +79,7 @@ func TestInstallGuideFollowsPluginSwitch(t *testing.T) {
 	}
 
 	// Disabling the plugin removes the service and closes the guide manager.
-	if err := mgr.Registry().SetDesired(context.Background(), builtin.IDInstallGuide, false); err != nil {
+	if err := mgr.Registry().SetDesired(context.Background(), guest.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if a.installGuideEnabled() || a.getInstallGuideManager() != nil {
@@ -85,7 +87,7 @@ func TestInstallGuideFollowsPluginSwitch(t *testing.T) {
 	}
 
 	// Re-enabling restores the service and wakes pollVMs to attach running VMs.
-	if err := mgr.Registry().SetDesired(context.Background(), builtin.IDInstallGuide, true); err != nil {
+	if err := mgr.Registry().SetDesired(context.Background(), guest.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if !a.installGuideEnabled() {

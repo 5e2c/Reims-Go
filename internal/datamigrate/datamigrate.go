@@ -18,6 +18,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/macos/guest"
 )
 
 // StampFile sits at the root of the data folder.
@@ -25,7 +27,7 @@ const StampFile = ".reims-go-data.json"
 
 // CurrentVersion is the data layout this build writes. Bump it together
 // with a new Step.
-const CurrentVersion = 1
+const CurrentVersion = 2
 
 // Stamp is the content of StampFile.
 type Stamp struct {
@@ -45,6 +47,7 @@ type Step struct {
 // steps lists every upgrade in ascending To order.
 var steps = []Step{
 	{To: 1, Name: "vm-owner-markers", Run: backfillOwnerMarkers},
+	{To: 2, Name: "guest-macos-plugin", Run: guest.MigrateFiles},
 }
 
 // Result reports what Run did.

@@ -102,9 +102,9 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - 在 `MigrateRetired` 两步之间模拟退出，重启后用户关闭的选项仍为关闭。
 - GUI 与 CLI 同时启动并触发迁移，迁移只执行一次，结果一致。
 
-### 步骤 1：macOS 插件身份与 v2 元数据迁移
+### 步骤 1：macOS 插件身份与 v2 元数据迁移（已落地）
 
-- 新增内置插件 `builtin.guest.macos`，注册代码放在 `internal/macos/` 内，由组装入口注册。`builtin.core` 只保留与客体无关的部分（默认主题、宿主体检等）。
+- 新增内置插件 `builtin.guest.macos`，注册代码放在 `internal/macos/guest` 内，由 GUI 与 CLI 组装入口注册。`builtin.core` 只保留客体无关的默认主题。过渡期 macOS 插件默认启用，以保留存量 VM 的升级行为。
 - **安装引导并入**：`builtin.install-guide` 并入 `builtin.guest.macos`，成为它的一个可开关功能；旧 ID 退役，用户原来的启用状态转为新插件的对应设置。外部 macOS 插件因此只是一个包。
 - **静态声明驱动**：新插件在清单 `guestDrivers` 中静态声明 `builtin.driver.reims-macos`，使用中检查才能阻止在仍有 macOS VM 运行时停用它。
 - **设置迁移**：`whpx_fallback`、`win10_cold_reboot` 从 `builtin.core` 转给新插件，合并顺序为"新插件显式值 → 旧插件显式值 → 默认值"。
@@ -220,7 +220,8 @@ flowchart LR
 
 | 例外 | 移除时机 |
 | :--- | :--- |
-| `internal/plugin/builtin`（源码与测试） | 步骤 1：macOS 注册迁入 `internal/macos/` |
+| `internal/plugin/builtin`（仅源码的 Guest Tools 参数辅助） | 步骤 2：客体代理与辅助盘镜像迁出后移除；注册与测试例外已在步骤 1 移除 |
+| `internal/datamigrate` | 步骤 5：历史 v2 迁移改为不依赖 macOS 实现的通用数据迁移后移除 |
 | `internal/vmstart` | 步骤 2：宿主部分与 macOS 部分拆开 |
 | `internal/guesttools`（源码与测试） | 步骤 2：客体代理与辅助盘镜像迁出 |
 | `internal/plugin`（仅测试） | 步骤 3：Sidecar 测试改用通用测试替身 |
@@ -261,7 +262,7 @@ flowchart LR
 
 1. **特权规则**：是否接受第 1 节"按角色授予特权"的规则，替代现有按 `builtin.` 前缀放行。
 2. **承接的信任要求**：承接 `builtin.*` ID 是只允许 `official` 包，还是也允许用户逐项确认。
-3. **过渡期 macOS 插件是否默认启用**：默认启用可保证升级无感；默认关闭更贴近剥离方向，但存量用户升级后会看到"驱动不可用"。
+3. **过渡期 macOS 插件是否默认启用**：步骤 1 暂取默认启用，保证升级无感；默认关闭更贴近剥离方向，但存量用户升级后会看到"驱动不可用"。最终实现仍待评审。
 
 可在后续步骤前决定：
 

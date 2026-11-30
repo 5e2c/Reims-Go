@@ -25,7 +25,7 @@ const (
 	// contributes it.
 	IDThemeDefault = "builtin.theme.default"
 	// IDDriverReimsMacOS is the guest driver ID of the reims macOS driver,
-	// recorded in VM ownership markers; the core plugin registers it.
+	// recorded in VM ownership markers; internal/macos/guest registers it.
 	IDDriverReimsMacOS = driver.BuiltinReimsMacOSDriverID
 	IDGuestTools       = "builtin.bridge.guest-tools"
 	IDClipboard        = "builtin.bridge.clipboard"
@@ -41,20 +41,29 @@ const (
 // HostCallbacks connects builtin extensions to host runtime services without
 // creating an import cycle with internal/app.
 type HostCallbacks struct {
-	GetConfig        func() config.Config
-	Log              func(source, line string)
-	EnsureGuestTools    func() (*guesttools.Server, int, error)
-	StopGuestTools      func()
-	ValidateDriveConfig func(guesttools.VMConfig) guesttools.VMConfig
-	OnIMEText           func(target host.IMETarget, text string)
-	StartColdReboot  func(vmName, qmpAddr string)
-	CancelColdReboot func(vmName string)
+	GetConfig              func() config.Config
+	Log                    func(source, line string)
+	EnsureGuestTools       func() (*guesttools.Server, int, error)
+	StopGuestTools         func()
+	ValidateDriveConfig    func(guesttools.VMConfig) guesttools.VMConfig
+	OnIMEText              func(target host.IMETarget, text string)
+	StartColdReboot        func(vmName, qmpAddr string)
+	CancelColdReboot       func(vmName string)
 	VMSharedDir            func(vmName string) string
 	GuestToolsImg          func(vmName string) string
 	OnInstallGuidesChanged func()
 	SyncInstallGuides      func()
 	// GetSetting returns a saved plugin setting value (empty vmName = app scope).
 	GetSetting func(pluginID, vmName, key string) (any, bool)
+}
+
+func hasCap(caps []string, want string) bool {
+	for _, cap := range caps {
+		if strings.EqualFold(cap, want) {
+			return true
+		}
+	}
+	return false
 }
 
 func appVersion() string {
@@ -73,11 +82,10 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 	}
 	ver := appVersion()
 	defs := []plugin.PluginDef{
-		defCore(ver, cb),
+		defCore(ver),
 		defGuestTools(ver, cb, desiredFn),
 		defClipboard(ver, cb, desiredFn),
 		defInput(ver, cb, desiredFn),
-		defInstallGuide(ver, cb, desiredFn),
 	}
 	for _, d := range defs {
 		if err := reg.Register(d); err != nil {

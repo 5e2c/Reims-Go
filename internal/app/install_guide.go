@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
-	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -20,7 +20,7 @@ func (a *App) getInstallGuideManager() *installguide.Manager {
 	if mgr == nil {
 		return nil
 	}
-	raw, ok := mgr.Registry().LookupService(builtin.ServiceInstallGuide)
+	raw, ok := mgr.Registry().LookupService(guest.ServiceInstallGuide)
 	if !ok {
 		return nil
 	}

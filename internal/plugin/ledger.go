@@ -69,13 +69,13 @@ type PostStartAction struct {
 // StartIntent is the structured output of a vm.beforeStart hook (§4.4).
 // Plugins never call `reims-ctl` directly; they return intents merged by host.
 type StartIntent struct {
-	PluginID        string            `json:"plugin_id"`
-	Args            []ArgFragment     `json:"args,omitempty"`
-	ClearKeys       []string          `json:"clear_keys,omitempty"` // explicitly clear owned fragments
-	Env             map[string]string `json:"env,omitempty"`
-	Warnings        []string          `json:"warnings,omitempty"`
-	BlockReason     string            `json:"block_reason,omitempty"`
-	PostStart       []PostStartAction `json:"post_start,omitempty"`
+	PluginID    string            `json:"plugin_id"`
+	Args        []ArgFragment     `json:"args,omitempty"`
+	ClearKeys   []string          `json:"clear_keys,omitempty"` // explicitly clear owned fragments
+	Env         map[string]string `json:"env,omitempty"`
+	Warnings    []string          `json:"warnings,omitempty"`
+	BlockReason string            `json:"block_reason,omitempty"`
+	PostStart   []PostStartAction `json:"post_start,omitempty"`
 }
 
 // MergeOwners moves the fragments recorded for each ID in from over to owner
@@ -109,11 +109,51 @@ func (l *ArgLedger) MergeOwners(from []string, to string) bool {
 	return moved
 }
 
+// MoveOwnerKeys moves only the named fragments from one owner to another.
+// Unlike MergeOwners it leaves unrelated fragments with their original owner.
+func (l *ArgLedger) MoveOwnerKeys(from, to string, keys []string) bool {
+	if l == nil || l.Owners == nil || from == to {
+		return false
+	}
+	wanted := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		wanted[key] = true
+	}
+	var remain, move []ArgFragment
+	for _, f := range l.Owners[from] {
+		if wanted[f.Key] {
+			move = append(move, f)
+		} else {
+			remain = append(remain, f)
+		}
+	}
+	if len(move) == 0 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, f := range l.Owners[to] {
+		have[f.Key] = true
+	}
+	for _, f := range move {
+		if have[f.Key] {
+			continue
+		}
+		f.PluginID = to
+		l.Owners[to] = append(l.Owners[to], f)
+	}
+	if len(remain) == 0 {
+		delete(l.Owners, from)
+	} else {
+		l.Owners[from] = remain
+	}
+	return true
+}
+
 // ArgLedger persists plugin-owned QEMU arg fragments in a VM directory so that
 // disabling/uninstalling a plugin strips its exact fragments while NEVER
 // touching unowned user `--extra-args` (§4.4).
 type ArgLedger struct {
-	Version int                    `json:"version"`
+	Version int                      `json:"version"`
 	Owners  map[string][]ArgFragment `json:"owners"` // pluginID -> fragments
 }
 

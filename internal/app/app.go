@@ -19,6 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
@@ -55,14 +56,14 @@ type AppState struct {
 	NeedsSetup bool `json:"needs_setup"`
 	// DataRoot says how the data folder opened; read_only means the app shows
 	// the read-only screen instead of the workspace (dataroot_flow.go).
-	DataRoot        dataroot.Status `json:"data_root_status"`
-	DataRootMessage string          `json:"data_root_message,omitempty"` // why it is read-only, localized
+	DataRoot            dataroot.Status `json:"data_root_status"`
+	DataRootMessage     string          `json:"data_root_message,omitempty"` // why it is read-only, localized
 	AppVersion          string          `json:"app_version"`
-	SafeMode            bool   `json:"safe_mode,omitempty"`
-	PluginCrashDetected bool   `json:"plugin_crash_detected,omitempty"`
-	DetectedLocale      string `json:"detected_locale,omitempty"`
-	EffectiveLocale     string `json:"effective_locale,omitempty"`
-	MissingFontHint     string `json:"missing_font_hint,omitempty"`
+	SafeMode            bool            `json:"safe_mode,omitempty"`
+	PluginCrashDetected bool            `json:"plugin_crash_detected,omitempty"`
+	DetectedLocale      string          `json:"detected_locale,omitempty"`
+	EffectiveLocale     string          `json:"effective_locale,omitempty"`
+	MissingFontHint     string          `json:"missing_font_hint,omitempty"`
 }
 
 type rebootWatcherEntry struct {
@@ -237,7 +238,7 @@ func (a *App) shutdown(ctx context.Context) {
 // stopping and every pollSteady otherwise; each tick runs one `reims-ctl list`.
 // Start, stop and delete call wakePoll so their result shows up at once.
 const (
-	pollBusy   = 2 * time.Second
+	pollBusy = 2 * time.Second
 	// Exits are caught at once by watchExits and GUI actions call wakePoll, so
 	// the steady tick only has to notice VMs started or removed elsewhere (CLI).
 	pollSteady = 10 * time.Second
@@ -1413,7 +1414,7 @@ func (a *App) StartVM(name string) error {
 		}
 		// Fragments written before the builtins were merged into the core
 		// belong to the core now; carry them instead of re-adding them.
-		builtin.MigrateLedger(ledger)
+		guest.MigrateLedger(ledger)
 		// Adopt/strip pre-ledger or out-of-band managed fragments before reconciling
 		// so upgrading existing VMs never duplicates QEMU device IDs (B1).
 		// BeforeStartPayload above already saw the original curDetail.ExtraArgs.

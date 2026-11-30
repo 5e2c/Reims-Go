@@ -12,6 +12,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
@@ -19,6 +20,9 @@ import (
 )
 
 func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *driver.Router, error) {
+	if err := guest.MigrateFiles(cfg.DataRoot); err != nil {
+		return nil, nil, err
+	}
 	mgr, err := plugin.NewManager(plugin.ManagerOptions{
 		DataRoot:    cfg.DataRoot,
 		HostVersion: version.Version,
@@ -64,8 +68,9 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 		mgr.Close()
 		return nil, nil, err
 	}
-	if err := builtin.MigrateRetired(mgr); err != nil {
-		fmt.Fprintf(os.Stderr, "[plugin] could not migrate merged core plugin state: %v\n", err)
+	if err := guest.Register(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
+		mgr.Close()
+		return nil, nil, err
 	}
 	_ = mgr.LoadExternal()
 	mgr.Registry().Reconcile(context.Background())

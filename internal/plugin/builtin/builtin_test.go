@@ -8,7 +8,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
-	"github.com/Nwflower/reims-go/internal/macos/installguide"
 	"github.com/Nwflower/reims-go/internal/plugin"
 )
 
@@ -84,60 +83,6 @@ func TestBuiltinClipboardAndInputLifecycleZeroResidue(t *testing.T) {
 
 func TestInputServiceTypeCheck(t *testing.T) {
 	_ = host.NewInputService(nil)
-}
-
-func TestBuiltinInstallGuideLifecycleZeroResidue(t *testing.T) {
-	reg := plugin.NewRegistry(nil)
-	syncCount := 0
-	cb := HostCallbacks{
-		GetConfig:         func() config.Config { return config.Config{DataRoot: t.TempDir()} },
-		SyncInstallGuides: func() { syncCount++ },
-	}
-	if err := RegisterAll(reg, cb, nil); err != nil {
-		t.Fatalf("RegisterAll: %v", err)
-	}
-	reg.Reconcile(context.Background())
-
-	if !reg.IsActive(IDInstallGuide) {
-		t.Fatal("expected builtin.install-guide active by default")
-	}
-	if syncCount != 1 {
-		t.Fatalf("SyncInstallGuides called %d times, want 1", syncCount)
-	}
-	raw, ok := reg.LookupService(ServiceInstallGuide)
-	if !ok {
-		t.Fatal("expected ui.install-guide service provided")
-	}
-	mgr, ok := raw.(*installguide.Manager)
-	if !ok || mgr == nil {
-		t.Fatalf("unexpected service type %T", raw)
-	}
-
-	// Disable live -> service removed and manager closed (rejects new starts).
-	if err := reg.SetDesired(context.Background(), IDInstallGuide, false); err != nil {
-		t.Fatal(err)
-	}
-	if reg.IsActive(IDInstallGuide) {
-		t.Fatal("expected builtin.install-guide inactive after disable")
-	}
-	if _, ok := reg.LookupService(ServiceInstallGuide); ok {
-		t.Fatal("expected ui.install-guide service removed after disable")
-	}
-	if mgr.Start(context.Background(), installguide.Guide{Name: "mac", PID: 101}) {
-		t.Fatal("closed guide manager accepted a new Start after plugin disable")
-	}
-
-	// Re-enable live -> fresh manager provided and SyncInstallGuides triggered.
-	if err := reg.SetDesired(context.Background(), IDInstallGuide, true); err != nil {
-		t.Fatal(err)
-	}
-	if !reg.IsActive(IDInstallGuide) || syncCount != 2 {
-		t.Fatalf("re-enable: active=%v syncCount=%d", reg.IsActive(IDInstallGuide), syncCount)
-	}
-	raw2, ok := reg.LookupService(ServiceInstallGuide)
-	if !ok || raw2 == mgr {
-		t.Fatal("expected a fresh ui.install-guide service instance after re-enable")
-	}
 }
 
 func TestGuestToolsInputBridgeEnvGating(t *testing.T) {
