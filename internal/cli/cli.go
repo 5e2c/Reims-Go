@@ -494,6 +494,16 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if err := client.Create(ctx, opts, os.Stdout, os.Stderr); err != nil {
 			return err
 		}
+		createdDir := strings.TrimSpace(opts.Dir)
+		if det, serr := client.Show(ctx, opts.Name); serr == nil && det.Directory != "" {
+			createdDir = det.Directory
+		}
+		if createdDir == "" {
+			createdDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", opts.Name)
+		}
+		if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
+			return err
+		}
 		if postSet, ok := reims.PostCreateSetOpts(opts); ok {
 			if serr := client.Set(ctx, postSet, os.Stdout, os.Stderr); serr != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not apply post-create defaults: %v\n", serr)

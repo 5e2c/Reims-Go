@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -177,7 +178,18 @@ func (d *ReimsMacOSDriver) Create(ctx context.Context, req driver.CreateRequest,
 	if opts.Dir == "" {
 		opts.Dir = req.Dir
 	}
-	return c.Create(ctx, opts, stdout, stderr)
+	if err := c.Create(ctx, opts, stdout, stderr); err != nil {
+		return err
+	}
+	vmDir := opts.Dir
+	if det, err := c.Show(ctx, opts.Name); err == nil && det.Directory != "" {
+		vmDir = det.Directory
+	}
+	if vmDir == "" {
+		cfg := d.getConfig()
+		vmDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", opts.Name)
+	}
+	return driver.WriteOwnerDriver(vmDir, d.ID())
 }
 
 func (d *ReimsMacOSDriver) ValidateSet(ctx context.Context, req driver.SetRequest) []driver.ValidationIssue {

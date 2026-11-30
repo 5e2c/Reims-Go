@@ -75,7 +75,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - 承接 `builtin.*` ID 只允许信任等级为 `official` 的包，或经用户逐项确认，防止任意插件接管已有 VM。
 - 主程序不硬编码任何 macOS 新旧 ID 映射。数据迁移带入的 `driver.RenamedDriverIDs` 只用于主程序内部的内置驱动改名，外部插件改名一律走 `aliases`。
 
-驱动 ID 从此与插件 ID 分开：步骤 1 将 `builtin.driver.reims-macos` 移出 `RetiredIDs`，旧版本以该 ID 记下的插件状态由 v2 迁移按旧插件记录处理。
+驱动 ID 从此与插件 ID 分开：步骤 1 将 `builtin.driver.reims-macos` 移出 `RetiredIDs`，只有正式发布过的旧记录进入迁移清单：`builtin.core` 的设置与账本，以及 `builtin.install-guide` 的启停。未公开发布过的独立 theme/driver、compat/prep 插件记录不迁移、不删除。
 
 ## 4. 分步方案
 
@@ -102,14 +102,14 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - 在 `MigrateRetired` 两步之间模拟退出，重启后用户关闭的选项仍为关闭。
 - GUI 与 CLI 同时启动并触发迁移，迁移只执行一次，结果一致。
 
-### 步骤 1：macOS 插件身份与 v2 元数据迁移（已落地）
+### 步骤 1：macOS 插件身份与元数据迁移（已落地，合并至 v3）
 
 - 新增内置插件 `builtin.guest.macos`，注册代码放在 `internal/macos/guest` 内，由 GUI 与 CLI 组装入口注册。`builtin.core` 只保留客体无关的默认主题。过渡期 macOS 插件默认启用，以保留存量 VM 的升级行为。
 - **安装引导并入**：`builtin.install-guide` 并入 `builtin.guest.macos`，成为它的一个可开关功能；旧 ID 退役，用户原来的启用状态转为新插件的对应设置。外部 macOS 插件因此只是一个包。
 - **静态声明驱动**：新插件在清单 `guestDrivers` 中静态声明 `builtin.driver.reims-macos`，使用中检查才能阻止在仍有 macOS VM 运行时停用它。
 - **设置迁移**：`whpx_fallback`、`win10_cold_reboot` 从 `builtin.core` 转给新插件，合并顺序为"新插件显式值 → 旧插件显式值 → 默认值"。
 - **参数账本迁移**：每台 VM 的账本中，只把已知由 macOS 启动步骤写入的条目转给新插件；用户手动参数与其他插件的条目保持原所有者。无账本的旧 VM（老版本或 CLI 直接启动过）由 `stripLegacyManagedExtraArgs` 兜底，该函数随之迁入 macOS 代码。
-- **迁移方式**：在写锁下先备份受影响的小文件，一次替换 `state.json`，各步可重复执行，全部校验通过后才写版本戳 v2。VM 目录、磁盘、快照、CoW 父盘与 `vm.toml` 不移动。
+- **迁移方式**：在写锁下先备份受影响的小文件，一次替换 `state.json`，各步可重复执行，全部校验通过后才写版本戳 v3；与步骤 2a 的 VMRef 设置键转换共用一次 `state.json` 读取和写入，保留升级前原始备份。VM 目录、磁盘、快照、CoW 父盘与 `vm.toml` 不移动。
 - **反向棘轮**：新增"`internal/macos/` 只能导入列入清单的宿主包"的测试，清单从现状开始，只减不增。
 
 **验收**
@@ -124,7 +124,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 - 引入 `VMRef{DriverID, Name}`；`Router.ResolveVM` 遇到多个同名结果时返回歧义错误；`ListAllVMs` 不再按名称去重。
 - 驱动在清单中声明 VM 根目录（第 3 节），路由与"驱动不可用"扫描遍历所有已声明的根。
 - 宿主内存态、Guest Tools 注册表、缩略图与键入锁、日志来源改为按 `VMRef` 索引；对客体已经暴露的访问路径保留兼容。
-- `PluginRecord.VMSettings` 的键改为 `VMRef` 的规范字符串，随版本 v3 迁移：已有键全部归属 `builtin.driver.reims-macos`。
+- `PluginRecord.VMSettings` 的键改为 `VMRef` 的规范字符串，与步骤 1 共用版本 v3 的一次写入：已有键全部归属 `builtin.driver.reims-macos`。
 - 界面进程交接参数增加驱动；只给名称且不重名时仍可用。
 
 **2b. 驱动自有准备与第三方意图分开（已落地）**
@@ -199,7 +199,7 @@ Linux 驱动（步骤 4）与 macOS 外置（步骤 5）共同的前置条件，
 
 ```mermaid
 flowchart LR
-    S0["步骤 0\n数据目录写入保护"] --> S1["步骤 1\nmacOS 插件身份\n与 v2 迁移"]
+    S0["步骤 0\n数据目录写入保护"] --> S1["步骤 1\nmacOS 插件身份\n与 v3 迁移"]
     S1 --> S2["步骤 2\nVMRef 与启动链路"]
     S2 --> S3["步骤 3\n其余入口统一路由"]
     S2 --> S35["步骤 3.5\n宿主服务与\n按种类的运行时"]
@@ -221,7 +221,7 @@ flowchart LR
 | 例外 | 移除时机 |
 | :--- | :--- |
 | `internal/plugin/builtin`（仅源码的 Guest Tools 参数辅助） | 步骤 2：客体代理与辅助盘镜像迁出后移除；注册与测试例外已在步骤 1 移除 |
-| `internal/datamigrate` | 步骤 5：历史 v2 迁移改为不依赖 macOS 实现的通用数据迁移后移除 |
+| `internal/datamigrate` | 步骤 5：历史 v3 迁移改为不依赖 macOS 实现的通用数据迁移后移除 |
 | `internal/guesttools`（源码与测试） | 步骤 2：客体代理与辅助盘镜像迁出 |
 | `internal/plugin`（仅测试） | 步骤 3：Sidecar 测试改用通用测试替身 |
 | `internal/app`、`internal/cli` | 步骤 3：只剩一个组装文件注册 macOS 插件，例外细化到该文件 |

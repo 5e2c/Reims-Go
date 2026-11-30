@@ -12,21 +12,7 @@ import (
 )
 
 // retiredIDs are historical plugin IDs whose macOS state moves to ID.
-var retiredIDs = []string{
-	builtin.IDThemeDefault,
-	IDDriver,
-	LegacyInstallGuideID,
-	"builtin.compat.win10-cold-reboot",
-	"builtin.compat.whpx-fallback",
-	"builtin.prep.offline-helper",
-	"builtin.prep.recovery-boot",
-	"builtin.prep.guest-lang",
-}
-
-var retiredSettings = map[string]string{
-	"builtin.compat.whpx-fallback":     SettingWHPXFallback,
-	"builtin.compat.win10-cold-reboot": SettingWin10ColdReboot,
-}
+var retiredIDs = []string{LegacyInstallGuideID}
 
 // MigrateState applies the v2 metadata migration in memory. Explicit values
 // already stored on the macOS plugin win, then explicit former core values,
@@ -67,13 +53,6 @@ func MigrateState(st *plugin.StateFile) bool {
 				continue
 			}
 		}
-		for id, k := range retiredSettings {
-			if k == key {
-				if rec := st.Plugins[id]; rec != nil && !rec.Enabled {
-					target.AppSettings[key] = false
-				}
-			}
-		}
 	}
 	if !hasKey(target.AppSettings, SettingInstallGuide) {
 		if rec := st.Plugins[LegacyInstallGuideID]; rec != nil {
@@ -109,6 +88,11 @@ func MigrateFiles(dataRoot string) error {
 			return err
 		}
 	}
+	return MigrateLedgers(dataRoot)
+}
+
+// MigrateLedgers upgrades argument ownership without rewriting plugin state.
+func MigrateLedgers(dataRoot string) error {
 	root := filepath.Join((&config.Config{DataRoot: dataRoot}).XDGDataDir(), "reims-ctl", "vms")
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {

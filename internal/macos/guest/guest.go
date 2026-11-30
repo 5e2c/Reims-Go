@@ -43,7 +43,7 @@ func SettingOn(vals map[string]any, key string) bool {
 }
 
 // SettingOnInState reads a setting without starting a Manager. Explicit
-// values on the new plugin win over the former core and retired records.
+// values on the new plugin win over the released former core record.
 func SettingOnInState(st *plugin.StateFile, key string) bool {
 	if st == nil {
 		return true
@@ -53,11 +53,6 @@ func SettingOnInState(st *plugin.StateFile, key string) bool {
 			if _, ok := rec.AppSettings[key]; ok {
 				return SettingOn(rec.AppSettings, key)
 			}
-		}
-	}
-	for id, k := range retiredSettings {
-		if rec := st.Plugins[id]; k == key && rec != nil && !rec.Enabled {
-			return false
 		}
 	}
 	if key == SettingInstallGuide {

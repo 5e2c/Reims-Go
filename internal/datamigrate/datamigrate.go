@@ -18,8 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/Nwflower/reims-go/internal/macos/guest"
 )
 
 // StampFile sits at the root of the data folder.
@@ -47,8 +45,7 @@ type Step struct {
 // steps lists every upgrade in ascending To order.
 var steps = []Step{
 	{To: 1, Name: "vm-owner-markers", Run: backfillOwnerMarkers},
-	{To: 2, Name: "guest-macos-plugin", Run: guest.MigrateFiles},
-	{To: 3, Name: "vmref-plugin-settings", Run: migrateVMRefSettings},
+	{To: 3, Name: "guest-vmref-metadata", Run: migrateGuestAndVMRef},
 }
 
 // Result reports what Run did.

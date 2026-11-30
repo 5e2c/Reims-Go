@@ -5,12 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 )
 
-func TestV1ToV2GuestPluginMigration(t *testing.T) {
+func TestV1ToV3GuestPluginMigration(t *testing.T) {
 	root := t.TempDir()
 	vmDir := mkVM(t, root, "mac", map[string]string{"vm.toml": "name = 'mac'"})
 	ledger := &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{
@@ -32,12 +33,23 @@ func TestV1ToV2GuestPluginMigration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, StampFile), []byte(`{"data_version":1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	original, err := os.ReadFile(store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
 	res, err := Run(root, "0.2.12")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.From != 1 || res.To != CurrentVersion {
 		t.Fatalf("result = %+v", res)
+	}
+	backup, err := os.ReadFile(store.Path() + ".bak")
+	if err != nil || string(backup) != string(original) {
+		t.Fatalf("v1 original backup changed: %v", err)
+	}
+	if got := marker(t, vmDir); got != driver.BuiltinReimsMacOSDriverID {
+		t.Fatalf("late v1 VM marker = %q", got)
 	}
 	st := plugin.ReadState(root)
 	rec := st.Plugins[guest.ID]

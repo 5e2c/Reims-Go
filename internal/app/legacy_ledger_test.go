@@ -82,7 +82,7 @@ func TestStripLegacyPreservesUserNoReboot(t *testing.T) {
 // stripped as belonging to a gone plugin and the next start could crash.
 func TestPreMergeLedgerFragmentsCarriedIntoCore(t *testing.T) {
 	irq := plugin.ArgFragment{
-		PluginID: "builtin.compat.whpx-fallback", Key: "kernel-irqchip", Builtin: true, Priority: 90,
+		PluginID: builtin.IDCore, Key: "kernel-irqchip", Builtin: true, Priority: 90,
 		Tokens: []string{"-machine", "kernel-irqchip=off"},
 	}
 	extra := "-cpu host -machine kernel-irqchip=off"
@@ -90,7 +90,7 @@ func TestPreMergeLedgerFragmentsCarriedIntoCore(t *testing.T) {
 	intents := []plugin.StartIntent{{PluginID: guest.ID}}
 	newLedger := func() *plugin.ArgLedger {
 		return &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{
-			"builtin.compat.whpx-fallback": {irq},
+			builtin.IDCore: {irq},
 		}}
 	}
 

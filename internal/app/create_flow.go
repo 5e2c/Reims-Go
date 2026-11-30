@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
@@ -133,6 +134,17 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 			a.emitVMLog(opts.Name, "Create error: "+err.Error())
 		}
 		return err
+	}
+	createdDir := strings.TrimSpace(opts.Dir)
+	if det, serr := c.Show(ctx, opts.Name); serr == nil && det.Directory != "" {
+		createdDir = det.Directory
+	}
+	if createdDir == "" {
+		createdDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
+	}
+	if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
+		finishTask(err)
+		return fmt.Errorf("record VM driver ownership: %w", err)
 	}
 	if postSet, ok := reims.PostCreateSetOpts(opts); ok {
 		var parts []string

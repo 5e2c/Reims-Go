@@ -72,7 +72,7 @@ func TestMigrateFilesPreservesChoicesBeforeRegistration(t *testing.T) {
 	root := t.TempDir()
 	store := plugin.NewStateStore(plugin.NewPluginsLayout(root).Root)
 	if err := store.Save(&plugin.StateFile{Plugins: map[string]*plugin.PluginRecord{
-		builtin.IDCore:                 {ID: builtin.IDCore, Enabled: true, AppSettings: map[string]any{SettingWin10ColdReboot: false}},
+		builtin.IDCore:                 {ID: builtin.IDCore, Enabled: true, AppSettings: map[string]any{SettingWHPXFallback: false, SettingWin10ColdReboot: false}},
 		"builtin.compat.whpx-fallback": {ID: "builtin.compat.whpx-fallback", Enabled: false},
 		LegacyInstallGuideID:           {ID: LegacyInstallGuideID, Enabled: false},
 		builtin.IDClipboard:            {ID: builtin.IDClipboard, Enabled: false},
@@ -107,6 +107,9 @@ func TestMigrateFilesPreservesChoicesBeforeRegistration(t *testing.T) {
 	}
 	if st.Plugins[builtin.IDClipboard] == nil || st.Plugins[builtin.IDClipboard].Enabled {
 		t.Fatal("unrelated plugin changed")
+	}
+	if st.Plugins["builtin.compat.whpx-fallback"] == nil {
+		t.Fatal("unreleased compat record should be left untouched")
 	}
 	for _, id := range retiredIDs {
 		if _, ok := st.Plugins[id]; ok {
@@ -150,7 +153,7 @@ func TestMigrateLedgerMovesOnlyMacOSCoreKeys(t *testing.T) {
 	if !MigrateLedger(ledger) {
 		t.Fatal("expected ledger migration")
 	}
-	if len(ledger.Owners[ID]) != 2 || len(ledger.Owners[builtin.IDCore]) != 1 {
+	if len(ledger.Owners[ID]) != 1 || len(ledger.Owners[builtin.IDCore]) != 1 || len(ledger.Owners["builtin.prep.offline-helper"]) != 1 {
 		t.Fatalf("owners = %+v", ledger.Owners)
 	}
 	if MigrateLedger(ledger) {

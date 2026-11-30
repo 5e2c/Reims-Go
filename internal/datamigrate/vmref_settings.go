@@ -13,6 +13,13 @@ func migrateVMRefSettings(dataRoot string) error {
 	if err != nil {
 		return err
 	}
+	if migrateVMRefSettingsState(st) {
+		return store.Save(st)
+	}
+	return nil
+}
+
+func migrateVMRefSettingsState(st *plugin.StateFile) bool {
 	changed := false
 	for _, rec := range st.Plugins {
 		if rec == nil {
@@ -36,8 +43,5 @@ func migrateVMRefSettings(dataRoot string) error {
 			changed = true
 		}
 	}
-	if !changed {
-		return nil
-	}
-	return store.Save(st)
+	return changed
 }
