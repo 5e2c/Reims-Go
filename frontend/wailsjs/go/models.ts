@@ -12,6 +12,8 @@ export namespace app {
 	    active_guides?: string[];
 	    install_guide_enabled?: boolean;
 	    needs_setup: boolean;
+	    data_root_status: dataroot.Status;
+	    data_root_message?: string;
 	    app_version: string;
 	    safe_mode?: boolean;
 	    plugin_crash_detected?: boolean;
@@ -36,6 +38,8 @@ export namespace app {
 	        this.active_guides = source["active_guides"];
 	        this.install_guide_enabled = source["install_guide_enabled"];
 	        this.needs_setup = source["needs_setup"];
+	        this.data_root_status = this.convertValues(source["data_root_status"], dataroot.Status);
+	        this.data_root_message = source["data_root_message"];
 	        this.app_version = source["app_version"];
 	        this.safe_mode = source["safe_mode"];
 	        this.plugin_crash_detected = source["plugin_crash_detected"];
@@ -484,6 +488,35 @@ export namespace config {
 	        this.runtime_channel = source["runtime_channel"];
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
+	    }
+	}
+
+}
+
+export namespace dataroot {
+	
+	export class Status {
+	    dir: string;
+	    read_only: boolean;
+	    reason?: string;
+	    detail?: string;
+	    version: number;
+	    known: number;
+	    migrated?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dir = source["dir"];
+	        this.read_only = source["read_only"];
+	        this.reason = source["reason"];
+	        this.detail = source["detail"];
+	        this.version = source["version"];
+	        this.known = source["known"];
+	        this.migrated = source["migrated"];
 	    }
 	}
 

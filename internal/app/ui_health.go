@@ -177,6 +177,11 @@ func (a *App) probeUIHealth(ctx context.Context, reason string) {
 }
 
 func (a *App) appendUICrashLog(msg string) {
+	// The message already went to the log panel; the file copy waits until a
+	// data folder is chosen and writable (internal/dataroot).
+	if !a.dataRootUsable() {
+		return
+	}
 	a.mu.Lock()
 	root := ""
 	if a.cfg != nil {

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
-	"github.com/Nwflower/reims-go/internal/datamigrate"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
@@ -48,19 +47,16 @@ type PluginUIContributions struct {
 }
 
 func (a *App) initPlugins() {
+	// Plugins keep their state in the data folder. Before setup there is no
+	// chosen folder, and a read-only folder must not be written; the app runs
+	// without a plugin manager then (see startup).
+	if !a.dataRootUsable() {
+		return
+	}
 	a.mu.Lock()
 	dataRoot := a.cfg.DataRoot
 	safeMode := a.launch.SafeMode
 	a.mu.Unlock()
-
-	// Bring the data folder to this build's layout before anything reads it.
-	if res, err := datamigrate.Run(dataRoot, version.Version); err != nil {
-		a.emitLog("app", "Data migration failed: "+err.Error())
-	} else if res.Newer {
-		a.emitLog("app", fmt.Sprintf("Data folder uses layout v%d from a newer Reims-Go (this build knows v%d); leaving it unchanged", res.From, datamigrate.CurrentVersion))
-	} else if len(res.Applied) > 0 {
-		a.emitLog("app", fmt.Sprintf("Data folder upgraded from layout v%d to v%d (%s)", res.From, res.To, strings.Join(res.Applied, ", ")))
-	}
 
 	mgr, err := plugin.NewManager(plugin.ManagerOptions{
 		DataRoot:    dataRoot,
@@ -748,6 +744,9 @@ func (a *App) ListRuntimeKinds() []rt.KindSpec {
 }
 
 func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
+	if err := a.requireWritableDataRoot(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	dr := a.driverRouter
 	mgr := a.pluginMgr

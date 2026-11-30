@@ -338,6 +338,10 @@ export function RemoveRuntime(arg1) {
   return window['go']['app']['App']['RemoveRuntime'](arg1);
 }
 
+export function ReopenDataRoot(arg1) {
+  return window['go']['app']['App']['ReopenDataRoot'](arg1);
+}
+
 export function RequestClose() {
   return window['go']['app']['App']['RequestClose']();
 }

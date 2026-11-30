@@ -80,7 +80,7 @@ func (a *App) SetRuntimeChannel(channel string) error {
 	defer a.mu.Unlock()
 	a.cfg.RuntimeChannel = channel
 	forgetRemoteRuntimes()
-	return config.Save("", a.cfg)
+	return a.saveConfigLocked()
 }
 
 // InstallRuntimeOnline downloads, verifies and installs a published runtime
@@ -168,7 +168,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 
 	a.mu.Lock()
 	a.cfg.ActiveRuntime = r.Commit
-	err = config.Save("", a.cfg)
+	err = a.saveConfigLocked()
 	a.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -203,7 +203,7 @@ func (a *App) SetAppUpdateChannel(channel string) error {
 	}
 	a.mu.Lock()
 	a.cfg.AppUpdateChannel = channel
-	err := config.Save("", a.cfg)
+	err := a.saveConfigLocked()
 	a.mu.Unlock()
 	if err != nil {
 		return err

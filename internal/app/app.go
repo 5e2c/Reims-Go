@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
@@ -51,8 +52,12 @@ type AppState struct {
 	// InstallGuideEnabled is true while the builtin.install-guide plugin is active.
 	InstallGuideEnabled bool `json:"install_guide_enabled,omitempty"`
 	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
-	NeedsSetup          bool   `json:"needs_setup"`
-	AppVersion          string `json:"app_version"`
+	NeedsSetup bool `json:"needs_setup"`
+	// DataRoot says how the data folder opened; read_only means the app shows
+	// the read-only screen instead of the workspace (dataroot_flow.go).
+	DataRoot        dataroot.Status `json:"data_root_status"`
+	DataRootMessage string          `json:"data_root_message,omitempty"` // why it is read-only, localized
+	AppVersion          string          `json:"app_version"`
 	SafeMode            bool   `json:"safe_mode,omitempty"`
 	PluginCrashDetected bool   `json:"plugin_crash_detected,omitempty"`
 	DetectedLocale      string `json:"detected_locale,omitempty"`
@@ -85,6 +90,7 @@ type App struct {
 	procSamples    map[string]host.ProcessSample
 	recentLogs     []string
 	needsSetup     bool
+	root           dataroot.Status          // how the current data folder opened (dataroot_flow.go)
 	launch         cli.WindowArgs           // flags this window was started with (window_launch.go)
 	trayIcon       []byte                   // embedded PNG passed in from package main
 	logCaptures    map[string][]*logCapture // emitLog source → captures (window_launch.go)
@@ -142,6 +148,14 @@ func (a *App) startup(ctx context.Context) {
 	a.stopPoll = cancel
 	a.bindGuideEvents(ctx)
 	a.startTray()
+	a.mu.Lock()
+	needsSetup := a.needsSetup
+	a.mu.Unlock()
+	// Before first-run setup there is no chosen folder to open; CompleteSetup
+	// opens the one the user picks and starts plugins then.
+	if !needsSetup {
+		a.openDataRoot()
+	}
 	a.initPlugins()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
@@ -150,7 +164,9 @@ func (a *App) startup(ctx context.Context) {
 	a.mu.Unlock()
 	if !pluginsUp {
 		a.startIMEBridge()
-		go a.registerExistingGuestTools(pollCtx)
+		if a.dataRootUsable() {
+			go a.registerExistingGuestTools(pollCtx)
+		}
 	}
 	go a.finishAppUpdate()
 	a.startUIHealthWatchdog(pollCtx)
@@ -258,6 +274,11 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		a.mu.Unlock()
 		timer.Reset(next)
+		// reims-ctl keeps its state in the data folder; leave it alone until
+		// setup has chosen one, and while it is open read-only.
+		if !a.dataRootUsable() {
+			continue
+		}
 		c, err := a.client()
 		if err != nil {
 			continue
@@ -610,6 +631,7 @@ func (a *App) GetState() AppState {
 		pcCopy[k] = append([]PendingChange(nil), v...)
 	}
 	needsSetup := a.needsSetup
+	rootStatus := a.root
 	a.mu.Unlock()
 
 	rep := host.Inspect(cfgCopy.DataRoot)
@@ -656,6 +678,8 @@ func (a *App) GetState() AppState {
 		ActiveGuides:        activeGuides,
 		InstallGuideEnabled: installGuideEnabled,
 		NeedsSetup:          needsSetup,
+		DataRoot:            rootStatus,
+		DataRootMessage:     dataRootMessage(i18n.EffectiveLocale(cfgCopy.Locale), rootStatus),
 		AppVersion:          version.Version,
 		SafeMode:            safeMode,
 		PluginCrashDetected: crashDetected,
@@ -683,7 +707,7 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 func (a *App) SetLocale(raw string) error {
 	a.mu.Lock()
 	a.cfg.Locale = i18n.ParsePreference(raw)
-	err := config.Save("", a.cfg)
+	err := a.saveConfigLocked()
 	eff := i18n.EffectiveLocale(a.cfg.Locale)
 	mgr := a.pluginMgr
 	a.mu.Unlock()
@@ -700,14 +724,14 @@ func (a *App) SetAutoPinPCores(enabled bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.cfg.AutoPinPCores = enabled
-	return config.Save("", a.cfg)
+	return a.saveConfigLocked()
 }
 
 func (a *App) SetMinimizeToTray(enabled bool) error {
 	a.mu.Lock()
 	v := enabled
 	a.cfg.MinimizeToTray = &v
-	err := config.Save("", a.cfg)
+	err := a.saveConfigLocked()
 	a.mu.Unlock()
 	return err
 }
@@ -899,6 +923,10 @@ func (a *App) SetDataRoot(dir string) error {
 	if err := validateDataRoot(dir, loc); err != nil {
 		return err
 	}
+	// Check (and if needed upgrade) the target before writing anything into it.
+	if st := dataroot.Open(dir, version.Version); st.ReadOnly {
+		return dataroot.Error(loc, st)
+	}
 
 	cfgPath := filepath.Join(dir, "reims-go.json")
 	nextCfg, err := config.Load(cfgPath)
@@ -925,12 +953,19 @@ func (a *App) SetDataRoot(dir string) error {
 	if err := config.SaveLocation(dir); err != nil {
 		return err
 	}
+	// A folder created just now gets its version stamp here.
+	st := dataroot.Open(dir, version.Version)
 
 	a.mu.Lock()
+	wasReadOnly := a.root.ReadOnly
 	a.cfg = nextCfg
+	a.root = st
 	a.mu.Unlock()
+	a.logDataRoot(st)
 
-	if filepath.Clean(prev) != filepath.Clean(dir) {
+	// Leaving a read-only folder starts the plugins and polling it held back,
+	// even when the user picked the same folder again after fixing it.
+	if filepath.Clean(prev) != filepath.Clean(dir) || wasReadOnly {
 		a.resetDataRootCaches()
 		a.reloadPlugins()
 		a.wakePoll()
@@ -985,7 +1020,7 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 	}
 	a.mu.Lock()
 	a.cfg.ActiveRuntime = inst.Commit
-	_ = config.Save("", a.cfg)
+	_ = a.saveConfigLocked()
 	a.mu.Unlock()
 	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
 	return inst, nil
@@ -995,7 +1030,7 @@ func (a *App) UseRuntime(commit string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.cfg.ActiveRuntime = commit
-	return config.Save("", a.cfg)
+	return a.saveConfigLocked()
 }
 
 func (a *App) RemoveRuntime(commit string) error {
@@ -1048,6 +1083,9 @@ func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {
+	if err := a.requireWritableDataRoot(); err != nil {
+		return err
+	}
 	return a.createVMFlow(opts)
 }
 
@@ -1318,6 +1356,9 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 }
 
 func (a *App) StartVM(name string) error {
+	if err := a.requireWritableDataRoot(); err != nil {
+		return err
+	}
 	prep, err := a.prep(name)
 	if err != nil {
 		return err

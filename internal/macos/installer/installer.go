@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/filelock"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -272,13 +273,13 @@ func (c *Client) lock(ctx context.Context, onUpdate func(Update)) (func(), error
 	}
 	said := false
 	for {
-		ok, err := tryLock(f)
+		ok, err := filelock.TryLock(f)
 		if err != nil {
 			f.Close()
 			return nil, fmt.Errorf("lock %s: %w", path, err)
 		}
 		if ok {
-			return func() { unlock(f); f.Close() }, nil
+			return func() { filelock.Unlock(f); f.Close() }, nil
 		}
 		if !said {
 			// Same wording as reims-ctl (reims_util.rs:587).
@@ -302,11 +303,11 @@ func (c *Client) Busy() bool {
 		return false
 	}
 	defer f.Close()
-	ok, err := tryLock(f)
+	ok, err := filelock.TryLock(f)
 	if err != nil || !ok {
 		return err == nil
 	}
-	unlock(f)
+	filelock.Unlock(f)
 	return false
 }
 

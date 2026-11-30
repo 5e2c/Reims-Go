@@ -68,11 +68,10 @@ func (a *App) DownloadAppUpdate() (string, error) {
 	if err := a.updateSupported(); err != nil {
 		return "", err
 	}
-	a.mu.Lock()
-	if a.needsSetup {
-		a.mu.Unlock()
-		return "", errors.New("choose a data folder first")
+	if err := a.requireWritableDataRoot(); err != nil {
+		return "", err
 	}
+	a.mu.Lock()
 	dataRoot := a.cfg.DataRoot
 	a.mu.Unlock()
 
@@ -228,7 +227,7 @@ func (a *App) finishAppUpdateWithExe(exe string) {
 	if a.launch.WaitPID == 0 {
 		return
 	}
-	if !keepOld && dataRoot != "" {
+	if !keepOld && dataRoot != "" && a.dataRootUsable() {
 		_ = os.RemoveAll(appUpdateDir(dataRoot))
 	}
 	if keepOld {

@@ -9,6 +9,7 @@ import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { TitleMenus } from './components/TitleMenus'
 import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
+import { DataRootReadOnly } from './components/DataRootReadOnly'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
 import { VMAction, VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
@@ -446,6 +447,9 @@ export const App: React.FC = () => {
     setSetupStage(s?.active_runtime ? null : 'runtime')
   }
   const showSetup = !!state && (state.needs_setup || setupStage === 'runtime')
+  // The data folder opened read-only (internal/dataroot): nothing in it may be
+  // changed, so the workspace gives way to a screen that explains why.
+  const showReadOnly = !!state && !showSetup && !!state.data_root_status?.read_only
 
   // UI Contract v1 read-only document state attributes (§5.1).
   const currentView = showSetup ? 'setup' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : selected === ABOUT_ID ? 'about' : 'vm'
@@ -859,7 +863,7 @@ export const App: React.FC = () => {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
-    if (showSetup || showWizard || showSettings || affinityTarget || deleteTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
+    if (showSetup || showReadOnly || showWizard || showSettings || affinityTarget || deleteTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
     if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
@@ -929,7 +933,7 @@ export const App: React.FC = () => {
     <TooltipProvider>
       <div className="app-shell rg-p-shell">
         <header className="titlebar rg-p-titlebar" onDoubleClick={() => WindowToggleMaximise()}>
-          {showSetup || !state ? (
+          {showSetup || showReadOnly || !state ? (
             <div className="brand rg-p-brand">
               <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
               Reims-Go
@@ -1009,6 +1013,14 @@ export const App: React.FC = () => {
             onImportRuntime={importRuntime}
           />
           </Suspense>
+        ) : showReadOnly && state ? (
+          <DataRootReadOnly
+            locale={locale}
+            status={state.data_root_status}
+            message={state.data_root_message ?? ''}
+            onChanged={() => { void refresh() }}
+            onError={fail}
+          />
         ) : (
         <div className={`workspace rg-p-workspace${sidebarOpen ? '' : ' sidebar-hidden'}`}>
           {sidebarOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={toggleSidebar} />}

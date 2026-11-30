@@ -61,20 +61,18 @@ var retiredSettings = map[string]string{
 // carries a switched-off workaround over to its core setting. Safe to call on
 // every start; it only writes when an old record is still there.
 func MigrateRetired(mgr *plugin.Manager) error {
-	removed, err := mgr.RetireRecords(RetiredIDs)
-	if err != nil {
-		return err
-	}
-	off := map[string]any{}
-	for id, rec := range removed {
-		if key, ok := retiredSettings[id]; ok && rec != nil && !rec.Enabled {
-			off[key] = false
+	// Dropping the old records and writing the core setting happen in one
+	// state.json save, so a crash in between cannot lose a switched-off choice.
+	_, err := mgr.RetireRecordsInto(RetiredIDs, IDCore, func(removed map[string]*plugin.PluginRecord) map[string]any {
+		off := map[string]any{}
+		for id, rec := range removed {
+			if key, ok := retiredSettings[id]; ok && rec != nil && !rec.Enabled {
+				off[key] = false
+			}
 		}
-	}
-	if len(off) == 0 {
-		return nil
-	}
-	return mgr.SetSettings(IDCore, "", off)
+		return off
+	})
+	return err
 }
 
 // MigrateLedger hands arg fragments owned by retired plugin IDs to the core,

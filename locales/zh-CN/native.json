@@ -959,5 +959,10 @@
   "font.script.zh_hant": "繁体中文（繁體中文）",
   "font.script.zh_hans": "简体中文",
   "font.script.ja": "日语（日本語）",
-  "font.script.ko": "韩语（한국어）"
+  "font.script.ko": "韩语（한국어）",
+  "err.dataroot.newer": "数据目录 {dir} 由更新版本的 Reims-Go 写入（数据版本 v{version}，本程序支持到 v{known}），已以只读方式打开，没有做任何修改。请安装更新的版本，或选择其他数据目录",
+  "err.dataroot.damaged": "数据目录 {dir} 的数据版本记录已损坏，已以只读方式打开，没有做任何修改。确认目录来自当前或更早的版本后，可在界面中修复版本记录",
+  "err.dataroot.locked": "数据目录 {dir} 正被另一个 Reims-Go 进程升级，请等它完成后重试",
+  "err.dataroot.migration_failed": "升级数据目录 {dir} 时出错，已停止写入。可以重试，或选择其他数据目录",
+  "err.dataroot.needs_setup": "请先在首次设置中选择数据目录"
 }

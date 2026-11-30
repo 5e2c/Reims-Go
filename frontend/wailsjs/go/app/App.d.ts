@@ -8,6 +8,7 @@ import {driver} from '../models';
 import {runtime} from '../models';
 import {installer} from '../models';
 import {http} from '../models';
+import {dataroot} from '../models';
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
@@ -176,6 +177,8 @@ export function ReadVMLogs(arg1:string,arg2:boolean):Promise<string>;
 export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function RemoveRuntime(arg1:string):Promise<void>;
+
+export function ReopenDataRoot(arg1:boolean):Promise<dataroot.Status>;
 
 export function RequestClose():Promise<void>;
 
