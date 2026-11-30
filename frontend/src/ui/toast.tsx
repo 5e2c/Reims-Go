@@ -59,7 +59,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onRemove, closeLabel }) => 
   return (
     <RToast.Root
       className={`toast ${item.kind}${item.rawDetail || item.action ? ' has-extra' : ''}`}
-      duration={expanded ? 600_000 : item.kind === 'error' ? 10_000 : 3000}
+      duration={expanded ? 600_000 : item.kind === 'error' ? 10_000 : item.action ? 8000 : 3000}
       onOpenChange={(open) => {
         if (!open) onRemove(item.id)
       }}

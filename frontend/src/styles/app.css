@@ -720,6 +720,7 @@ h1, h2, h3, p { margin: 0; }
 .section-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-active); color: var(--text-3); font-size: 11px; font-weight: var(--fw-medium); text-align: center; }
 .installer-row { min-height: 62px; }
 .installer-art, .release-art { display: block; flex-shrink: 0; overflow: hidden; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 2px 5px rgba(15, 23, 42, 0.12); }
+.installer-active-status { gap: 5px; font-variant-numeric: tabular-nums; }
 .installer-art { width: 36px; height: 36px; }
 .installer-art svg, .release-art svg { display: block; width: 100%; height: 100%; }
 .release-list { display: flex; flex-direction: column; gap: 10px; }

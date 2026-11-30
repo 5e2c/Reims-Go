@@ -1,10 +1,23 @@
-import { AlertTriangle, Check, ChevronDown, Download, LoaderCircle, Pause, Plus, RefreshCw, Trash } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, Clock, Download, LoaderCircle, Pause, Plus, RefreshCw, Trash, X } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import '../i18n/domains/settings.gen'
 import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
 import { macOSMajor } from '../lib/macosRelease'
-import { taskDetail } from '../lib/tasks'
+import {
+  ActiveInstallerMatch,
+  findActiveCachedTask,
+  findActiveOfflineTask,
+  groupUnmatchedInstallerTasks,
+  isActiveInstallerTask,
+  isInstallerTask,
+  taskDetail,
+  taskInstallerKey,
+  taskInstallerKind,
+  taskInstallerPhase,
+  taskInstallerVersion,
+  taskStopAction,
+} from '../lib/tasks'
 import { CachedInstaller, HostReport, Locale, Release, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
@@ -27,6 +40,15 @@ const needBytes = (r: Release) => r.size * 1.1
 
 type ReleaseGroup = { key: string; title: string; major: number | null; releases: Release[] }
 
+type DownloadedRow = {
+  key: string
+  title: string
+  version: string
+  kind: CachedInstaller['kind']
+  cached?: CachedInstaller
+  active: ActiveInstallerMatch | null
+}
+
 /** Newest point release first, one card per macOS major version. */
 function groupReleases(releases: Release[]): ReleaseGroup[] {
   const groups = new Map<string, ReleaseGroup>()
@@ -42,6 +64,13 @@ function groupReleases(releases: Release[]): ReleaseGroup[] {
     .sort((a, b) => (b.major ?? -1) - (a.major ?? -1) || a.title.localeCompare(b.title))
 }
 
+function formatOnlineTitle(version: string): string {
+  const v = version.trim()
+  if (!v || v.toLowerCase() === 'latest') return 'macOS'
+  const words = v.split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1))
+  return `macOS ${words.join(' ')}`
+}
+
 /** Offline installers (roadmap M2.2): what is downloaded, and Apple's releases to download. */
 export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateWithInstaller, onError, onToast }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
@@ -50,9 +79,12 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
   const [releasesErr, setReleasesErr] = useState('')
   const [confirmDelete, setConfirmDelete] = useState('')
 
-  const downloads = tasks.filter((x) => x.kind === 'installer-download')
-  const running = (version: string) => downloads.find((x) => x.status === 'running' && x.subject === version)
-  const finishedCount = downloads.filter((x) => x.status !== 'running').length
+  const installerTasks = tasks.filter(isInstallerTask)
+  const activeInstallerTasks = installerTasks.filter(isActiveInstallerTask)
+  const installerTasksSig = installerTasks
+    .map((x) => `${x.id}:${x.status}:${x.installer_phase ?? ''}`)
+    .sort()
+    .join('|')
 
   const loadCached = () => api.ListInstallers().then((l) => setCached(l ?? [])).catch((e) => onError(tr('failGeneric'), e))
   const loadReleases = () => {
@@ -63,14 +95,22 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
       .catch((e) => setReleasesErr(String(e).replace(/^Error:\s*/, '')))
   }
   useEffect(() => { loadReleases() }, [])
-  // Refresh the downloaded list whenever a download starts or ends.
-  useEffect(() => { loadCached() }, [finishedCount, downloads.length])
+  // Refresh the downloaded list whenever an installer download starts, shifts phase, or ends.
+  useEffect(() => {
+    setConfirmDelete('')
+    loadCached()
+  }, [installerTasksSig])
 
   const downloaded = (version: string) => (cached ?? []).find((c) => c.kind === 'offline' && !c.partial && c.version === version)
   const partial = (version: string) => (cached ?? []).some((c) => c.kind === 'offline' && c.partial && c.version === version)
+  const activeForRelease = (version: string) => findActiveOfflineTask(activeInstallerTasks, version)
 
   const download = (version: string) => {
     api.DownloadInstaller(version).catch((e) => onError(tr('failDownload'), e))
+  }
+
+  const cancelTask = (task: Task) => {
+    api.CancelTask(task.id).catch((e) => onError(tr('failGeneric'), e))
   }
 
   const remove = async (name: string) => {
@@ -85,17 +125,27 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
     }
   }
 
-  const progress = (task: Task) => (
-    <span className="task-inline row-sub">
-      <LoaderCircle size={14} className="spin" aria-hidden="true" />
-      {task.percent >= 0 && (
-        <span className="progress" aria-hidden="true">
-          <span className="progress-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, task.percent / 100))})` }} />
+  const progress = (task: Task) => {
+    if (taskInstallerPhase(task) === 'queued') {
+      return (
+        <span className="task-inline row-sub">
+          <Clock size={14} aria-hidden="true" />
+          <span>{tr('installersQueuedDesc')}</span>
         </span>
-      )}
-      <span>{task.percent >= 0 ? `${Math.floor(task.percent)}%` : ''} {taskDetail(task)}</span>
-    </span>
-  )
+      )
+    }
+    return (
+      <span className="task-inline row-sub">
+        <LoaderCircle size={14} className="spin" aria-hidden="true" />
+        {task.percent >= 0 && (
+          <span className="progress" aria-hidden="true">
+            <span className="progress-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, task.percent / 100))})` }} />
+          </span>
+        )}
+        <span>{task.percent >= 0 ? `${Math.floor(task.percent)}%` : ''} {taskDetail(task)}</span>
+      </span>
+    )
+  }
 
   const skeleton = (rows: number, label?: string) => (
     <div className="skeleton-list" role="status" aria-label={label}>
@@ -111,11 +161,27 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
     </div>
   )
 
-  const spaceShort = (r: Release) => !downloaded(r.version) && !running(r.version) && host.free_disk_gb > 0 && host.free_disk_gb * 1e9 < needBytes(r)
+  const spaceShort = (r: Release) => !downloaded(r.version) && !activeForRelease(r.version) && host.free_disk_gb > 0 && host.free_disk_gb * 1e9 < needBytes(r)
 
   const releaseAction = (r: Release) => {
-    const task = running(r.version)
-    if (task) return <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => api.CancelTask(task.id)} />
+    const active = activeForRelease(r.version)
+    if (active) {
+      const task = active.primary
+      const queued = taskInstallerPhase(task) === 'queued'
+      if (queued) {
+        return <span className="badge" role="status">{tr('installersQueued')}</span>
+      }
+      return (
+        <span className="badge badge-accent installer-active-status" role="status">
+          <LoaderCircle size={12} className="spin" aria-hidden="true" />
+          <span>
+            {task.percent >= 0
+              ? tr('installersDownloadingPct', { p: Math.floor(task.percent) })
+              : tr('installersDownloading')}
+          </span>
+        </span>
+      )
+    }
     const item = downloaded(r.version)
     if (item) {
       return (
@@ -138,8 +204,53 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
     </div>
   )
 
+  const matchedTaskIDs = new Set<string>()
+  const cachedRows: DownloadedRow[] = (cached ?? []).map((c) => {
+    const active = findActiveCachedTask(activeInstallerTasks, c)
+    if (active) {
+      for (const id of active.matchedIDs) matchedTaskIDs.add(id)
+    }
+    return {
+      key: c.name,
+      title: c.title ?? c.name,
+      version: c.version ?? '',
+      kind: c.kind,
+      cached: c,
+      active,
+    }
+  })
+
+  const virtualRows: DownloadedRow[] = groupUnmatchedInstallerTasks(activeInstallerTasks, matchedTaskIDs).map((active) => {
+    const task = active.primary
+    const kind = taskInstallerKind(task) || 'offline'
+    const version = taskInstallerVersion(task)
+    if (kind === 'offline') {
+      const rel = (releases ?? []).find((r) => r.version.toLowerCase() === version.toLowerCase())
+      return {
+        key: `active-${taskInstallerKey(task) || task.id}`,
+        title: rel?.title ?? 'macOS',
+        version: rel?.version ?? version,
+        kind: 'offline',
+        active,
+      }
+    }
+    return {
+      key: `active-${taskInstallerKey(task) || task.id}`,
+      title: formatOnlineTitle(version),
+      version: '',
+      kind: 'online',
+      active,
+    }
+  })
+
+  const rowPriority = (row: DownloadedRow) => {
+    if (!row.active) return 2
+    return taskInstallerPhase(row.active.primary) === 'queued' ? 1 : 0
+  }
+  const downloadedRows = [...virtualRows, ...cachedRows].sort((a, b) => rowPriority(a) - rowPriority(b))
+
   const groups = groupReleases(releases ?? [])
-  const showDownloaded = cached === null || cached.length > 0 || downloads.length > 0
+  const showDownloaded = cached === null || downloadedRows.length > 0
 
   return (
     <div className="page installers-page">
@@ -157,35 +268,61 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
         <section className="section">
           <div className="section-title">
             <span>{tr('installersDownloaded')}</span>
-            {cached && cached.length > 0 && <span className="section-count">{cached.length}</span>}
+            {downloadedRows.length > 0 && <span className="section-count">{downloadedRows.length}</span>}
           </div>
-          {cached === null || (cached.length === 0 && downloads.length > 0) ? (
+          {cached === null && downloadedRows.length === 0 ? (
             skeleton(1, tr('installersDownloaded'))
           ) : (
             <div className="list installer-list">
-              {cached.map((c) => {
-                const task = c.version ? running(c.version) : undefined
-                const title = c.title ?? c.name
+              {downloadedRows.map((row) => {
+                const c = row.cached
+                const active = row.active
+                const task = active?.primary
+                const queued = !!task && taskInstallerPhase(task) === 'queued'
+                const vmName = task
+                  ? (task.vm || (task.kind === 'vm-create' || task.kind === 'recovery-download' ? task.subject : ''))
+                  : ''
+                const waitingVMs = active?.waitingVMs ?? []
+                const stop = task ? taskStopAction(locale, task) : null
                 return (
-                  <div className="row installer-row" key={c.name} title={c.name}>
+                  <div className="row installer-row" key={row.key} title={c?.name ?? row.title}>
                     <span className="installer-art">
-                      <VersionArt shape="tile" major={macOSMajor(c.version, title)} name={title} />
+                      <VersionArt shape="tile" major={macOSMajor(row.version, row.title)} name={row.title} />
                     </span>
                     <div className="row-main">
                       <div className="row-title">
-                        <span>{title} {c.version}</span>
-                        {c.kind === 'offline' && !c.partial && <span className="badge badge-ok">{tr('installersKindOffline')}</span>}
-                        {c.kind === 'online' && !c.partial && <span className="badge">{tr('installersKindOnline')}</span>}
-                        {c.partial && !task && <span className="badge badge-warn">{tr('installersPartial')}</span>}
+                        <span>{row.title}{row.version ? ` ${row.version}` : ''}</span>
+                        {!task && c?.kind === 'offline' && !c.partial && <span className="badge badge-ok">{tr('installersKindOffline')}</span>}
+                        {(!task && c?.kind === 'online' && !c.partial) || (task && row.kind === 'online')
+                          ? <span className="badge">{tr('installersKindOnline')}</span>
+                          : null}
+                        {c?.partial && !task && <span className="badge badge-warn">{tr('installersPartial')}</span>}
+                        {task && vmName && (
+                          <span className={`badge ${queued ? '' : 'badge-accent'}`}>
+                            {tr(queued ? 'installersQueuedForVM' : 'installersDownloadingForVM', { vm: vmName })}
+                          </span>
+                        )}
+                        {task && !vmName && waitingVMs.length > 0 && (
+                          <span className="badge badge-accent">
+                            {tr('installersWaitingVM', { vm: waitingVMs.join(', ') })}
+                          </span>
+                        )}
+                        {task && !vmName && queued && (
+                          <span className="badge">{tr('installersQueued')}</span>
+                        )}
                       </div>
-                      {task ? progress(task) : (
+                      {task ? progress(task) : c ? (
                         <div className="row-sub">{gb(c.bytes)}{c.build ? ` · ${c.build}` : ''}</div>
-                      )}
+                      ) : null}
                     </div>
                     <div className="row-right">
-                      {task ? (
-                        <IconButton label={tr('pauseDownload')} icon={<Pause size={16} />} onClick={() => api.CancelTask(task.id)} />
-                      ) : (
+                      {task && stop ? (
+                        <IconButton
+                          label={stop.label}
+                          icon={stop.kind === 'cancel' ? <X size={16} /> : <Pause size={16} />}
+                          onClick={() => cancelTask(task)}
+                        />
+                      ) : c ? (
                         <>
                           {!c.partial && (c.kind === 'offline' || c.kind === 'online') && (
                             <Button variant={c.kind === 'offline' ? 'primary' : 'secondary'} icon={<Plus size={14} />} onClick={() => onCreateWithInstaller(c)}>
@@ -201,7 +338,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                             <IconButton label={tr('installersDelete')} icon={<Trash size={15} />} onClick={() => remove(c.name)} />
                           )}
                         </>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 )
@@ -230,7 +367,6 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
           <div className="release-list">
             {groups.map((group, groupIndex) => {
               const [latest, ...older] = group.releases
-              const task = running(latest.version)
               return (
                 <article className="release-card" key={group.key}>
                   <div className="release-latest">
@@ -244,7 +380,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                         {groupIndex === 0 && <span className="badge badge-accent">{tr('installersLatest')}</span>}
                         {downloaded(latest.version) && <Check size={15} className="ok-text" aria-label={tr('offlineCached')} />}
                       </div>
-                      {task ? progress(task) : releaseMeta(latest)}
+                      {releaseMeta(latest)}
                     </div>
                     <div className="row-right">{releaseAction(latest)}</div>
                   </div>
@@ -255,22 +391,19 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                         <ChevronDown size={14} aria-hidden="true" />
                       </summary>
                       <div className="release-history-list">
-                        {older.map((r) => {
-                          const oldTask = running(r.version)
-                          return (
-                            <div className="release-history-row" key={r.product}>
-                              <div className="row-main">
-                                <div className="row-title">
-                                  <span>{r.version}</span>
-                                  <span className="muted">{r.build}</span>
-                                  {downloaded(r.version) && <span className="badge badge-ok">{tr('offlineCached')}</span>}
-                                </div>
-                                {oldTask ? progress(oldTask) : releaseMeta(r)}
+                        {older.map((r) => (
+                          <div className="release-history-row" key={r.product}>
+                            <div className="row-main">
+                              <div className="row-title">
+                                <span>{r.version}</span>
+                                <span className="muted">{r.build}</span>
+                                {downloaded(r.version) && <span className="badge badge-ok">{tr('offlineCached')}</span>}
                               </div>
-                              <div className="row-right">{releaseAction(r)}</div>
+                              {releaseMeta(r)}
                             </div>
-                          )
-                        })}
+                            <div className="row-right">{releaseAction(r)}</div>
+                          </div>
+                        ))}
                       </div>
                     </details>
                   )}

@@ -254,9 +254,11 @@ func (c *Client) DownloadOnline(ctx context.Context, version string, onUpdate fu
 	return &Result{Image: r.Image, Version: ver}, nil
 }
 
-// waitingNote is reported once while another download holds the installers
-// directory.
-const waitingNote = "waiting for another download of a macOS installer to end"
+// WaitingNote is reported once while another download holds the installers
+// directory lock.
+const WaitingNote = "waiting for another download of a macOS installer to end"
+
+const waitingNote = WaitingNote
 
 func (c *Client) lock(ctx context.Context, onUpdate func(Update)) (func(), error) {
 	path := filepath.Join(c.InstallersDir, ".lock")

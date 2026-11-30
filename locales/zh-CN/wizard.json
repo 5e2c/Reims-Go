@@ -54,6 +54,8 @@
   "step5": "确认",
   "offlineLoading": "正在读取 Apple 的版本列表…",
   "offlineCached": "已下载",
+  "offlineDownloading": "下载中",
+  "offlineQueued": "排队中",
   "offlineHint": "约 20 GB，安装时不联网",
   "offlineSpaceWarn": "可用空间 {free} GB，下载这个版本需要约 {need} GB",
   "summaryOfflineSource": "离线安装包 · macOS {v}",

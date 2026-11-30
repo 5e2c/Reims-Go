@@ -54,6 +54,8 @@
   "step5": "Review",
   "offlineLoading": "Reading Apple’s release list…",
   "offlineCached": "Downloaded",
+  "offlineDownloading": "Downloading",
+  "offlineQueued": "Queued",
   "offlineHint": "About 20 GB; installs with no network",
   "offlineSpaceWarn": "{free} GB free; this release needs about {need} GB",
   "summaryOfflineSource": "Offline installer · macOS {v}",

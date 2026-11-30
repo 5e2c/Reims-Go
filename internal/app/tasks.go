@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -23,25 +24,31 @@ const (
 	TaskDone     = "done"
 	TaskFailed   = "failed"
 	TaskCanceled = "canceled"
+
+	TaskPhaseQueued      = "queued"
+	TaskPhaseDownloading = "downloading"
 )
 
 // Task is one tracked job as the frontend sees it.
 type Task struct {
-	ID         string  `json:"id"`
-	Kind       string  `json:"kind"`    // "installer-download" | "vm-create"
-	Subject    string  `json:"subject"` // release ("26.7.1") or VM name
-	VM         string  `json:"vm,omitempty"`
-	Step       string  `json:"step"` // upstream wording, e.g. "downloading OpenCore 1.0.8"
-	Done       int64   `json:"done"`
-	Total      int64   `json:"total"`   // 0 when unknown
-	Percent    float64 `json:"percent"` // -1 when unknown
-	Rate       float64 `json:"rate"`    // bytes per second, 0 when unknown
-	Status     string  `json:"status"`
-	Error      string  `json:"error,omitempty"`
-	Result     string  `json:"result,omitempty"`
-	Cancelable bool    `json:"cancelable"`
-	StartedAt  int64   `json:"started_at"` // unix ms
-	UpdatedAt  int64   `json:"updated_at"`
+	ID               string  `json:"id"`
+	Kind             string  `json:"kind"`    // "installer-download" | "recovery-download" | "vm-create" | "runtime-install" | "app-update"
+	Subject          string  `json:"subject"` // release ("26.7.3") or VM name
+	VM               string  `json:"vm,omitempty"`
+	InstallerKind    string  `json:"installer_kind,omitempty"`    // "offline" | "online" while an installer download is attached
+	InstallerVersion string  `json:"installer_version,omitempty"` // release ("26.7.3") or online target ("tahoe" / "latest")
+	InstallerPhase   string  `json:"installer_phase,omitempty"`   // "queued" | "downloading" while active
+	Step             string  `json:"step"`                        // upstream wording, e.g. "downloading OpenCore 1.0.8"
+	Done             int64   `json:"done"`
+	Total            int64   `json:"total"`   // 0 when unknown
+	Percent          float64 `json:"percent"` // -1 when unknown
+	Rate             float64 `json:"rate"`    // bytes per second, 0 when unknown
+	Status           string  `json:"status"`
+	Error            string  `json:"error,omitempty"`
+	Result           string  `json:"result,omitempty"`
+	Cancelable       bool    `json:"cancelable"`
+	StartedAt        int64   `json:"started_at"` // unix ms
+	UpdatedAt        int64   `json:"updated_at"`
 }
 
 type taskEntry struct {
@@ -69,14 +76,23 @@ const emitInterval = 200 * time.Millisecond
 const finishedTTL = 10 * time.Minute
 
 func (m *taskManager) start(kind, subject, vm string, cancel context.CancelFunc) string {
+	return m.startWithInstaller(kind, subject, vm, "", "", "", cancel)
+}
+
+func (m *taskManager) startWithInstaller(kind, subject, vm, installerKind, installerVersion, installerPhase string, cancel context.CancelFunc) string {
 	m.mu.Lock()
 	m.seq++
 	id := fmt.Sprintf("%s-%d", kind, m.seq)
 	now := time.Now().UnixMilli()
+	step := ""
+	if installerPhase == TaskPhaseQueued {
+		step = installer.WaitingNote
+	}
 	e := &taskEntry{
 		task: Task{
 			ID: id, Kind: kind, Subject: subject, VM: vm,
-			Percent: -1, Status: TaskRunning, Cancelable: cancel != nil,
+			InstallerKind: installerKind, InstallerVersion: installerVersion, InstallerPhase: installerPhase,
+			Step: step, Percent: -1, Status: TaskRunning, Cancelable: cancel != nil,
 			StartedAt: now, UpdatedAt: now,
 		},
 		cancel: cancel,
@@ -89,6 +105,50 @@ func (m *taskManager) start(kind, subject, vm string, cancel context.CancelFunc)
 	return id
 }
 
+// setInstaller attaches installer download metadata and phase to a running task.
+func (m *taskManager) setInstaller(id, kind, version, phase string) {
+	m.mu.Lock()
+	e, ok := m.tasks[id]
+	if !ok || e.task.Status != TaskRunning {
+		m.mu.Unlock()
+		return
+	}
+	e.task.InstallerKind = kind
+	e.task.InstallerVersion = version
+	e.task.InstallerPhase = phase
+	if phase == TaskPhaseQueued {
+		e.task.Step = installer.WaitingNote
+		e.task.Done, e.task.Total, e.task.Percent, e.task.Rate = 0, 0, -1, 0
+		e.rate = rateMeter{}
+	}
+	e.task.UpdatedAt = time.Now().UnixMilli()
+	t := e.task
+	m.mu.Unlock()
+	m.send(t)
+}
+
+// clearInstallerPhase marks a task's installer download stage complete while
+// keeping the task running for any remaining work (e.g. OpenCore / disk creation).
+func (m *taskManager) clearInstallerPhase(id string) {
+	m.mu.Lock()
+	e, ok := m.tasks[id]
+	if !ok || e.task.Status != TaskRunning {
+		m.mu.Unlock()
+		return
+	}
+	if e.task.InstallerPhase == "" {
+		m.mu.Unlock()
+		return
+	}
+	e.task.InstallerPhase = ""
+	e.task.Done, e.task.Total, e.task.Percent, e.task.Rate = 0, 0, -1, 0
+	e.rate = rateMeter{}
+	e.task.UpdatedAt = time.Now().UnixMilli()
+	t := e.task
+	m.mu.Unlock()
+	m.send(t)
+}
+
 // update applies an upstream progress report to the task.
 func (m *taskManager) update(id string, u installer.Update) {
 	m.mu.Lock()
@@ -99,12 +159,34 @@ func (m *taskManager) update(id string, u installer.Update) {
 	}
 	force := false
 	switch u.Kind {
+	case installer.KindNote:
+		if u.Message != installer.WaitingNote || e.task.InstallerKind == "" {
+			m.mu.Unlock()
+			return
+		}
+		if e.task.InstallerPhase == TaskPhaseQueued && e.task.Step == u.Message {
+			m.mu.Unlock()
+			return
+		}
+		e.task.InstallerPhase = TaskPhaseQueued
+		e.task.Step = u.Message
+		e.task.Done, e.task.Total, e.task.Percent, e.task.Rate = 0, 0, -1, 0
+		e.rate = rateMeter{}
+		force = true
 	case installer.KindStep:
-		force = e.task.Step != u.Message
+		if e.task.InstallerPhase == TaskPhaseQueued {
+			e.task.InstallerPhase = TaskPhaseDownloading
+			force = true
+		}
+		force = force || e.task.Step != u.Message
 		e.task.Step = u.Message
 		e.task.Done, e.task.Total, e.task.Percent, e.task.Rate = 0, 0, -1, 0
 		e.rate = rateMeter{}
 	case installer.KindProgress:
+		if e.task.InstallerPhase == TaskPhaseQueued {
+			e.task.InstallerPhase = TaskPhaseDownloading
+			force = true
+		}
 		if u.Step != "" && u.Step != e.task.Step {
 			e.task.Step = u.Step
 			e.rate = rateMeter{}
@@ -142,12 +224,13 @@ func (m *taskManager) finish(id string, result string, err error) {
 		if e.task.Total > 0 {
 			e.task.Done, e.task.Percent = e.task.Total, 100
 		}
-	case err == context.Canceled || strings.Contains(err.Error(), context.Canceled.Error()):
+	case errors.Is(err, context.Canceled) || strings.Contains(err.Error(), context.Canceled.Error()):
 		e.task.Status = TaskCanceled
 	default:
 		e.task.Status = TaskFailed
 		e.task.Error = err.Error()
 	}
+	e.task.InstallerPhase = ""
 	e.task.Cancelable = false
 	e.task.Rate = 0
 	e.task.UpdatedAt = time.Now().UnixMilli()

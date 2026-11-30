@@ -99,9 +99,14 @@ export type CreateOpts = Model<reims.CreateOpts> & {
 
 export type TaskStatus = 'running' | 'done' | 'failed' | 'canceled'
 
+export type InstallerKind = 'offline' | 'online'
+export type InstallerPhase = 'queued' | 'downloading'
+
 /** A tracked long-running job pushed as "reims:task" (internal/app/tasks.go). */
 export type Task = Model<app.Task> & {
-  kind: 'installer-download' | 'vm-create' | string
+  kind: 'installer-download' | 'recovery-download' | 'vm-create' | 'runtime-install' | 'app-update' | string
+  installer_kind?: InstallerKind | ''
+  installer_phase?: InstallerPhase | ''
   status: TaskStatus
 }
 

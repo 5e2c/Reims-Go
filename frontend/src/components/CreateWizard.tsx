@@ -28,7 +28,8 @@ import {
   splitLangLabel,
   sshCommand,
 } from '../lib/format'
-import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, ValidationIssue } from '../types'
+import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, Task, ValidationIssue } from '../types'
+import { findActiveOfflineTask, taskInstallerPhase } from '../lib/tasks'
 import { Button, IconButton } from '../ui/controls'
 import { NumberField, PopupSelect, RangeField, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
 import { Modal } from '../ui/dialog'
@@ -46,6 +47,7 @@ export interface WizardDraft {
 interface Props {
   locale: Locale
   host: HostReport
+  tasks?: Task[]
   draft?: WizardDraft | null
   onClose: () => void
   /** Called with the cleaned payload; the caller runs the create in the background. */
@@ -71,7 +73,7 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, onSubmit }) => {
+export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft, onClose, onSubmit }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -166,9 +168,12 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
     return () => { live = false }
   }, [opts.source_mode])
   const isCached = (v: string) => cached.some((c) => c.kind === 'offline' && !c.partial && c.version === v)
+  const activeRelease = (v: string) => findActiveOfflineTask(tasks, v)
   const chosenRelease = releases?.find((r) => r.version === opts.macos)
   // reims-util pre-allocates the whole image as it starts (19.7 GB for an 18.4 GB release, measured).
-  const needGB = chosenRelease && !isCached(chosenRelease.version) ? Math.ceil((chosenRelease.size * 1.1) / 1e9) : 0
+  const needGB = chosenRelease && !isCached(chosenRelease.version) && !activeRelease(chosenRelease.version)
+    ? Math.ceil((chosenRelease.size * 1.1) / 1e9)
+    : 0
 
   useEffect(() => {
     if (!reviewed && step !== REVIEW_STEP) return
@@ -332,11 +337,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, draft, onClose, on
                         label={tr('macosVersion')}
                         value={opts.macos}
                         onChange={(macos) => set({ macos })}
-                        options={releases.map((r) => ({
-                          value: r.version,
-                          label: `macOS ${r.version}`,
-                          detail: `${(r.size / 1e9).toFixed(1)} GB${isCached(r.version) ? ` · ${tr('offlineCached')}` : ''}`,
-                        }))}
+                        options={releases.map((r) => {
+                          const active = activeRelease(r.version)
+                          const statusTag = isCached(r.version)
+                            ? tr('offlineCached')
+                            : active
+                              ? tr(taskInstallerPhase(active.primary) === 'queued' ? 'offlineQueued' : 'offlineDownloading')
+                              : ''
+                          return {
+                            value: r.version,
+                            label: `macOS ${r.version}`,
+                            detail: `${(r.size / 1e9).toFixed(1)} GB${statusTag ? ` · ${statusTag}` : ''}`,
+                          }
+                        })}
                       />
                     )}
                 />

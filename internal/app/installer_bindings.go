@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -38,8 +39,9 @@ func (a *App) ListOfflineReleases() ([]installer.Release, error) {
 }
 
 // DownloadInstaller starts downloading an offline installer in the background
-// and returns its task ID. A download already running for the same release is
-// returned instead of starting another; CancelTask pauses it.
+// and returns its task ID. A download already running for the same release
+// (whether standalone or driven by VM creation) is returned instead of starting
+// another; CancelTask pauses a standalone download.
 func (a *App) DownloadInstaller(version string) (string, error) {
 	version = strings.TrimSpace(version)
 	if version == "" {
@@ -49,18 +51,22 @@ func (a *App) DownloadInstaller(version string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, t := range tasks.list() {
-		if t.Kind == "installer-download" && t.Status == TaskRunning && strings.EqualFold(t.Subject, version) {
-			return t.ID, nil
-		}
-	}
 	a.ensureTaskEmitter()
 	base := a.ctx
 	if base == nil {
 		base = context.Background()
 	}
-	ctx, cancel := context.WithCancel(base)
-	id := tasks.start("installer-download", version, "", cancel)
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	run, id, owned := installerDownloads.reserveOrFind("offline", version, "installer-download", func(initialPhase string) string {
+		ctx, cancel = context.WithCancel(base)
+		return tasks.startWithInstaller("installer-download", version, "", "offline", version, initialPhase, cancel)
+	})
+	if !owned {
+		return id, nil
+	}
 	a.emitLog("installer", "Downloading macOS "+version+" offline installer")
 	go func() {
 		defer cancel()
@@ -70,12 +76,17 @@ func (a *App) DownloadInstaller(version string) (string, error) {
 				a.emitLog("installer", u.Message)
 			}
 			tasks.update(id, u)
+			run.publish(u)
 		})
+		if ctx.Err() != nil && err != nil {
+			err = context.Canceled
+		}
+		installerDownloads.complete(run, res, err)
 		switch {
 		case err == nil:
 			a.emitLog("installer", "Installer ready: "+res.Image)
 			tasks.finish(id, res.Image, nil)
-		case ctx.Err() != nil:
+		case errors.Is(err, context.Canceled):
 			a.emitLog("installer", "Download paused; starting it again continues where it stopped")
 			tasks.finish(id, "", context.Canceled)
 		default:

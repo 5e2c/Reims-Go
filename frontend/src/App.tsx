@@ -15,7 +15,7 @@ import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLoc
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './lib/macosRelease'
-import { currentTask, finishedTaskTTL, pruneFinishedTasks, upsertTask } from './lib/tasks'
+import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStats } from './lib/vmStats'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
@@ -346,8 +346,10 @@ export const App: React.FC = () => {
         } else {
           toasts.push({ kind: 'ok', title: isRuntime ? tr('toastRuntimeReady', { v: task.result || task.subject }) : tr('toastInstallerReady', { v: task.subject }) })
         }
-      } else if (task.status === 'canceled') toasts.push({ kind: 'ok', title: tr('toastDownloadPaused') })
-      else fail(tr(isRuntime ? 'failRuntime' : isRecovery ? 'failAttachInstaller' : 'failDownload'), task.error ?? '')
+      } else if (task.status === 'canceled') {
+        const wasQueued = task.step.toLowerCase().includes('waiting for another download')
+        toasts.push({ kind: 'ok', title: tr(wasQueued ? 'toastQueueCanceled' : 'toastDownloadPaused') })
+      } else fail(tr(isRuntime ? 'failRuntime' : isRecovery ? 'failAttachInstaller' : 'failDownload'), task.error ?? '')
     }
     setTaskMap((prev) => upsertTask(prev, task))
   }
@@ -749,11 +751,12 @@ export const App: React.FC = () => {
   }
 
   // The wizard closes as soon as the create starts; progress lives in the status bar
-  // (vm-create task). On failure the toast reopens the wizard with the same answers.
+  // (vm-create task). On failure or cancel the toast offers returning to the wizard.
   const submitCreate = (payload: CreateOpts, draft: WizardDraft) => {
     setShowWizard(false)
     setWizardDraft(null)
     const name = payload.name
+    const hasDownload = payload.source_mode === 'offline' || payload.source_mode === 'apple'
     api.CreateVM(payload)
       .then(() => {
         toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
@@ -762,6 +765,15 @@ export const App: React.FC = () => {
       })
       .catch((e) => {
         void refresh()
+        if (/\bcontext canceled\b/i.test(errText(e))) {
+          toasts.push({
+            kind: 'ok',
+            title: tr('toastCreateCanceled', { name }),
+            description: hasDownload ? tr('toastCreateCanceledPartial') : undefined,
+            action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
+          })
+          return
+        }
         const parsed = parseAppError(e)
         toasts.push({
           kind: 'error',
@@ -953,7 +965,7 @@ export const App: React.FC = () => {
             onActivate={primaryAction}
             onNew={openWizard}
             onVMContextAction={onSidebarContextAction}
-            downloading={Object.values(taskMap).some((x) => x.kind === 'installer-download' && x.status === 'running')}
+            downloading={Object.values(taskMap).some(isActiveInstallerTask)}
             safeMode={state?.safe_mode}
             updateDot={!!appUpdate?.has_update}
             updateCard={showUpdateCard ? (
@@ -1126,6 +1138,7 @@ export const App: React.FC = () => {
           <CreateWizard
             locale={locale}
             host={state.host}
+            tasks={Object.values(taskMap)}
             draft={wizardDraft}
             onClose={() => { setShowWizard(false); setWizardDraft(null) }}
             onSubmit={submitCreate}
