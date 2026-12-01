@@ -100,8 +100,8 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
     name: 'macos-tahoe',
     dir: '',
-    // Offline by default: one exact release that installs with no network
-    // (roadmap M2.3; `reims-ctl create --help`, upstream 3731afd).
+    // Offline by default: installs an exact release without guest network access
+    // (`reims-ctl create --help`, upstream 3731afd).
     source_mode: 'offline',
     macos: '',
     offline: true,

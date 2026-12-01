@@ -22,15 +22,12 @@ type PagingFile struct {
 	VolumeFreeGB float64
 }
 
-// CommitHeadroom returns the commit limit Windows can reach and the commit it
-// can still grant, counting what paging files can still grow on top of the
-// current limit and free commit. A commit larger than the free commit makes
-// Windows grow a system-managed or min/max-sized paging file on the spot
-// (measured 2026-12-01: one 24.3 GB CreateFileMapping with 14.3 GB free grew
-// the limit from 37.4 to 47.4 GB), so the current limit alone refuses VMs
-// that would start. Growth is capped by each file's maximum and its volume's
-// free space less pagingFileDiskReserveGB; a fixed-size or absent paging file
-// adds nothing.
+// CommitHeadroom returns the reachable Windows commit limit and available
+// commit charge, adding expandable paging-file capacity on top of current
+// values. Windows expands system-managed or min/max-sized paging files on
+// demand when a commit exceeds the current limit, capped by each file's
+// maximum size and its volume's free space minus pagingFileDiskReserveGB;
+// fixed-size or disabled paging files add zero growth.
 func CommitHeadroom(limitGB, availGB float64, files []PagingFile) (reachableLimitGB, reachableAvailGB float64) {
 	growth := PagingFileGrowthGB(files)
 	return limitGB + growth, availGB + growth

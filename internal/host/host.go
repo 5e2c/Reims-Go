@@ -79,12 +79,9 @@ type Report struct {
 	AvailRAMGB             float64          `json:"avail_ram_gb"`
 	MemoryLoadPct          int              `json:"memory_load_pct"`
 	MemorySpec             *HostMemorySpec  `json:"memory_spec,omitempty"`
-	// Commit memory: QEMU commits all guest RAM at start (CreateFileMapping), so
-	// a VM needs its memory free in the commit charge, not just in physical RAM.
-	// Measured 2026-11-28: 14.7 GiB commit free with 17.3 GiB physical free, and a
-	// 16G guest failed ("Cannot set up guest memory"); the paging file setup of
-	// that host was not recorded. Both values include what the paging files can
-	// still grow (CommitHeadroom): Windows grows them when a commit needs it.
+	// QEMU commits all guest RAM at start (CreateFileMapping), so a VM requires
+	// available Windows commit charge rather than physical free RAM alone. Both
+	// values include expandable paging-file headroom (CommitHeadroom).
 	CommitAvailGB             float64             `json:"commit_avail_gb"`
 	CommitLimitGB             float64             `json:"commit_limit_gb"`
 	PagingFileGrowthGB        float64             `json:"paging_file_growth_gb,omitempty"` // part of both values above

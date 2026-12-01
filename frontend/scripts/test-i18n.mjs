@@ -20,7 +20,7 @@ function walkFiles(dir, exts) {
   return out
 }
 
-test('Static Guard (CRITICAL-1): lazy i18n domain keys are always backed by domain .gen imports', () => {
+test('lazy i18n domain keys are always backed by domain .gen imports', () => {
   const lazyDomains = ['wizard', 'settings', 'plugins']
   const keyToDomain = new Map()
   for (const dom of ['core', 'vm', ...lazyDomains]) {
@@ -90,7 +90,7 @@ test('Static Guard (CRITICAL-1): lazy i18n domain keys are always backed by doma
   }
 })
 
-test('Static Guard (CRITICAL-2): every stack-*, notice-*, error-boundary*, and toast-* class in TSX exists in CSS', () => {
+test('every stack-*, notice-*, error-boundary*, and toast-* class in TSX exists in CSS', () => {
   const css =
     fs.readFileSync(path.join(srcDir, 'styles', 'app.css'), 'utf8') +
     '\n' +
@@ -114,7 +114,7 @@ test('Static Guard (CRITICAL-2): every stack-*, notice-*, error-boundary*, and t
   }
 })
 
-test('Static Guard (CRITICAL-3): Radix Presence .menu/.tooltip animations never replay on close', () => {
+test('Radix Presence .menu/.tooltip animations never replay on close', () => {
   const rawCss = fs.readFileSync(path.join(srcDir, 'styles', 'app.css'), 'utf8')
   const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, '')
   const titleMenus = fs.readFileSync(path.join(srcDir, 'components', 'TitleMenus.tsx'), 'utf8')
@@ -171,7 +171,7 @@ test('Static Guard (CRITICAL-3): Radix Presence .menu/.tooltip animations never 
   )
 })
 
-test('Static Guard (CRITICAL-4): software-composited UI avoids backdrop-filter and slow pre shaping', () => {
+test('software-composited UI avoids backdrop-filter and slow pre shaping', () => {
   const rawCss = fs.readFileSync(path.join(srcDir, 'styles', 'app.css'), 'utf8')
   const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, '')
 

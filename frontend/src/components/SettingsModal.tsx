@@ -44,7 +44,7 @@ import type { VMKeymapPreset, VMKeymapHostModifier, VMKeymapGuestModifier } from
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 
-// VM settings (docs/design-guidelines.md §2–3): edits are staged here and written in
+// VM settings (see docs/design-guidelines.md): edits are staged here and written in
 // one `reims-ctl set` on Save, because upstream applies every change on the
 // next start. Each row marks itself when it differs from the VM's current
 // value and can be put back on its own.

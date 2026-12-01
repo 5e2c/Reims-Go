@@ -59,7 +59,7 @@ type AppState struct {
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 	ActiveGuides   []string                   `json:"active_guides,omitempty"`
-	// InstallGuideEnabled is true while the builtin.install-guide plugin is active.
+	// InstallGuideEnabled reports whether the VM-window install guide service is active.
 	InstallGuideEnabled bool `json:"install_guide_enabled,omitempty"`
 	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
 	NeedsSetup bool `json:"needs_setup"`

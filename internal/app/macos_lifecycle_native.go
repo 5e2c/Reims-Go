@@ -247,12 +247,11 @@ func (a *App) startVMLegacy(name string) error {
 			a.emitVMLog(name, "Warning: could not read arg ledger: "+ledgerErr.Error())
 			ledger = &plugin.ArgLedger{Version: 1, Owners: map[string][]plugin.ArgFragment{}}
 		}
-		// Fragments written before the builtins were merged into the core
-		// belong to the core now; carry them instead of re-adding them.
+		// Reassign macOS-owned fragments from legacy builtin.core records to
+		// builtin.guest.macos before reconciling.
 		guest.MigrateLedger(ledger)
-		// Adopt/strip pre-ledger or out-of-band managed fragments before reconciling
-		// so upgrading existing VMs never duplicates QEMU device IDs (B1).
-		// BeforeStartPayload above already saw the original curDetail.ExtraArgs.
+		// Strip pre-ledger or out-of-band managed fragments so upgrading existing
+		// VMs never duplicates QEMU device IDs.
 		baseExtraArgs := stripLegacyManagedExtraArgs(curDetail.ExtraArgs)
 		reconciled := plugin.ReconcileStartIntents(baseExtraArgs, ledger, mgr.Registry().ActivePluginIDs(), intents)
 		reconciled.Changed = strings.TrimSpace(curDetail.ExtraArgs) != reconciled.ExtraArgs
