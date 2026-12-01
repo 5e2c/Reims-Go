@@ -34,6 +34,7 @@ var ReimsMacOSCapabilities = []string{
 // as the compiled-in `builtin.driver.reims-macos` extension (§3.2, §5.3).
 type Options struct {
 	OwnerID                string
+	ManagedByDesktop       bool
 	WHPXFallbackEnabled    func() bool
 	ColdRebootEnabled      func() bool
 	MigrateLedger          func(*plugin.ArgLedger)
