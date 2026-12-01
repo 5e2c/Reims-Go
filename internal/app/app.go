@@ -94,6 +94,7 @@ type App struct {
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
 	themeMode      installguide.Theme
+	vmClosePrompts sync.Map
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as

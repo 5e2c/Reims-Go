@@ -34,6 +34,8 @@ var (
 	procFindWindowExW       = user32.NewProc("FindWindowExW")
 	procSendMessageW        = user32.NewProc("SendMessageW")
 	procSendMessageTimeoutW = user32.NewProc("SendMessageTimeoutW")
+	procGetWindowPID        = user32.NewProc("GetWindowThreadProcessId")
+	procAllowSetForeground  = user32.NewProc("AllowSetForegroundWindow")
 )
 
 type copyDataStruct struct {
@@ -55,6 +57,20 @@ func findWindow() uintptr {
 	}
 	h, _, _ := procFindWindowExW.Call(hwndMessage, 0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(name)))
 	return h
+}
+
+// ForwardVMClose delegates both the request and the foreground permission
+// inherited from the VM window that launched this helper.
+func ForwardVMClose(name string) bool {
+	hwnd := findWindow()
+	if hwnd == 0 {
+		return false
+	}
+	var pid uint32
+	if tid, _, _ := procGetWindowPID.Call(hwnd, uintptr(unsafe.Pointer(&pid))); tid != 0 {
+		procAllowSetForeground.Call(uintptr(pid))
+	}
+	return sendToWindow(hwnd, WindowArgs{CloseVM: name}.Args(), 500) == nil
 }
 
 // sendToWindow delivers args to the running window as if a second

@@ -1,4 +1,8 @@
 {
+  "window.close.title": "Close “{name}”?",
+  "window.close.description": "Shut down asks macOS to shut down. Suspend saves the session.",
+  "window.close.description_no_suspend": "The current runtime does not support suspend. Shut down asks macOS to shut down.",
+  "window.close.suspend": "Suspend",
   "doctor.title": "Reims-Go Host Environment Check",
   "doctor.os": "Operating System",
   "doctor.cpu": "CPU & Core Topology",

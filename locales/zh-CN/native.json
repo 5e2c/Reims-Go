@@ -1,4 +1,8 @@
 {
+  "window.close.title": "关闭「{name}」？",
+  "window.close.description": "关机将请求系统关闭。挂起会保存当前会话。",
+  "window.close.description_no_suspend": "当前运行时不支持挂起。关机将请求系统关闭。",
+  "window.close.suspend": "挂起",
   "doctor.title": "Reims-Go 宿主机环境体检",
   "doctor.os": "操作系统",
   "doctor.cpu": "处理器与核心拓扑",

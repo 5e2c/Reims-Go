@@ -31,7 +31,7 @@ type WindowArgs struct {
 	// StartResult is a file the window writes a StartResult to once StartVM
 	// has returned, so the command that asked can report it.
 	StartResult string
-	// CloseVM requests a close confirmation in the running desktop window.
+	// CloseVM asks the running client to show a confirmation over the VM display.
 	CloseVM string
 	// WaitPID is a Reims-Go process that is quitting after installing an
 	// update: the new window waits for it to exit before taking the
@@ -93,13 +93,6 @@ func (w WindowArgs) Args() []string {
 		out = append(out, flagWaitPID+strconv.FormatUint(uint64(w.WaitPID), 10))
 	}
 	return out
-}
-
-// ForwardVMClose asks an existing desktop instance to show a confirmation.
-func ForwardVMClose(name string) bool {
-	const timeoutMS = 500
-	hwnd := findWindow()
-	return hwnd != 0 && sendToWindow(hwnd, WindowArgs{CloseVM: name}.Args(), timeoutMS) == nil
 }
 
 // StartResult is the JSON the window writes to WindowArgs.StartResult.

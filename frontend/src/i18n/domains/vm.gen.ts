@@ -214,9 +214,6 @@ export const vmZh: Record<string, string> = {
   "typeIntoVM": "在虚拟机里键入",
   "typeUntypeable": "未连接 Guest Tools 时仅支持美式键盘 ASCII 字符；安装并连接 Guest Tools 后即可输入中文与任意 Unicode 文本",
   "upgradeToNVMe": "升级到 NVMe",
-  "vmCloseDesc": "关机将请求系统关闭。挂起会保存当前会话。",
-  "vmCloseDescNoSuspend": "当前运行时不支持挂起。关机将请求系统关闭。",
-  "vmCloseTitle": "关闭「{name}」？",
 }
 
 export const vmEn: Record<string, string> = {
@@ -433,7 +430,4 @@ export const vmEn: Record<string, string> = {
   "typeIntoVM": "Type into the VM",
   "typeUntypeable": "Only US-keyboard ASCII characters work without Guest Tools; connect Guest Tools for Chinese and Unicode text",
   "upgradeToNVMe": "Upgrade to NVMe",
-  "vmCloseDesc": "Shut down asks macOS to shut down. Suspend saves the session.",
-  "vmCloseDescNoSuspend": "The current runtime does not support suspend. Shut down asks macOS to shut down.",
-  "vmCloseTitle": "Close “{name}”?",
 }

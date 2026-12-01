@@ -2,7 +2,6 @@ import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { WizardDraft } from './components/CreateWizard'
 import { DeleteDialog } from './components/DeleteDialog'
-import { VMCloseDialog } from './components/VMCloseDialog'
 import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './components/OnlineRecoveryDialog'
 import { SendTextDialog } from './components/SendTextDialog'
@@ -90,7 +89,6 @@ export const App: React.FC = () => {
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [discardSuspendTarget, setDiscardSuspendTarget] = useState<string | null>(null)
-  const [vmCloseRequests, setVMCloseRequests] = useState<string[]>([])
   const [cloneSource, setCloneSource] = useState<string | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
@@ -878,19 +876,9 @@ export const App: React.FC = () => {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   const appDialogOpen = showSetup || showWizard || showSettings || affinityTarget || deleteTarget ||
     discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate
-  const vmCloseTarget = appDialogOpen ? undefined : vmCloseRequests[0]
-  const finishVMWindowClose = (name: string, action?: 'stop' | 'suspend') => {
-    setVMCloseRequests((requests) => requests.filter((target) => target !== name))
-    if (action) {
-      setSelected(name)
-      onVMActionFor(name, action, true)
-    } else if (vmCloseRequests.length === 1) {
-      api.FocusVMWindow(name).catch(() => {})
-    }
-  }
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
-    if (appDialogOpen || vmCloseTarget) return
+    if (appDialogOpen) return
     if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
@@ -916,10 +904,7 @@ export const App: React.FC = () => {
       setSelected(name)
       setDiscardSuspendTarget(name)
     })
-    const offClose = events.onVMCloseRequest((name) => {
-      setVMCloseRequests((requests) => requests.includes(name) ? requests : [...requests, name])
-    })
-    return () => { offSelect(); offNew(); offDiscard(); offClose() }
+    return () => { offSelect(); offNew(); offDiscard() }
   }, [])
 
   // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
@@ -1320,18 +1305,6 @@ export const App: React.FC = () => {
 
         {deleteTarget && (
           <DeleteDialog locale={locale} name={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
-        )}
-
-        {vmCloseTarget && (
-          <VMCloseDialog
-            locale={locale}
-            name={displayNames[vmCloseTarget] || vmCloseTarget}
-            canSuspend={canSuspend}
-            busy={Object.prototype.hasOwnProperty.call(busy, vmCloseTarget)}
-            onStop={() => finishVMWindowClose(vmCloseTarget, 'stop')}
-            onSuspend={() => finishVMWindowClose(vmCloseTarget, 'suspend')}
-            onCancel={() => finishVMWindowClose(vmCloseTarget)}
-          />
         )}
 
         {discardSuspendTarget && (
