@@ -2,6 +2,7 @@ package guesttools
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"io"
 	"os"
@@ -15,8 +16,11 @@ const (
 	InstallCommand  = "sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command"
 )
 
+//go:embed file_sync.sh
+var guestFileSync string
+
 // BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, Guest Tools 4 POSIX agent script
+// containing the per-VM Bearer token config, Guest Tools POSIX agent script
 // (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
 // sync, and caffeinate prevent-sleep daemon), plus install/uninstall/pmset scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
@@ -65,7 +69,7 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 4 stock-macOS POSIX shell daemon
+// GuestAgentScript returns the Guest Tools stock-macOS POSIX shell daemon
 // (no Xcode or Python required):
 //   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
 //   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
@@ -73,7 +77,7 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 //   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 4: clipboard, WebDAV share, read-only Windows drives, prevent-sleep.
+# Reims Guest Tools: clipboard, WebDAV share, read-only Windows drives, prevent-sleep.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -309,7 +313,7 @@ report_status() {
     curl -fsS -m 3 -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":6}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":7}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -484,62 +488,7 @@ sync_clipboard() {
     esac
 }
 
-sync_files() {
-    [ "$mount_mode" = "webdav" ] && return 0
-    [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
-    remote_list="$TMP_DIR/remote_files.tsv"
-    if ! curl -fsS -m 5 \
-        -H "Authorization: Bearer $REIMS_TOKEN" \
-        "$REIMS_HOST_URL/v1/files" -o "$remote_list" 2>/dev/null; then
-        return 0
-    fi
-
-    # 1. Host -> Guest (download new or strictly newer files)
-    while IFS="$TAB" read -r rmtime rsize rrel; do
-        [ -n "$rrel" ] || continue
-        local_path="$SHARE_SYNC/$rrel"
-        need_dl=0
-        if [ ! -f "$local_path" ]; then
-            need_dl=1
-        else
-            lmtime=$(stat -f '%m' "$local_path" 2>/dev/null || echo 0)
-            if [ "$rmtime" -gt $((lmtime + 2)) ]; then
-                need_dl=1
-            fi
-        fi
-        if [ "$need_dl" -eq 1 ]; then
-            mkdir -p "$(dirname "$local_path")"
-            enc=$(urlencode "$rrel")
-            dl_tmp="$TMP_DIR/dl.part"
-            if curl -fsS -m 60 \
-                -H "Authorization: Bearer $REIMS_TOKEN" \
-                "$REIMS_HOST_URL/v1/file?path=$enc" -o "$dl_tmp" 2>/dev/null; then
-                mv -f "$dl_tmp" "$local_path"
-                touch -d "@$rmtime" "$local_path" 2>/dev/null || true
-            else
-                rm -f "$dl_tmp"
-            fi
-        fi
-    done <"$remote_list"
-
-    # 2. Guest -> Host (upload new or strictly newer files)
-    find "$SHARE_SYNC" -type f ! -name '.*' ! -path '*/.*' 2>/dev/null | while IFS= read -r fpath; do
-        rel=${fpath#"$SHARE_SYNC/"}
-        [ -n "$rel" ] || continue
-        lmtime=$(stat -f '%m' "$fpath" 2>/dev/null || echo 0)
-        lsize=$(stat -f '%z' "$fpath" 2>/dev/null || echo 0)
-        [ "$lsize" -le 268435456 ] || continue
-        rmtime=$(awk -F '\t' -v p="$rel" '$3==p {print $1; exit}' "$remote_list")
-        [ -n "$rmtime" ] || rmtime=0
-        if [ "$lmtime" -gt $((rmtime + 2)) ]; then
-            enc=$(urlencode "$rel")
-            curl -fsS -m 60 -X PUT \
-                -H "Authorization: Bearer $REIMS_TOKEN" \
-                --data-binary "@$fpath" \
-                "$REIMS_HOST_URL/v1/file?path=$enc&mtime=$lmtime" >/dev/null 2>&1 || true
-        fi
-    done
-}
+` + guestFileSync + `
 
 text_input_loop() {
     hdr="$TMP_DIR/txt_hdr"
@@ -668,12 +617,12 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 4 installed and connected!"
+    echo "Reims Guest Tools installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Prevent-sleep: controlled live from Reims-Go host UI"
 else
-    echo "Reims Guest Tools 4 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }

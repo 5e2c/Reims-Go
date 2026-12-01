@@ -11,13 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,6 +196,7 @@ type registeredVM struct {
 // (reachable from QEMU SLIRP guests as http://10.0.2.2:<port>).
 type Server struct {
 	mu               sync.RWMutex
+	fileMu           sync.Mutex
 	clipWriteMu      sync.Mutex
 	clip             Clipboard
 	vms              map[string]*registeredVM // keyed by VM name
@@ -1162,209 +1160,4 @@ func (s *Server) handleHostText(w http.ResponseWriter, r *http.Request) {
 		fn(vmSnap.name, string(body))
 	}
 	w.WriteHeader(http.StatusAccepted)
-}
-
-func isIgnoredSharedName(name string) bool {
-	return name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "._")
-}
-
-// resolveSharedPath validates a relative slash path and ensures the resulting
-// path stays strictly inside rootDir (no .., absolute paths, drive letters, or
-// symlink escapes).
-func resolveSharedPath(rootDir, rel string) (string, error) {
-	if rootDir == "" {
-		return "", errors.New("shared directory not configured")
-	}
-	if strings.ContainsRune(rel, 0) || strings.Contains(rel, `\`) {
-		return "", errors.New("invalid path")
-	}
-	trimmed := strings.TrimSpace(rel)
-	if trimmed == "" || strings.HasPrefix(trimmed, "/") {
-		return "", errors.New("invalid relative path")
-	}
-	for _, rawSeg := range strings.Split(trimmed, "/") {
-		if rawSeg == ".." || rawSeg == "." {
-			return "", errors.New("path traversal not allowed")
-		}
-	}
-	clean := path.Clean("/" + trimmed)
-	clean = strings.TrimPrefix(clean, "/")
-	if clean == "" || clean == "." || strings.HasPrefix(clean, "..") {
-		return "", errors.New("invalid relative path")
-	}
-	parts := strings.Split(clean, "/")
-	if len(parts) > MaxSharedDepth {
-		return "", errors.New("path too deep")
-	}
-	for _, seg := range parts {
-		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, `:\<>|"?*`) || isIgnoredSharedName(seg) {
-			return "", errors.New("invalid path segment")
-		}
-	}
-	rootAbs, err := filepath.Abs(rootDir)
-	if err != nil {
-		return "", err
-	}
-	full := filepath.Join(append([]string{rootAbs}, parts...)...)
-	relBack, err := filepath.Rel(rootAbs, full)
-	if err != nil || relBack == "." || strings.HasPrefix(relBack, "..") || filepath.IsAbs(relBack) {
-		return "", errors.New("path escapes shared root")
-	}
-	return full, nil
-}
-
-func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
-	vm := s.authenticate(r)
-	if vm == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if vm.sharedDir == "" {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	if err := os.MkdirAll(vm.sharedDir, 0o755); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	rootAbs, err := filepath.Abs(vm.sharedDir)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	type entry struct {
-		mtime int64
-		size  int64
-		rel   string
-	}
-	var list []entry
-	_ = filepath.WalkDir(rootAbs, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if p == rootAbs {
-			return nil
-		}
-		name := d.Name()
-		if isIgnoredSharedName(name) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(rootAbs, p)
-		if err != nil {
-			return nil
-		}
-		slash := filepath.ToSlash(rel)
-		if strings.Count(slash, "/")+1 > MaxSharedDepth {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > MaxUploadBytes {
-			return nil
-		}
-		if len(list) >= MaxSharedFiles {
-			return fs.SkipAll
-		}
-		list = append(list, entry{mtime: info.ModTime().Unix(), size: info.Size(), rel: slash})
-		return nil
-	})
-	sort.Slice(list, func(i, j int) bool { return list[i].rel < list[j].rel })
-	w.Header().Set("Content-Type", "text/tab-separated-values; charset=utf-8")
-	for _, e := range list {
-		_, _ = fmt.Fprintf(w, "%d\t%d\t%s\n", e.mtime, e.size, e.rel)
-	}
-}
-
-func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
-	vm := s.authenticate(r)
-	if vm == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	rel := r.URL.Query().Get("path")
-	full, err := resolveSharedPath(vm.sharedDir, rel)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	switch r.Method {
-	case http.MethodGet:
-		info, err := os.Lstat(full)
-		if err != nil {
-			if os.IsNotExist(err) {
-				http.NotFound(w, r)
-				return
-			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !info.Mode().IsRegular() {
-			http.Error(w, "not a regular file", http.StatusBadRequest)
-			return
-		}
-		f, err := os.Open(full)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		defer f.Close()
-		w.Header().Set("X-File-Mtime", strconv.FormatInt(info.ModTime().Unix(), 10))
-		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-		w.Header().Set("Content-Type", "application/octet-stream")
-		_, _ = io.Copy(w, f)
-	case http.MethodPut, http.MethodPost:
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		tmp, err := os.CreateTemp(filepath.Dir(full), ".reims-upload-*")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		tmpName := tmp.Name()
-		n, copyErr := io.Copy(tmp, io.LimitReader(r.Body, MaxUploadBytes+1))
-		closeErr := tmp.Close()
-		if copyErr != nil || closeErr != nil || n > MaxUploadBytes {
-			_ = os.Remove(tmpName)
-			if n > MaxUploadBytes {
-				http.Error(w, "file exceeds 256 MiB limit", http.StatusRequestEntityTooLarge)
-				return
-			}
-			http.Error(w, "write failed", http.StatusInternalServerError)
-			return
-		}
-		if mtimeStr := r.URL.Query().Get("mtime"); mtimeStr != "" {
-			if ts, perr := strconv.ParseInt(mtimeStr, 10, 64); perr == nil && ts > 0 {
-				t := time.Unix(ts, 0)
-				_ = os.Chtimes(tmpName, t, t)
-			}
-		}
-		if err := os.Rename(tmpName, full); err != nil {
-			_ = os.Remove(tmpName)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
 }
