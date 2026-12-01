@@ -42,7 +42,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { I18nKey, locText, t } from '../i18n'
+import { I18nKey, localeDir, locText, t } from '../i18n'
 import {
   controllerLabel, formatBytes, formatDiskUsage, formatMemory, formatUptime, graphicsLabel,
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
@@ -389,6 +389,7 @@ export const VMPage: React.FC<Props> = ({
   // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
   const menu = (
     <Menu.Root
+      dir={localeDir(locale)}
       open={moreMenuOpen}
       onOpenChange={(o) => {
         if (o) morePointerClosed.current = false
@@ -980,6 +981,7 @@ export const VMPage: React.FC<Props> = ({
                       {tr('sshOpenTerminal')}
                     </Button>
                     <Menu.Root
+                      dir={localeDir(locale)}
                       open={sshMenuOpen}
                       onOpenChange={(o) => {
                         if (o) sshPointerClosed.current = false

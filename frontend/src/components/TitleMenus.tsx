@@ -1,7 +1,7 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, PanelLeft } from 'lucide-react'
 import React, { useRef, useState } from 'react'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, localeDir, t } from '../i18n'
 import { useVMStats } from '../lib/vmStats'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
@@ -90,6 +90,7 @@ export const TitleMenus: React.FC<Props> = ({
   // `indented`: the menu has check marks, so every row shares their indent.
   const menu = (id: MenuId, label: string, content: React.ReactNode, indented = false) => (
     <Menu.Root
+      dir={localeDir(locale)}
       modal={false}
       open={menuState.id === id}
       onOpenChange={(o) => {
@@ -159,9 +160,10 @@ export const TitleMenus: React.FC<Props> = ({
             pointerClosedRef.current = false
           }}
           onPointerDownOutside={(e) => {
+            const orig = e.detail.originalEvent
             const target = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null
             const trigger = target?.closest('button.titlebar-menu') ?? null
-            if (trigger && navRef.current?.contains(trigger)) {
+            if (orig.button === 0 && !orig.ctrlKey && trigger && navRef.current?.contains(trigger)) {
               e.preventDefault()
               return
             }
