@@ -1088,7 +1088,26 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 	if !hasPanel {
 		return nil, fmt.Errorf("plugin %q has no active panel", pluginID)
 	}
+	method, spec, known := plugin.ResolveBridgeMethod(method)
+	if !known {
+		return nil, fmt.Errorf("panel bridge method %q is not allowed", method)
+	}
+	if spec.Status != plugin.ContractStable {
+		return nil, fmt.Errorf("panel bridge method %q is experimental and not available in bridgeApi %s", method, plugin.BridgeAPIVersion)
+	}
 	switch method {
+	case "hello":
+		if err := mgr.Broker().AllowRate(pluginID); err != nil {
+			return nil, err
+		}
+		eff := mgr.CurrentLocale()
+		return map[string]any{
+			"bridgeApi": plugin.BridgeAPIVersion,
+			"uiApi":     plugin.UIAPIVersion,
+			"features":  plugin.HostFeatures(),
+			"locale":    string(eff),
+			"dir":       i18n.DirOf(eff),
+		}, nil
 	case "i18n.getBundle":
 		if err := mgr.Broker().AllowRate(pluginID); err != nil {
 			return nil, err
@@ -1119,7 +1138,7 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 			})
 		}
 		return out, nil
-	case "notify":
+	case "ui.notify":
 		title, _ := params["title"].(string)
 		body, _ := params["body"].(string)
 		if err := mgr.Broker().Notify(pluginID, title, body); err != nil {
