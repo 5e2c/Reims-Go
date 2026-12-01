@@ -39,7 +39,7 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 	agent, uninstall, install := string(GuestAgentScript()), string(GuestUninstallScript()), string(GuestInstallScript())
 	dnsPaths := strings.NewReplacer(
 		"/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist", "$PWD/dns-proxy.plist",
-		`"/Library/Application Support/ReimsGuestTools`, `"$PWD/system tools`,
+		"/private/etc/reims-host-dns", `"$PWD/system tools"`,
 		"/Volumes/REIMSTOOLS/Disable-Host-DNS.command", "$PWD/media/Disable-Host-DNS.command",
 	)
 	uninstall = dnsPaths.Replace(uninstall)

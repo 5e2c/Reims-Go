@@ -1251,9 +1251,9 @@ export const VMPage: React.FC<Props> = ({
                 const toolsAttached = !!detail.guest_tools_attached
                 const disableCmd = toolsAttached
                   ? HOST_DNS_DISABLE_CMD
-                  : 'sh "/Library/Application Support/ReimsGuestTools/Disable-Host-DNS.command"'
-                const showApplySub = dnsEnabled && (dnsStale || !dnsActive || !dnsReported)
-                const showDisableSub = !dnsEnabled && (dnsActive || (running && !dnsReported))
+                  : 'sh /private/etc/reims-host-dns/Disable-Host-DNS.command'
+                const showApplySub = dnsEnabled && (dnsStale || !dnsActive)
+                const showDisableSub = dnsActive || dnsStale || (dnsEnabled && running && !dnsReported)
 
                 let dnsStatus: React.ReactNode
                 if (hostDNSLoadErr && hostDNS === null) {
@@ -1279,7 +1279,7 @@ export const VMPage: React.FC<Props> = ({
                       {tr('hostDNSStatusPending')}
                     </span>
                   )
-                } else if (dnsReported && dnsActive) {
+                } else if (dnsReported && (dnsActive || dnsStale)) {
                   dnsStatus = (
                     <span className="conn-status is-warn">
                       <span className="conn-status-dot" aria-hidden="true" />
@@ -1305,34 +1305,27 @@ export const VMPage: React.FC<Props> = ({
                         <Switch
                           label={tr('guestToolsHostDNS')}
                           checked={dnsEnabled}
-                          disabled={busy || guestToolsLocked || hostDNSBusy || hostDNS === null}
+                          disabled={busy || guestToolsLocked || hostDNSBusy || hostDNS === null || (dnsEnabled && (dnsActive || dnsStale))}
                           onChange={(checked) => void handleToggleHostDNS(checked)}
                         />
                       </div>
                     </div>
                     {showApplySub && (
-                      <div className="conn-row conn-sub conn-sub-stack">
-                        <div className="conn-sub-line">
-                          <div className="conn-main">
-                            <span className={`conn-meta${dnsStale ? ' warn-text' : ''}`}>
-                              {tr(dnsStale ? 'hostDNSStaleHint' : 'hostDNSApplyHint')}
-                            </span>
-                          </div>
-                          {toolsAttached && (
-                            <div className="conn-ctrl conn-ctrl-grow">
-                              <div className="ssh-pill">
-                                <code title={HOST_DNS_APPLY_CMD}>{HOST_DNS_APPLY_CMD}</code>
-                                <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(HOST_DNS_APPLY_CMD)} />
-                                {running && (
-                                  <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(HOST_DNS_APPLY_CMD)} />
-                                )}
-                              </div>
-                            </div>
-                          )}
+                      <div className="conn-row conn-sub">
+                        <div className="conn-main">
+                          <span className="conn-meta">
+                            {tr(!toolsAttached ? 'hostDNSAttachHint' : dnsStale ? 'hostDNSStaleHint' : 'hostDNSApplyHint')}
+                          </span>
                         </div>
-                        {!dnsStale && (
-                          <div className="conn-sub-note">
-                            {tr('hostDNSDisableHint', { cmd: disableCmd })}
+                        {toolsAttached && (
+                          <div className="conn-ctrl conn-ctrl-grow">
+                            <div className="ssh-pill">
+                              <code title={HOST_DNS_APPLY_CMD}>{HOST_DNS_APPLY_CMD}</code>
+                              <IconButton small label={tr('copy')} icon={<Copy size={13} />} onClick={() => onCopy(HOST_DNS_APPLY_CMD)} />
+                              {running && (
+                                <IconButton small label={tr('typeIntoVM')} icon={<Keyboard size={13} />} busy={busyAction === 'type'} disabled={busy} onClick={() => onTypeText(HOST_DNS_APPLY_CMD)} />
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1340,7 +1333,7 @@ export const VMPage: React.FC<Props> = ({
                     {showDisableSub && (
                       <div className="conn-row conn-sub">
                         <div className="conn-main">
-                          <span className="conn-meta warn-text">{tr('hostDNSDisableCmdHint')}</span>
+                          <span className="conn-meta">{tr('hostDNSDisableCmdHint')}</span>
                         </div>
                         <div className="conn-ctrl conn-ctrl-grow">
                           <div className="ssh-pill">

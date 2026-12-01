@@ -102,6 +102,12 @@ func (a *App) SetGuestToolsHostDNS(name string, enabled bool) error {
 	if err := requireGuestToolsVM(d.Directory); err != nil {
 		return err
 	}
+	if !enabled {
+		live := srv.Status(d.Name, 45*time.Second)
+		if live.HostDNSActive || live.HostDNSConfigStale {
+			return fmt.Errorf("remove the Host DNS proxy in macOS before disabling it")
+		}
+	}
 	cfg, err := guesttools.LoadOrCreateVMConfig(d.Directory, d.Name, a.vmSharedDir(d.Name), port)
 	if err != nil {
 		return err

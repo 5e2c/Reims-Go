@@ -458,9 +458,6 @@ h1, h2, h3, p { margin: 0; }
 .conn-row.conn-sub { min-height: 40px; padding-top: 0; padding-left: 28px; }
 .conn-row.conn-sub::before { display: none; }
 .conn-row.conn-sub .conn-main { flex: 0 0 auto; }
-.conn-row.conn-sub.conn-sub-stack { flex-direction: column; align-items: stretch; gap: var(--sp-1); padding-bottom: 10px; }
-.conn-sub-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
-.conn-sub-note { font-size: var(--fs-12); color: var(--text-3); overflow-wrap: anywhere; user-select: text; }
 .conn-ctrl { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .conn-ctrl-grow { flex: 1; flex-shrink: 1; min-width: 0; justify-content: flex-end; }
 .conn-ctrl .btn { height: 28px; padding: 0 11px; font-size: 12.5px; }
@@ -2032,7 +2029,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
   .review-group:last-child .review-rows { grid-template-columns: max-content 1fr; }
   .vm-spec-card { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; }
   .affinity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .conn-row, .conn-sub-line, .srow-head, .row, .row-head, .page-head { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+  .conn-row, .srow-head, .row, .row-head, .page-head { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
   .row-main, .srow-text { flex: 1 1 220px; }
   .conn-ctrl, .row-right, .srow-ctrl { flex-wrap: wrap; max-width: 100%; min-width: 0; }
   .plugin-search-wrap, .plugin-search { width: 100%; }

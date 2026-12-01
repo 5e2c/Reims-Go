@@ -92,6 +92,7 @@ export const AppSettingsPage: React.FC<Props> = ({
     setDnsSavedHint(false)
     setDnsTestResult(null)
     setDnsTesting(false)
+    setDnsSaving(false)
     api.GetHostDNSConfig()
       .then((cfg) => {
         if (!live || !cfg || dnsEditSeq.current !== seq) return
@@ -130,7 +131,7 @@ export const AppSettingsPage: React.FC<Props> = ({
 
   const saveHostDNS = async (nextMode: HostDNSMode, nextUrl: string, nextCustom: boolean) => {
     const seq = ++dnsEditSeq.current
-    dnsTestSeq.current += 1
+    resetDNSTest()
     setDnsSaving(true)
     setDnsValidationErr('')
     setDnsSavedHint(false)
@@ -156,23 +157,20 @@ export const AppSettingsPage: React.FC<Props> = ({
     }
   }
 
+  const resetDNSTest = () => {
+    dnsTestSeq.current += 1
+    setDnsTesting(false)
+    setDnsTestResult(null)
+  }
+
   const handleDNSModeChange = (nextMode: HostDNSMode) => {
     if (nextMode === dnsMode || dnsSaving) return
-    dnsTestSeq.current += 1
-    setDnsTestResult(null)
-    const candidate = dohCustom ? dohDraft.trim() : dohUrl
-    if (dohCustom && !isValidDoHURL(candidate)) {
-      setDnsMode(nextMode)
-      setDnsValidationErr(tr('hostDNSInvalidURL'))
-      return
-    }
-    void saveHostDNS(nextMode, candidate || DEFAULT_DOH_URL, dohCustom)
+    void saveHostDNS(nextMode, savedDohUrl, dohCustom)
   }
 
   const handleDoHPresetChange = (val: string) => {
     if (dnsSaving) return
-    dnsTestSeq.current += 1
-    setDnsTestResult(null)
+    resetDNSTest()
     setDnsSavedHint(false)
     if (val === CUSTOM_DOH_VALUE) {
       dnsEditSeq.current += 1
@@ -380,7 +378,7 @@ export const AppSettingsPage: React.FC<Props> = ({
                         setDohDraft(e.target.value)
                         setDnsValidationErr('')
                         setDnsSavedHint(false)
-                        setDnsTestResult(null)
+                        resetDNSTest()
                       }}
                       onBlur={() => commitCustomDoH(false)}
                       onKeyDown={(e) => {

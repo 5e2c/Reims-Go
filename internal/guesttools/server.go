@@ -759,15 +759,25 @@ func (s *Server) touchLastSeen(vmName string) {
 	s.mu.Unlock()
 }
 
-func (s *Server) authenticate(r *http.Request) *registeredVM {
-	var tok string
+func bearerToken(r *http.Request) string {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	const bearerPrefix = "Bearer "
-	if strings.HasPrefix(auth, bearerPrefix) {
-		tok = strings.TrimSpace(auth[len(bearerPrefix):])
-	} else if _, pass, ok := r.BasicAuth(); ok {
+	token, ok := strings.CutPrefix(auth, "Bearer ")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+func (s *Server) authenticate(r *http.Request) *registeredVM {
+	tok := bearerToken(r)
+	if tok == "" {
+		_, pass, _ := r.BasicAuth()
 		tok = strings.TrimSpace(pass)
 	}
+	return s.authenticateToken(tok)
+}
+
+func (s *Server) authenticateToken(tok string) *registeredVM {
 	if tok == "" {
 		return nil
 	}

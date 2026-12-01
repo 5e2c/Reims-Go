@@ -471,9 +471,7 @@ report_status() {
         dns_port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:REIMS_HOST_PORT' "$dns_plist" 2>/dev/null || true)
         dns_token_sha=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:REIMS_TOKEN_SHA256' "$dns_plist" 2>/dev/null || true)
         cur_token_sha=$(printf '%s' "$REIMS_TOKEN" | /usr/bin/shasum -a 256 2>/dev/null | awk '{print $1}' || true)
-        if [ -n "$dns_port" ] && [ "$dns_port" != "$REIMS_HOST_PORT" ]; then
-            host_dns_config_stale=true
-        elif [ -n "$dns_token_sha" ] && [ -n "$cur_token_sha" ] && [ "$dns_token_sha" != "$cur_token_sha" ]; then
+        if [ "$host_dns_active" != true ] || [ "$dns_port" != "$REIMS_HOST_PORT" ] || [ "$dns_token_sha" != "$cur_token_sha" ]; then
             host_dns_config_stale=true
         fi
     fi
@@ -829,8 +827,9 @@ FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
 FOLDER_MODE_DIR="$APP_DIR/folder_modes"
 FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
 DNS_PLIST=/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist
-if [ -f "$DNS_PLIST" ]; then
-    DNS_DISABLE="/Library/Application Support/ReimsGuestTools/Disable-Host-DNS.command"
+DNS_DIR=/private/etc/reims-host-dns
+if [ -f "$DNS_PLIST" ] || [ -f "$DNS_DIR/dns-proxy.previous-dns" ]; then
+    DNS_DISABLE="$DNS_DIR/Disable-Host-DNS.command"
     if [ ! -x "$DNS_DISABLE" ]; then
         DNS_DISABLE=/Volumes/REIMSTOOLS/Disable-Host-DNS.command
     fi

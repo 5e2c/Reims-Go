@@ -2,7 +2,7 @@
 set -eu
 export LC_ALL=C
 MEDIA=/Volumes/REIMSTOOLS
-APP_DIR="/Library/Application Support/ReimsGuestTools"
+APP_DIR=/private/etc/reims-host-dns
 PLIST=/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist
 SERVICE=system/com.reimsgo.dns-proxy
 CONF="$APP_DIR/dns-proxy.conf"
@@ -42,8 +42,25 @@ for owner in $(dns_listener_pids -iUDP:53) $(dns_listener_pids -iTCP:53 -sTCP:LI
     fi
 done
 
+if sudo test -L "$APP_DIR" ||
+    { sudo test -e "$APP_DIR" && [ "$(sudo stat -f '%u:%Lp' "$APP_DIR")" != 0:755 ]; }; then
+    echo "Host DNS requires a root-owned directory at $APP_DIR." >&2
+    exit 1
+fi
 sudo install -d -o root -g wheel -m 0755 "$APP_DIR"
 sudo install -o root -g wheel -m 0755 "$MEDIA/Disable-Host-DNS.command" "$APP_DIR/Disable-Host-DNS.command"
+rollback() {
+    result=$?
+    trap - EXIT HUP INT TERM
+    if [ "$result" -ne 0 ]; then
+        if ! "$APP_DIR/Disable-Host-DNS.command"; then
+            echo "Could not restore DNS. Rerun $APP_DIR/Disable-Host-DNS.command to retry." >&2
+        fi
+    fi
+    exit "$result"
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
 sudo install -o root -g wheel -m 0755 "$MEDIA/dns-proxy.pl" "$APP_DIR/dns-proxy.pl"
 sudo install -o root -g wheel -m 0600 /dev/null "$CONF.new"
 printf 'REIMS_HOST_PORT=%s\nREIMS_TOKEN=%s\n' "$port" "$token" | sudo tee "$CONF.new" >/dev/null
@@ -72,10 +89,7 @@ sudo tee "$PLIST" >/dev/null <<EOF
 </dict>
 </plist>
 EOF
-if ! sudo launchctl bootstrap system "$PLIST"; then
-    sudo rm -f "$PLIST"
-    exit 1
-fi
+sudo launchctl bootstrap system "$PLIST"
 
 # Check that the responding resolver owns both sockets before changing system DNS.
 addresses=$(dig @127.0.0.1 +tries=3 +time=7 +short example.com A) || addresses=
@@ -84,10 +98,6 @@ if ! printf '%s\n' "$addresses" | grep -Eq '^[0-9]+(\.[0-9]+){3}$' ||
     [ -z "$pid" ] ||
     ! dns_listener_pids -iUDP:53 | grep -Fxq "$pid" ||
     ! dns_listener_pids -iTCP:53 -sTCP:LISTEN | grep -Fxq "$pid"; then
-    if sudo launchctl print "$SERVICE" >/dev/null 2>&1; then
-        sudo launchctl bootout "$SERVICE"
-    fi
-    sudo rm -f "$PLIST"
     echo "The Host DNS proxy did not return an address for example.com." >&2
     exit 1
 fi
@@ -98,11 +108,7 @@ snapshots=$(sudo cat "$BACKUP")
 services=$(networksetup -listallnetworkservices)
 printf '%s\n' "$services" | sed '1d; /^\*/d; /^$/d' | while IFS= read -r svc; do
     previous=$(networksetup -getdnsservers "$svc")
-    already_local=0
-    if [ "$previous" = 127.0.0.1 ]; then
-        already_local=1
-        previous=Empty
-    elif [ "$previous" = "There aren't any DNS Servers set on $svc." ]; then
+    if [ "$previous" = "There aren't any DNS Servers set on $svc." ]; then
         previous=Empty
     fi
     if ! printf '%s\n' "$snapshots" | REIMS_DNS_SERVICE="$svc" awk '
@@ -112,7 +118,7 @@ printf '%s\n' "$services" | sed '1d; /^\*/d; /^$/d' | while IFS= read -r svc; do
     '; then
         printf '%s\n%s\n\n' "$svc" "$previous" | sudo tee -a "$BACKUP" >/dev/null
     fi
-    [ "$already_local" -eq 0 ] || continue
+    [ "$previous" != 127.0.0.1 ] || continue
     sudo networksetup -setdnsservers "$svc" 127.0.0.1
 done
 sudo dscacheutil -flushcache

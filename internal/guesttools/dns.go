@@ -505,11 +505,7 @@ func (s *Server) SetHostDNSConfig(cfg HostDNSConfig) {
 
 func (s *Server) handleDNSQuery(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(dnsTimeout))
-	if !strings.HasPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ") {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	vm := s.authenticate(r)
+	vm := s.authenticateToken(bearerToken(r))
 	if vm == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

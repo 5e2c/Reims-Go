@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export LC_ALL=C
-APP_DIR="/Library/Application Support/ReimsGuestTools"
+APP_DIR=/private/etc/reims-host-dns
 PLIST=/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist
 SERVICE=system/com.reimsgo.dns-proxy
 BACKUP="$APP_DIR/dns-proxy.previous-dns"
@@ -30,5 +30,5 @@ if sudo launchctl print "$SERVICE" >/dev/null 2>&1; then
     sudo launchctl bootout "$SERVICE"
 fi
 sudo dscacheutil -flushcache
-sudo rm -f "$PLIST" "$APP_DIR/dns-proxy.pl" "$APP_DIR/dns-proxy.conf" "$BACKUP" "$LOCAL_DISABLE"
+sudo rm -f "$PLIST" "$APP_DIR/dns-proxy.pl" "$APP_DIR/dns-proxy.conf" "$APP_DIR/dns-proxy.conf.new" "$BACKUP" "$LOCAL_DISABLE"
 echo "Host DNS is disabled."

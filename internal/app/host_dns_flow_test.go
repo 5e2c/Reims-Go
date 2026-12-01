@@ -103,6 +103,32 @@ func TestAppGuestToolsHostDNSToggle(t *testing.T) {
 	var token string
 	for _, enabled := range []bool{true, false} {
 		if !enabled {
+			report := func(body string) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+					fmt.Sprintf("http://127.0.0.1:%d/v1/status", port), strings.NewReader(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer "+token)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+					t.Fatalf("status report returned %d", resp.StatusCode)
+				}
+			}
+			report(`{"host_dns_active":true}`)
+			if err := a.SetGuestToolsHostDNS(name, false); err == nil {
+				t.Fatal("disabled the host endpoint while macOS still pointed to the proxy")
+			}
+			cfg, _, err := guesttools.ReadVMConfigStrict(vmDir)
+			if err != nil || !cfg.HostDNSEnabled {
+				t.Fatalf("failed disable changed the DNS policy, err = %v", err)
+			}
+			report(`{"host_dns_active":false}`)
 			if _, err := os.Stat(imagePath); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("toggle created REIMSTOOLS image: %v", err)
 			}

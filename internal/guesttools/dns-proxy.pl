@@ -4,7 +4,7 @@ use warnings;
 use IO::Socket::INET;
 use IO::Select;
 
-my $config = '/Library/Application Support/ReimsGuestTools/dns-proxy.conf';
+my $config = '/private/etc/reims-host-dns/dns-proxy.conf';
 my $host = '10.0.2.2';
 my $max_query = 4096;
 my $max_reply = 65535;
@@ -106,7 +106,7 @@ sub udp_reply {
         $end += $size;
     }
     my ($id, $flags) = unpack('nn', $reply);
-    return pack('n6', $id, $flags | 0x0200, 1, 0, 0, 0) . substr($reply, 12, $end - 8);
+    return pack('n6', $id, $flags | 0x0200, 1, 0, 0, 0) . substr($reply, 12, $end + 4 - 12);
 }
 
 while (1) {
