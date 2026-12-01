@@ -9,6 +9,9 @@ import {runtime} from '../models';
 import {installer} from '../models';
 import {http} from '../models';
 import {dataroot} from '../models';
+import {opencore} from '../models';
+
+export function ApplyVMSMBIOS(arg1:string,arg2:opencore.SMBIOSIdentity):Promise<opencore.SMBIOSIdentity>;
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
 
@@ -104,6 +107,8 @@ export function FocusVMWindowWithDriver(arg1:string,arg2:string):Promise<void>;
 
 export function ForceQuitApp():Promise<void>;
 
+export function GenerateVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
+
 export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
@@ -133,6 +138,8 @@ export function GetVMMacOS(arg1:string):Promise<string>;
 export function GetVMNote(arg1:string):Promise<string>;
 
 export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<string, any>>>;
+
+export function GetVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
 
 export function GetVMSSHUser(arg1:string):Promise<string>;
 
