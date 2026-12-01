@@ -94,7 +94,7 @@ Reims vGPU fork 的 [Preview 工作流](https://github.com/yxc0915/reims-vgpu/bl
 > **CI 边界**：GitHub 托管的 Windows Server runner 不提供 WHPX，也无法复现 Windows 10 兼容性问题。CI 只验证可编译与控制面基本可用，实际能否启动 macOS 桌面必须经过第 5 节的真机冒烟。
 
 ### 3.3 客户端下载与安装
-`internal/runtime` 从 GitHub Releases 查找 `runtime-<commit>`。正式运行时来自 `Nwflower/Reims-Go`，开启内核 Alpha 后同时列出 `yxc0915/reims-vgpu` 的 Preview。下载沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
+`internal/runtime` 从 `yxc0915/reims-vgpu` 的 GitHub Releases 查找 `runtime-<commit>`。默认列出正式运行时，开启内核 Alpha 后同时列出 Preview。下载沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
 
 ---
 
@@ -118,7 +118,7 @@ Reims vGPU 和 QEMU 的修改由各自的运行时 fork 维护。客户端仓库
 | **`stable`** | 正式发布（Release） | 从 `alpha` 晋升：在真实 Windows 10/11 宿主运行 [`scripts/smoke-runtime.ps1`](../scripts/smoke-runtime.ps1)，验证纯净目录 `doctor`、启动至 macOS 桌面、截屏与正常关机，经人工确认后晋升 |
 
 - 客户端默认仅获取 `stable` 通道；`alpha` 需用户在界面开启「接收 Alpha 版」或在 CLI 传入 `--alpha`。
-- 晋升 `stable` 时，在 `Nwflower/Reims-Go` 正式 Release 分发已通过冒烟的原始资产及同一份校验清单。客户端以 Release 状态区分通道，包内 `manifest.json` 保留构建时的 `alpha` 标记。
+- 晋升 `stable` 时，在运行时仓库将已通过冒烟的 Preview 改为正式 Release，并移除标题中的 Alpha 标记。保留原资产、校验清单和 `manifest.json` 的构建通道。
 
 ---
 
