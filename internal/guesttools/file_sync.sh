@@ -1,7 +1,7 @@
-# Keep confirmed pairs outside the share, scoped to the VM and host directory.
+# Keep confirmed pairs scoped to the current shared directories on both sides.
 sync_files() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
-    [ -d "$SHARE_SYNC" ] && [ ! -L "$SHARE_SYNC" ] || return 0
+    sync_guest_root=$(sync_guest_root_id) || return 0
 
     sync_remote="$TMP_DIR/sync-remote.tsv"
     sync_local="$TMP_DIR/sync-local.tsv"
@@ -16,7 +16,7 @@ sync_files() {
     case "$sync_scope" in
         "") ;;
         *[!0-9a-f]*) return 0 ;;
-        *) sync_state="$APP_DIR/file-sync-$sync_scope.tsv" ;;
+        *) sync_state="$APP_DIR/file-sync-$sync_scope-$sync_guest_root.tsv" ;;
     esac
     sync_previous="$sync_state"
     [ -f "$sync_state" ] || sync_previous=/dev/null
@@ -106,7 +106,13 @@ sync_header() {
     awk -v name="$1:" 'tolower($1) == tolower(name) { sub(/\r$/, "", $2); print $2; exit }' "$sync_headers"
 }
 
+sync_guest_root_id() {
+    [ -d "$SHARE_SYNC" ] && [ ! -L "$SHARE_SYNC" ] &&
+        stat -f '%d-%i-%B' "$SHARE_SYNC" 2>/dev/null
+}
+
 sync_guest_revision() {
+    [ "$(sync_guest_root_id)" = "$sync_guest_root" ] || return 1
     sync_check=$1
     while [ "$sync_check" != "$SHARE_SYNC" ]; do
         [ ! -L "$sync_check" ] || return 1

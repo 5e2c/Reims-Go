@@ -3,11 +3,15 @@ package guesttools
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -93,9 +97,62 @@ func TestFileSyncRequiresConfirmedRevisionAndContent(t *testing.T) {
 	conditions.Set(syncDigestHeader, fmt.Sprintf("%x", sha256.Sum256([]byte(got))))
 	request(http.MethodDelete, fileURL, "", conditions, http.StatusNoContent)
 	request(http.MethodHead, fileURL, "", conditions, http.StatusNotFound)
-	if err := os.Remove(shared); err != nil {
+	if err := os.Rename(shared, filepath.Join(root, "old-share")); err != nil {
 		t.Fatal(err)
 	}
 	request(http.MethodGet, "/v1/files?sync=1", "", conditions, http.StatusServiceUnavailable)
 	request(http.MethodHead, fileURL, "", conditions, http.StatusServiceUnavailable)
+	srv.RegisterVM(cfg)
+	list, _ = request(http.MethodGet, "/v1/files?sync=1", "", nil, http.StatusOK)
+	newScope := list.Get(syncScopeHeader)
+	if newScope == "" || newScope == scope {
+		t.Fatalf("recreated share must have a new scope: %q", newScope)
+	}
+	request(http.MethodHead, fileURL, "", conditions, http.StatusPreconditionFailed)
+	request(http.MethodPut, fileURL, "stale upload", conditions, http.StatusPreconditionFailed)
+	conditions = http.Header{syncScopeHeader: {newScope}}
+	request(http.MethodHead, fileURL, "", conditions, http.StatusNotFound)
+	request(http.MethodPut, "/v1/file?path=nested/file.txt", contents, conditions, http.StatusOK)
+	_, got = request(http.MethodGet, "/v1/file?path=nested/file.txt", "", conditions, http.StatusOK)
+	if got != contents {
+		t.Fatalf("nested file contents: %q", got)
+	}
+}
+
+func TestFileSyncConfinesUploadToShare(t *testing.T) {
+	shared, outside := t.TempDir(), t.TempDir()
+	link := filepath.Join(shared, "linked")
+	if err := os.Symlink(outside, link); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Skipf("directory symlink unavailable: %v", err)
+		}
+		output, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, outside).CombinedOutput()
+		if err != nil {
+			t.Fatalf("create test junction: %v: %s", err, output)
+		}
+	}
+	srv := NewTransportServer(&memClipboard{})
+	token := strings.Repeat("a", 64)
+	srv.RegisterVM(VMConfig{VMName: "sync-test", Token: token, SharedDir: shared})
+	list := httptest.NewRequest(http.MethodGet, "/v1/files?sync=1", nil)
+	list.Header.Set("Authorization", "Bearer "+token)
+	listed := httptest.NewRecorder()
+	srv.handleListFiles(listed, list)
+	scope := listed.Header().Get(syncScopeHeader)
+	if listed.Code != http.StatusOK || scope == "" {
+		t.Fatalf("listing failed: %d: %s", listed.Code, listed.Body)
+	}
+	for _, version := range []string{"", scope} {
+		req := httptest.NewRequest(http.MethodPut, "/v1/file?path=linked/upload.txt", strings.NewReader("test upload"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(syncScopeHeader, version)
+		res := httptest.NewRecorder()
+		srv.handleFile(res, req)
+		if res.Code < http.StatusBadRequest {
+			t.Fatalf("upload through an out-of-share link succeeded: %d", res.Code)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "upload.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("upload escaped share: %v", err)
+		}
+	}
 }
