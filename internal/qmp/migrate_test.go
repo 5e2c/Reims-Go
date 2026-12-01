@@ -263,12 +263,123 @@ func TestSuspendToFileHappyPath(t *testing.T) {
 	}
 	got := cmds()
 	var names []string
+	var sawBandwidthZero, sawChannels, sawDirectIO bool
 	for _, r := range got {
 		names = append(names, r.Execute)
+		if r.Execute == "migrate-set-parameters" {
+			var params map[string]any
+			if err := json.Unmarshal(r.Arguments, &params); err != nil {
+				t.Fatalf("unmarshal migrate-set-parameters: %v", err)
+			}
+			if bw, ok := params["max-bandwidth"].(float64); ok && bw == UnlimitedMigrationBandwidth {
+				sawBandwidthZero = true
+			}
+			if ch, ok := params["multifd-channels"].(float64); ok && int(ch) == DefaultMultifdChannels {
+				sawChannels = true
+			}
+			if dio, ok := params["direct-io"].(bool); ok && dio {
+				sawDirectIO = true
+			}
+		}
 	}
-	want := "stop,query-status,migrate-set-capabilities,migrate-set-parameters,migrate,query-migrate,query-migrate,quit"
+	want := "stop,query-status,migrate-set-capabilities,migrate-set-parameters,migrate-set-parameters,migrate,query-migrate,query-migrate,quit"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("commands = %q, want %q", strings.Join(names, ","), want)
+	}
+	if !sawBandwidthZero || !sawChannels || !sawDirectIO {
+		t.Fatalf("expected max-bandwidth=0 (%t), multifd-channels=%d (%t), direct-io=true (%t)",
+			sawBandwidthZero, DefaultMultifdChannels, sawChannels, sawDirectIO)
+	}
+}
+
+func TestSuspendToFileFallsBackWhenDirectIOUnsupported(t *testing.T) {
+	addr, cmds := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+		switch req.Execute {
+		case "stop", "migrate-set-capabilities", "migrate":
+			return map[string]any{"return": map[string]any{}}, false
+		case "migrate-set-parameters":
+			if strings.Contains(string(req.Arguments), `"direct-io":true`) {
+				return map[string]any{"error": map[string]any{"class": "GenericError", "desc": "No build-time support for direct-io"}}, false
+			}
+			return map[string]any{"return": map[string]any{}}, false
+		case "query-status":
+			return map[string]any{"return": map[string]any{"running": false, "status": "paused"}}, false
+		case "query-migrate":
+			return map[string]any{"return": map[string]any{"status": "completed", "total-time": 1200}}, false
+		case "quit":
+			return map[string]any{"return": map[string]any{}}, true
+		default:
+			t.Errorf("unexpected QMP command: %s", req.Execute)
+			return map[string]any{"return": map[string]any{}}, false
+		}
+	})
+
+	c, err := Dial(context.Background(), "tcp", addr)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer c.Close()
+
+	if err := suspendToFileConn(context.Background(), c, `C:\VMs\mac\suspend.vmstate`, nil, nil); err != nil {
+		t.Fatalf("suspendToFileConn with unsupported direct-io: %v", err)
+	}
+	var names []string
+	for _, r := range cmds() {
+		names = append(names, r.Execute)
+	}
+	want := "stop,query-status,migrate-set-capabilities,migrate-set-parameters,migrate-set-parameters,migrate,query-migrate,quit"
+	if strings.Join(names, ",") != want {
+		t.Fatalf("commands = %q, want %q", strings.Join(names, ","), want)
+	}
+}
+
+func TestSuspendToFileRetriesBufferedOnDirectIOVolumeFailure(t *testing.T) {
+	migrateAttempts := 0
+	addr, cmds := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+		switch req.Execute {
+		case "stop", "migrate-set-capabilities", "migrate-set-parameters":
+			return map[string]any{"return": map[string]any{}}, false
+		case "query-status":
+			return map[string]any{"return": map[string]any{"running": false, "status": "paused"}}, false
+		case "migrate":
+			migrateAttempts++
+			return map[string]any{"return": map[string]any{}}, false
+		case "query-migrate":
+			if migrateAttempts == 1 {
+				return map[string]any{"return": map[string]any{
+					"status":     "failed",
+					"error-desc": "Unable to open 'suspend.vmstate.tmp' with direct I/O",
+				}}, false
+			}
+			return map[string]any{"return": map[string]any{"status": "completed", "total-time": 1500}}, false
+		case "quit":
+			return map[string]any{"return": map[string]any{}}, true
+		default:
+			t.Errorf("unexpected QMP command: %s", req.Execute)
+			return map[string]any{"return": map[string]any{}}, false
+		}
+	})
+
+	c, err := Dial(context.Background(), "tcp", addr)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer c.Close()
+
+	if err := suspendToFileConn(context.Background(), c, `C:\VMs\mac\suspend.vmstate`, nil, nil); err != nil {
+		t.Fatalf("suspendToFileConn direct-io fallback: %v", err)
+	}
+	if migrateAttempts != 2 {
+		t.Fatalf("migrate attempts = %d, want 2", migrateAttempts)
+	}
+	var sawDisableDirectIO bool
+	for _, r := range cmds() {
+		if r.Execute == "migrate-set-parameters" && strings.Contains(string(r.Arguments), `"direct-io":false`) {
+			sawDisableDirectIO = true
+		}
+	}
+	if !sawDisableDirectIO {
+		t.Fatal("expected retry to explicitly disable direct-io")
 	}
 }
 
@@ -334,11 +445,26 @@ func TestResumeFromFileHappyPath(t *testing.T) {
 	}
 	got := cmds()
 	var names []string
-	var sawExitOnErrorFalse bool
+	var sawExitOnErrorFalse, sawBandwidthZero, sawChannels, sawDirectIO bool
 	for _, r := range got {
 		names = append(names, r.Execute)
 		if r.Execute == "migrate-incoming" && strings.Contains(string(r.Arguments), `"exit-on-error":false`) {
 			sawExitOnErrorFalse = true
+		}
+		if r.Execute == "migrate-set-parameters" {
+			var params map[string]any
+			if err := json.Unmarshal(r.Arguments, &params); err != nil {
+				t.Fatalf("unmarshal migrate-set-parameters: %v", err)
+			}
+			if bw, ok := params["max-bandwidth"].(float64); ok && bw == UnlimitedMigrationBandwidth {
+				sawBandwidthZero = true
+			}
+			if ch, ok := params["multifd-channels"].(float64); ok && int(ch) == DefaultMultifdChannels {
+				sawChannels = true
+			}
+			if _, ok := params["direct-io"]; ok {
+				sawDirectIO = true
+			}
 		}
 	}
 	want := "migrate-set-capabilities,migrate-set-parameters,migrate-incoming,query-migrate,cont"
@@ -347,6 +473,13 @@ func TestResumeFromFileHappyPath(t *testing.T) {
 	}
 	if !sawExitOnErrorFalse {
 		t.Fatal("expected migrate-incoming to pass exit-on-error:false")
+	}
+	if !sawBandwidthZero || !sawChannels {
+		t.Fatalf("expected resume max-bandwidth=0 (%t) and multifd-channels=%d (%t)",
+			sawBandwidthZero, DefaultMultifdChannels, sawChannels)
+	}
+	if sawDirectIO {
+		t.Fatal("resume must keep direct-io disabled to preserve OS read-ahead")
 	}
 }
 
