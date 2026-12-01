@@ -172,8 +172,12 @@ func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, er
 	if err != nil {
 		return nil, err
 	}
+	stableCommits := make(map[string]bool, len(stable))
+	for _, r := range stable {
+		stableCommits[r.Commit] = true
+	}
 	for _, r := range previews {
-		if r.Channel == ChannelAlpha {
+		if r.Channel == ChannelAlpha && !stableCommits[r.Commit] {
 			stable = append(stable, r)
 		}
 	}

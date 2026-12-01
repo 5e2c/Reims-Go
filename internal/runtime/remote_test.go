@@ -120,6 +120,7 @@ func TestDefaultSourceListsPreviewsFromRuntimeFork(t *testing.T) {
 		_ = json.NewEncoder(w).Encode([]ghRelease{
 			release("fork-preview", "2026-12-01T00:00:00Z", true),
 			release("fork-stable", "2026-12-01T01:00:00Z", false),
+			release("official-stable", "2026-12-01T02:00:00Z", true),
 		})
 	})
 	srv := httptest.NewServer(mux)
