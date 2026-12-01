@@ -133,7 +133,7 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 		"channels": fileChannels(vmstatePath),
 	}
 	err = runSuspendMigration(ctx, c, args, onProgress)
-	if err != nil && directIO && isDirectIOErr(err) {
+	if directIO && errors.Is(err, ErrIncompleteSuspend) && isDirectIOErr(err) {
 		// Fall back to buffered file I/O if the target volume rejects Win32
 		// direct I/O (e.g., compressed directory or unsupported filesystem).
 		if st, stErr := queryVMStatus(c); stErr == nil && !st.Running && st.Status == "paused" {
@@ -397,9 +397,6 @@ func runSuspendMigration(ctx context.Context, c *Conn, args map[string]any, onPr
 }
 
 func isDirectIOErr(err error) bool {
-	if err == nil {
-		return false
-	}
 	s := strings.ToLower(err.Error())
 	return strings.Contains(s, "direct i/o") || strings.Contains(s, "direct-io") || strings.Contains(s, "o_direct")
 }
