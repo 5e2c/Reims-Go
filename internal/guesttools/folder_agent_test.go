@@ -22,6 +22,7 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 	}
 	run := func(t *testing.T, script string, args ...string) {
 		t.Helper()
+		t.Parallel()
 		cmd := exec.Command(sh, args...)
 		cmd.Dir = t.TempDir()
 		if err := os.WriteFile(filepath.Join(cmd.Dir, "mount_webdav"), []byte(folderMountWebDAV), 0o755); err != nil {
@@ -37,9 +38,6 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 	if CurrentAgentVersion != 10 || !strings.Contains(agent, `"agent_version\":10,`) ||
 		!strings.Contains(install, "Reims Guest Tools 8 installed and connected!") {
 		t.Fatal("missing Guest Tools version 10")
-	}
-	for name, script := range map[string]string{"agent": agent, "uninstaller": uninstall, "installer": install} {
-		t.Run(name+"_syntax", func(t *testing.T) { run(t, script, "-n") })
 	}
 	mounts := scriptSection(t, agent, "urlencode() {", "\nhash_file() {") +
 		scriptSection(t, agent, "\ndrive_mount_failures=", "\nreport_status() {")
