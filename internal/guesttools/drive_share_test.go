@@ -7,11 +7,58 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestDriveShareRechecksOpenedVolumeBeforeAccess(t *testing.T) {
+	srv := NewTransportServer(nil)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("drive data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	activeVolume := "original"
+	cfg := VMConfig{
+		VMName: "mac", Token: "token", DriveSharingEnabled: true,
+		SharedDrives: []string{"C"}, DriveRoots: map[string]string{"C": dir},
+		DriveVolumes: map[string]string{"C": "original"},
+		VerifyDriveRoot: func(root *os.Root, path, expected string) error {
+			if path != dir {
+				t.Errorf("unexpected drive path: %s", path)
+			}
+			if _, err := root.Stat("file"); err != nil {
+				return err
+			}
+			if expected != activeVolume {
+				return os.ErrPermission
+			}
+			return nil
+		},
+	}
+	srv.RegisterVM(cfg)
+	get := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/dav/mac/drives/C/file", nil)
+		req.SetBasicAuth("reims", cfg.Token)
+		w := httptest.NewRecorder()
+		srv.handleWebDAV(w, req)
+		return w
+	}
+	if w := get(); w.Code != http.StatusOK || w.Body.String() != "drive data" {
+		t.Fatalf("authorized volume: %d %q", w.Code, w.Body.String())
+	}
+	activeVolume = "replacement"
+	if w := get(); w.Code < 400 || strings.Contains(w.Body.String(), "drive data") {
+		t.Fatalf("replacement volume served by cached handler: %d %q", w.Code, w.Body.String())
+	}
+	cfg.DriveVolumes["C"] = activeVolume
+	srv.RegisterVM(cfg)
+	if w := get(); w.Code != http.StatusOK || w.Body.String() != "drive data" {
+		t.Fatalf("new authorization: %d %q", w.Code, w.Body.String())
+	}
+}
 
 func TestNormalizeDriveLetter(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{{"c", "C"}, {"C:", "C"}, {"d:\\", "D"}, {" e: ", "E"}} {
@@ -189,6 +236,9 @@ func TestReadOnlyDriveSharesEnforceSelectionAndIsolation(t *testing.T) {
 
 func TestDriveShareConfigPersistsLettersButNotRuntimeRoots(t *testing.T) {
 	vmDir := filepath.Join(t.TempDir(), "vm")
+	if err := os.Mkdir(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	cfg := VMConfig{VMName: "mac", Token: strings.Repeat("ab", 32), DriveSharingEnabled: true, SharedDrives: []string{"C"}, DriveVolumes: map[string]string{"C": "vol-c"}, DriveRoots: map[string]string{"C": `C:\secret-root`}}
 	if err := SaveVMConfig(vmDir, cfg); err != nil {
 		t.Fatal(err)

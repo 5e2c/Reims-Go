@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"golang.org/x/net/webdav"
 )
@@ -16,18 +17,27 @@ type rootWebDAVFS struct {
 	readOnly   bool
 	createRoot bool
 	verify     func() error
+	verifyRoot func(*os.Root) error
+	accessMu   *sync.RWMutex
 }
 
 func newRootWebDAVFS(root sharedRoot, readOnly, createRoot bool, verify func() error) (*rootWebDAVFS, error) {
-	if root.path == "" && root.err == nil {
-		return nil, os.ErrInvalid
-	}
 	f := &rootWebDAVFS{root: root, readOnly: readOnly, createRoot: createRoot, verify: verify}
-	r, _, err := f.open("/", false)
-	if err != nil {
+	if err := f.probe(); err != nil {
 		return nil, err
 	}
-	return f, r.Close()
+	return f, nil
+}
+
+func (f *rootWebDAVFS) probe() error {
+	if f.root.path == "" && f.root.err == nil {
+		return os.ErrInvalid
+	}
+	r, _, err := f.open("/", false)
+	if err != nil {
+		return err
+	}
+	return r.Close()
 }
 
 type sharedRoot struct {
@@ -134,10 +144,23 @@ func (f *rootWebDAVFS) open(name string, write bool) (*os.Root, string, error) {
 		return nil, "", os.ErrPermission
 	}
 	r, err := openSharedRoot(f.root, f.createRoot)
-	return r, name, err
+	if err != nil {
+		return nil, "", err
+	}
+	if f.verifyRoot != nil {
+		if err := f.verifyRoot(r); err != nil {
+			r.Close()
+			return nil, "", err
+		}
+	}
+	return r, name, nil
 }
 
 func (f *rootWebDAVFS) Mkdir(_ context.Context, name string, perm os.FileMode) error {
+	if f.accessMu != nil {
+		f.accessMu.RLock()
+		defer f.accessMu.RUnlock()
+	}
 	r, name, err := f.open(name, true)
 	if err != nil {
 		return err
@@ -148,7 +171,12 @@ func (f *rootWebDAVFS) Mkdir(_ context.Context, name string, perm os.FileMode) e
 
 func (f *rootWebDAVFS) OpenFile(_ context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
 	const writeFlags = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREATE | os.O_EXCL | os.O_TRUNC
-	r, name, err := f.open(name, flag&writeFlags != 0)
+	write := flag&writeFlags != 0
+	if write && f.accessMu != nil {
+		f.accessMu.RLock()
+		defer f.accessMu.RUnlock()
+	}
+	r, name, err := f.open(name, write)
 	if err != nil {
 		return nil, err
 	}
@@ -162,10 +190,31 @@ func (f *rootWebDAVFS) OpenFile(_ context.Context, name string, flag int, perm o
 	if err != nil {
 		return nil, err
 	}
+	if write && f.accessMu != nil {
+		return &verifiedDAVFile{File: file, fs: f}, nil
+	}
 	return file, nil
 }
 
+type verifiedDAVFile struct {
+	webdav.File
+	fs *rootWebDAVFS
+}
+
+func (f *verifiedDAVFile) Write(p []byte) (int, error) {
+	f.fs.accessMu.RLock()
+	defer f.fs.accessMu.RUnlock()
+	if err := f.fs.verify(); err != nil {
+		return 0, err
+	}
+	return f.File.Write(p)
+}
+
 func (f *rootWebDAVFS) RemoveAll(_ context.Context, name string) error {
+	if f.accessMu != nil {
+		f.accessMu.RLock()
+		defer f.accessMu.RUnlock()
+	}
 	r, name, err := f.open(name, true)
 	if err != nil {
 		return err
@@ -178,6 +227,10 @@ func (f *rootWebDAVFS) RemoveAll(_ context.Context, name string) error {
 }
 
 func (f *rootWebDAVFS) Rename(_ context.Context, oldName, newName string) error {
+	if f.accessMu != nil {
+		f.accessMu.RLock()
+		defer f.accessMu.RUnlock()
+	}
 	r, oldName, err := f.open(oldName, true)
 	if err != nil {
 		return err
