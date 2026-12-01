@@ -6,7 +6,7 @@
 //   declarative state-driven slot decorations.
 // - Tier 3 (Interactive theme): lazy-loads `./uiSdk` only when a trusted `ui_script_url` is active.
 
-import { UI_CONTRACT_TOKENS } from '../styles/ui-contract'
+import { UI_CONTRACT_LAYOUT_OPTIONS, UI_CONTRACT_TOKENS, type UIContractSDKEvent } from '../styles/ui-contract'
 import type { ActiveThemePayload, ThemeDecoration, ThemeDecorationState, TokenDeriveRule } from '../types'
 
 const LEGACY_CACHE_KEY = 'reims-go-theme-tokens-v1'
@@ -55,6 +55,16 @@ export interface ThemeSDKHostActions {
 let activeUIScriptCleanup: (() => void) | null = null
 let activeUIScriptNotifier: ((snap: UIStateSnapshot) => void) | null = null
 let activeUIScriptURL = ''
+let activeUIScriptEventSink: ((event: string, data: unknown) => void) | null = null
+
+/**
+ * Forwards a host event to the interactive theme's `sdk.on` handlers. A no-op
+ * unless an interactive theme is loaded; payloads carry no paths or secrets.
+ */
+export function emitThemeEvent(event: UIContractSDKEvent, data: unknown): void {
+  if (!activeUIScriptEventSink) return
+  try { activeUIScriptEventSink(event, data) } catch {}
+}
 let applyGeneration = 0
 
 function decodeCSSEscapes(s: string): string {
@@ -107,6 +117,34 @@ function sanitizeRelativeAssetPath(rel: string): string | null {
     if (seg === '..') return null
   }
   return cleaned
+}
+
+/** Resolves a theme package asset to its served URL, or null when unsafe. */
+export function themeAssetURL(payload: ActiveThemePayload | null, rel: string | undefined): string | null {
+  if (!payload || !rel) return null
+  const rawBaseURL = payload.asset_base_url ?? ''
+  if (!RE_ASSET_BASE_URL.test(rawBaseURL) || rawBaseURL.includes('..')) return null
+  const safe = sanitizeRelativeAssetPath(rel)
+  return safe ? rawBaseURL + safe : null
+}
+
+// Theme `layout` option → <html> attribute (ui-contract UI_CONTRACT_LAYOUT_OPTIONS).
+const LAYOUT_ATTRS: Record<string, string> = {
+  sidebarPosition: 'data-layout-sidebar',
+  sidebarMode: 'data-layout-sidebar-mode',
+  density: 'data-layout-density',
+  titlebar: 'data-layout-titlebar',
+}
+const ALLOWED_LAYOUT = new Set<string>(UI_CONTRACT_LAYOUT_OPTIONS)
+
+/** Writes the active theme's layout options as data-layout-* attributes; null clears them. */
+export function applyThemeLayout(layout: Record<string, unknown> | null | undefined): void {
+  const el = document.documentElement
+  for (const [option, attr] of Object.entries(LAYOUT_ATTRS)) {
+    const value = layout?.[option]
+    if (typeof value === 'string' && ALLOWED_LAYOUT.has(`${option}=${value}`)) el.setAttribute(attr, value)
+    else el.removeAttribute(attr)
+  }
 }
 
 /** Verifies stylesheet has balanced braces and no unclosed strings/comments so it cannot escape `@layer theme` (B5). */
@@ -444,10 +482,12 @@ export async function applyActiveTheme(
   // Builtin default theme (or safe mode) -> zero extra CSS injected (§8.1).
   if (!payload || !payload.theme || payload.theme_id === 'builtin.theme.default') {
     clearDynamicThemeStyles()
+    applyThemeLayout(null)
     return
   }
 
   const th = payload.theme
+  applyThemeLayout(th.layout as Record<string, unknown> | undefined)
   const rawBaseURL = payload.asset_base_url ?? ''
   const baseURL = RE_ASSET_BASE_URL.test(rawBaseURL) && !rawBaseURL.includes('..') ? rawBaseURL : ''
 
@@ -539,7 +579,7 @@ export async function applyActiveTheme(
   // 5. Tier 3: lazy-load UI SDK ONLY when an approved interactive theme script is present (§8.1).
   if (nextScriptURL && nextScriptURL !== activeUIScriptURL) {
     try {
-      const { mountInteractiveThemeScript, notifyThemeSDKState } = await import('./uiSdk')
+      const { mountInteractiveThemeScript, notifyThemeSDKState, emitThemeSDKEvent } = await import('./uiSdk')
       if (gen !== applyGeneration) return
       const cleanup = await mountInteractiveThemeScript(nextScriptURL, getState, actions)
       if (gen !== applyGeneration) {
@@ -548,9 +588,11 @@ export async function applyActiveTheme(
       }
       activeUIScriptCleanup = () => {
         activeUIScriptNotifier = null
+        activeUIScriptEventSink = null
         cleanup()
       }
       activeUIScriptNotifier = notifyThemeSDKState
+      activeUIScriptEventSink = emitThemeSDKEvent
       activeUIScriptURL = nextScriptURL
     } catch {
       if (gen === applyGeneration) {

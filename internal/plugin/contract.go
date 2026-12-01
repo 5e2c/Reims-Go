@@ -56,9 +56,9 @@ var ContributionCatalog = map[string]ContractStatus{
 // ThemeFieldCatalog lists theme fields whose host support is still pending.
 // Fields not listed here are stable.
 var ThemeFieldCatalog = map[string]ContractStatus{
-	"icons":     ContractExperimental,
-	"brandMark": ContractExperimental,
-	"layout":    ContractExperimental,
+	"icons":     ContractStable,
+	"brandMark": ContractStable,
+	"layout":    ContractStable,
 }
 
 // Slot content kinds.
@@ -100,13 +100,13 @@ var UISlotCatalog = map[string]SlotSpec{
 	"vm.preview.br":   anchorSlot(ContractStable, 2, nil),
 	"empty.state":     anchorSlot(ContractStable, 2, nil),
 
-	"titlebar.center":    anchorSlot(ContractExperimental, 1, nil),
-	"sidebar.header":     anchorSlot(ContractExperimental, 2, nil),
-	"nav.item.trailing":  anchorSlot(ContractExperimental, 2, nil),
-	"vm.header.trailing": anchorSlot(ContractExperimental, 4, map[string]ContractStatus{SlotMenu: ContractExperimental}),
-	"vm.toolbar":         anchorSlot(ContractExperimental, 8, map[string]ContractStatus{SlotMenu: ContractStable}),
-	"statusbar.left":     anchorSlot(ContractExperimental, 4, map[string]ContractStatus{SlotStatusItem: ContractExperimental}),
-	"create.source":      anchorSlot(ContractExperimental, 4, map[string]ContractStatus{SlotPanel: ContractExperimental}),
+	"titlebar.center":    anchorSlot(ContractStable, 1, nil),
+	"sidebar.header":     anchorSlot(ContractStable, 2, nil),
+	"nav.item.trailing":  anchorSlot(ContractStable, 2, nil),
+	"vm.header.trailing": anchorSlot(ContractStable, 4, map[string]ContractStatus{SlotMenu: ContractExperimental}),
+	"vm.toolbar":         anchorSlot(ContractStable, 8, map[string]ContractStatus{SlotMenu: ContractStable}),
+	"statusbar.left":     anchorSlot(ContractStable, 4, map[string]ContractStatus{SlotStatusItem: ContractExperimental}),
+	"create.source":      anchorSlot(ContractStable, 4, map[string]ContractStatus{SlotPanel: ContractExperimental}),
 }
 
 // ViewLocationSpec describes one place a plugin view can appear.
@@ -125,8 +125,8 @@ var ViewLocationCatalog = map[string]ViewLocationSpec{
 
 // UILayerCatalog lists full-window layers.
 var UILayerCatalog = map[string]ContractStatus{
-	"layer.background": ContractExperimental,
-	"layer.overlay":    ContractExperimental,
+	"layer.background": ContractStable,
+	"layer.overlay":    ContractStable,
 }
 
 // ThemeLayoutCatalog lists theme `layout` options and their allowed values.
@@ -325,6 +325,13 @@ func validateUIContract(m Manifest) error {
 		icons[n] = true
 	}
 	for _, th := range m.Contributes.Themes {
+		for _, d := range th.Decorations {
+			_, slot := UISlotCatalog[d.Slot]
+			_, layer := UILayerCatalog[d.Slot]
+			if !slot && !layer {
+				return fmt.Errorf("theme %q decoration %q targets unknown slot or layer %q", th.ID, d.ID, d.Slot)
+			}
+		}
 		for name := range th.Icons {
 			if !icons[name] {
 				return fmt.Errorf("theme %q overrides unknown icon %q", th.ID, name)

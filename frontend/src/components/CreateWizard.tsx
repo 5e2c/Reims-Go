@@ -272,7 +272,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                 <SetGroup title={tr('wizardBasics')}>
                   <SetRow
                     title={tr('vmName')}
-                    control={<input className="input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
+                    control={<input className="input rg-p-input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
                   />
                 </SetGroup>
                 {activeDriver.create_schema && (
@@ -308,13 +308,14 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
                     <span className={`source-icon source-icon-${s.mode}`} aria-hidden="true"><Icon size={20} /></span>
                     <span className="source-title">
                       {tr(s.title)}
-                      {s.mode === 'offline' && <span className="badge badge-accent">{tr('recommendedBadge')}</span>}
+                      {s.mode === 'offline' && <span className="badge rg-p-badge badge-accent">{tr('recommendedBadge')}</span>}
                     </span>
                     <span className="source-sub">{tr(s.sub)}</span>
                   </label>
                 )
               })}
             </div>
+            <div className="rg-slot-anchor" data-rg-slot="create.source" />
 
             <SetGroup>
               {opts.source_mode === 'apple' && (
@@ -802,7 +803,7 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
         <SetRow
           title={tr('vmName')}
           error={nameIssue}
-          control={<input className="input name-input" aria-label={tr('vmName')} value={opts.name} onChange={(e) => onName(e.target.value)} spellCheck={false} />}
+          control={<input className="input rg-p-input name-input" aria-label={tr('vmName')} value={opts.name} onChange={(e) => onName(e.target.value)} spellCheck={false} />}
         />
         <SetRow
           title={tr('vmDir')}

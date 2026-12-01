@@ -125,7 +125,7 @@ export const PluginPanelFrame: React.FC<Props> = ({ locale, panel, assetToken, a
   }
 
   return (
-    <div className="plugin-panel-wrap">
+    <div className="plugin-panel-wrap rg-p-plugin-view" data-plugin={panel.pluginId}>
       <div className="plugin-panel-head">{locText(panel.title, locale, panel.id)}</div>
       <iframe
         key={nonce}

@@ -17,13 +17,14 @@ import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './macos/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
-import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
+import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, emitThemeEvent, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { latestVMStatsWithDriver, refreshSubscribedVMStats, refreshVMStatsWithDriver } from './lib/vmStats'
 import { vmRefKey } from './lib/vmRef'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
+import { BrandMark, ThemeDecorations, ThemeVisualsProvider } from './ui/themeVisuals'
 import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
@@ -500,6 +501,42 @@ export const App: React.FC = () => {
     notifyInteractiveThemeState(uiStateRef.current)
   }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode, locale, dir, theme])
 
+  // UI SDK event stream (ui-contract UI_CONTRACT_SDK_EVENTS). emitThemeEvent is
+  // a no-op unless an interactive theme is loaded; payloads carry no paths.
+  const selectedRef = selectedVM ? vmRefKey(selectedVM) : ''
+  useEffect(() => {
+    emitThemeEvent('view.changed', { view: currentView, vm: selectedRef })
+  }, [currentView, selectedRef])
+  const vmStatesRef = useRef<Record<string, string> | null>(null)
+  useEffect(() => {
+    const next: Record<string, string> = {}
+    for (const v of vms) next[vmRefKey(v)] = state?.transitions[vmRefKey(v)] ?? v.state
+    const prev = vmStatesRef.current
+    vmStatesRef.current = next
+    if (!prev) return
+    for (const v of vms) {
+      const key = vmRefKey(v)
+      if (prev[key] !== undefined && prev[key] !== next[key]) {
+        emitThemeEvent('vm.stateChanged', { vm: key, name: v.name, driver: v.driver_id ?? '', from: prev[key], to: next[key] })
+      }
+    }
+  }, [vms, state?.transitions])
+  const taskStatesRef = useRef<Record<string, { status: string; percent: number }> | null>(null)
+  useEffect(() => {
+    const prev = taskStatesRef.current
+    const next: Record<string, { status: string; percent: number }> = {}
+    for (const t of Object.values(taskMap)) next[t.id] = { status: t.status, percent: t.percent }
+    taskStatesRef.current = next
+    if (!prev) return
+    for (const t of Object.values(taskMap)) {
+      const was = prev[t.id]
+      const info = { id: t.id, kind: t.kind, vm: t.vm ?? '', percent: t.percent }
+      if (!was && t.status === 'running') emitThemeEvent('task.started', info)
+      else if (was?.status === 'running' && t.status === 'running' && was.percent !== t.percent) emitThemeEvent('task.progress', info)
+      if ((!was || was.status === 'running') && t.status !== 'running') emitThemeEvent('task.finished', { ...info, status: t.status })
+    }
+  }, [taskMap])
+
   // Apply active theme pack (zero extra CSS for builtin default theme, §5.1 & §8.1).
   useEffect(() => {
     api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
@@ -965,12 +1002,14 @@ export const App: React.FC = () => {
   }, [])
 
   return (
+    <ThemeVisualsProvider payload={activeThemePayload}>
     <TooltipProvider>
       <div className="app-shell rg-p-shell">
+        <div className="rg-layer rg-layer-background" data-rg-layer="layer.background" aria-hidden="true" />
         <header className="titlebar rg-p-titlebar" onDoubleClick={() => WindowToggleMaximise()}>
           {showSetup || showReadOnly || !state ? (
             <div className="brand rg-p-brand">
-              <img className="brand-mark" src="/logo.svg" alt="" aria-hidden="true" />
+              <BrandMark className="brand-mark" />
               Reims-Go
             </div>
           ) : (
@@ -1001,6 +1040,7 @@ export const App: React.FC = () => {
               appVersion={state.app_version}
             />
           )}
+          <div className="rg-slot-anchor titlebar-center" data-rg-slot="titlebar.center" />
           <div className="titlebar-right" onDoubleClick={(e) => e.stopPropagation()}>
             {canLight && canDark && (
               <Tip label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}>
@@ -1388,8 +1428,12 @@ export const App: React.FC = () => {
           />
         )}
 
-        <Toaster items={toasts.items} onRemove={toasts.remove} closeLabel={tr('close')} dir={dir} />
+        <div className="rg-layer rg-layer-overlay" data-rg-layer="layer.overlay" aria-hidden="true" />
       </div>
+      {/* Outside the isolated shell so toasts stay above dialogs and the overlay layer. */}
+      <Toaster items={toasts.items} onRemove={toasts.remove} closeLabel={tr('close')} dir={dir} />
+      <ThemeDecorations payload={activeThemePayload} snap={uiStateRef.current} locale={locale} />
     </TooltipProvider>
+    </ThemeVisualsProvider>
   )
 }

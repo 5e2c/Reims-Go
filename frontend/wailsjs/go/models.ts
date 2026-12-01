@@ -1285,6 +1285,24 @@ export namespace plugin {
 		    return a;
 		}
 	}
+	export class ThemeLayout {
+	    sidebarPosition?: string;
+	    sidebarMode?: string;
+	    density?: string;
+	    titlebar?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ThemeLayout(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sidebarPosition = source["sidebarPosition"];
+	        this.sidebarMode = source["sidebarMode"];
+	        this.density = source["density"];
+	        this.titlebar = source["titlebar"];
+	    }
+	}
 	export class ThemeFont {
 	    family: string;
 	    file: string;
@@ -1397,8 +1415,9 @@ export namespace plugin {
 	    stylesheet?: string;
 	    decorations?: ThemeDecoration[];
 	    uiScript?: string;
+	    layout?: ThemeLayout;
 	    pluginId?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ThemeContribution(source);
 	    }
@@ -1422,6 +1441,7 @@ export namespace plugin {
 	        this.stylesheet = source["stylesheet"];
 	        this.decorations = this.convertValues(source["decorations"], ThemeDecoration);
 	        this.uiScript = source["uiScript"];
+	        this.layout = this.convertValues(source["layout"], ThemeLayout);
 	        this.pluginId = source["pluginId"];
 	    }
 	
@@ -1550,16 +1570,18 @@ export namespace plugin {
 	    "reims-go"?: string;
 	    pluginApi?: string;
 	    uiApi?: string;
-	
+	    bridgeApi?: string;
+
 	    static createFrom(source: any = {}) {
 	        return new Engines(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this["reims-go"] = source["reims-go"];
 	        this.pluginApi = source["pluginApi"];
 	        this.uiApi = source["uiApi"];
+	        this.bridgeApi = source["bridgeApi"];
 	    }
 	}
 	export class ExecutableFile {

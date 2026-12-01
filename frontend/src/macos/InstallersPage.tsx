@@ -138,7 +138,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
       <span className="task-inline row-sub">
         <LoaderCircle size={14} className="spin" aria-hidden="true" />
         {task.percent >= 0 && (
-          <span className="progress" aria-hidden="true">
+          <span className="progress rg-p-progress" aria-hidden="true">
             <span className="progress-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, task.percent / 100))})` }} />
           </span>
         )}
@@ -169,10 +169,10 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
       const task = active.primary
       const queued = taskInstallerPhase(task) === 'queued'
       if (queued) {
-        return <span className="badge" role="status">{tr('installersQueued')}</span>
+        return <span className="badge rg-p-badge" role="status">{tr('installersQueued')}</span>
       }
       return (
-        <span className="badge badge-accent installer-active-status" role="status">
+        <span className="badge rg-p-badge badge-accent installer-active-status" role="status">
           <LoaderCircle size={12} className="spin" aria-hidden="true" />
           <span>
             {task.percent >= 0
@@ -292,23 +292,23 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                     <div className="row-main">
                       <div className="row-title">
                         <span>{row.title}{row.version ? ` ${row.version}` : ''}</span>
-                        {!task && c?.kind === 'offline' && !c.partial && <span className="badge badge-ok">{tr('installersKindOffline')}</span>}
+                        {!task && c?.kind === 'offline' && !c.partial && <span className="badge rg-p-badge badge-ok">{tr('installersKindOffline')}</span>}
                         {(!task && c?.kind === 'online' && !c.partial) || (task && row.kind === 'online')
-                          ? <span className="badge">{tr('installersKindOnline')}</span>
+                          ? <span className="badge rg-p-badge">{tr('installersKindOnline')}</span>
                           : null}
-                        {c?.partial && !task && <span className="badge badge-warn">{tr('installersPartial')}</span>}
+                        {c?.partial && !task && <span className="badge rg-p-badge badge-warn">{tr('installersPartial')}</span>}
                         {task && vmName && (
-                          <span className={`badge ${queued ? '' : 'badge-accent'}`}>
+                          <span className={`badge rg-p-badge ${queued ? '' : 'badge-accent'}`}>
                             {tr(queued ? 'installersQueuedForVM' : 'installersDownloadingForVM', { vm: vmName })}
                           </span>
                         )}
                         {task && !vmName && waitingVMs.length > 0 && (
-                          <span className="badge badge-accent">
+                          <span className="badge rg-p-badge badge-accent">
                             {tr('installersWaitingVM', { vm: waitingVMs.join(', ') })}
                           </span>
                         )}
                         {task && !vmName && queued && (
-                          <span className="badge">{tr('installersQueued')}</span>
+                          <span className="badge rg-p-badge">{tr('installersQueued')}</span>
                         )}
                       </div>
                       {task ? progress(task) : c ? (
@@ -377,7 +377,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                       <div className="row-title release-title">
                         <span>{latest.title}</span>
                         <strong>{latest.version}</strong>
-                        {groupIndex === 0 && <span className="badge badge-accent">{tr('installersLatest')}</span>}
+                        {groupIndex === 0 && <span className="badge rg-p-badge badge-accent">{tr('installersLatest')}</span>}
                         {downloaded(latest.version) && <Check size={15} className="ok-text" aria-label={tr('offlineCached')} />}
                       </div>
                       {releaseMeta(latest)}
@@ -397,7 +397,7 @@ export const InstallersPage: React.FC<Props> = ({ locale, host, tasks, onCreateW
                               <div className="row-title">
                                 <span>{r.version}</span>
                                 <span className="muted">{r.build}</span>
-                                {downloaded(r.version) && <span className="badge badge-ok">{tr('offlineCached')}</span>}
+                                {downloaded(r.version) && <span className="badge rg-p-badge badge-ok">{tr('offlineCached')}</span>}
                               </div>
                               {releaseMeta(r)}
                             </div>

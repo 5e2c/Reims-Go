@@ -133,15 +133,15 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
         {choices.map((c) => option(c.path, (
           <>
             {tr('setupFree', { n: c.free_gb.toFixed(0) })}
-            {c.recommended && <span className="badge badge-accent">{tr('setupRecommended')}</span>}
-            {c.system && <span className="badge">{tr('setupSystem')}</span>}
-            {c.external && <span className="badge badge-warn">{tr('setupExternal')}</span>}
+            {c.recommended && <span className="badge rg-p-badge badge-accent">{tr('setupRecommended')}</span>}
+            {c.system && <span className="badge rg-p-badge">{tr('setupSystem')}</span>}
+            {c.external && <span className="badge rg-p-badge badge-warn">{tr('setupExternal')}</span>}
           </>
         )))}
         {customMode ? (
           <div className="input-group">
             <input
-              className="input mono"
+              className="input rg-p-input mono"
               aria-label={tr('setupOther')}
               value={custom}
               placeholder="D:\VMs\reims-go"
@@ -227,7 +227,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
               {host.whpx === 'missing' ? (
                 <Button variant="primary" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
               ) : (
-                <span className={`badge ${whpxOK ? 'badge-ok' : 'badge-warn'}`}>
+                <span className={`badge rg-p-badge ${whpxOK ? 'badge-ok' : 'badge-warn'}`}>
                   {tr(whpxOK ? 'whpxReady' : host.whpx === 'no_hypervisor' ? 'whpxNoHvShort' : 'whpxUnsupportedShort')}
                 </span>
               )}
@@ -243,7 +243,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
               {gpuHint && <div className="row-sub warn-text">{gpuHint}</div>}
             </div>
             <div className="row-right">
-              <span className={`badge ${gpuOK ? 'badge-ok' : 'badge-warn'}`}>
+              <span className={`badge rg-p-badge ${gpuOK ? 'badge-ok' : 'badge-warn'}`}>
                 {tr(
                   gpuOK
                     ? 'whpxReady'
@@ -266,7 +266,7 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
               </div>
             </div>
             <div className="row-right">
-              <span className={`badge ${recMem >= 8 ? 'badge-ok' : 'badge-warn'}`}>{tr('setupRecMem', { n: recMem })}</span>
+              <span className={`badge rg-p-badge ${recMem >= 8 ? 'badge-ok' : 'badge-warn'}`}>{tr('setupRecMem', { n: recMem })}</span>
             </div>
           </div>
         </div>
