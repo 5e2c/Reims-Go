@@ -1067,6 +1067,7 @@ export namespace host {
 	    memory_spec?: HostMemorySpec;
 	    commit_avail_gb: number;
 	    commit_limit_gb: number;
+	    paging_file_growth_gb?: number;
 	    data_root: string;
 	    data_root_drive_type?: string;
 	    defender_realtime_active?: boolean;
@@ -1115,6 +1116,7 @@ export namespace host {
 	        this.memory_spec = this.convertValues(source["memory_spec"], HostMemorySpec);
 	        this.commit_avail_gb = source["commit_avail_gb"];
 	        this.commit_limit_gb = source["commit_limit_gb"];
+	        this.paging_file_growth_gb = source["paging_file_growth_gb"];
 	        this.data_root = source["data_root"];
 	        this.data_root_drive_type = source["data_root_drive_type"];
 	        this.defender_realtime_active = source["defender_realtime_active"];
