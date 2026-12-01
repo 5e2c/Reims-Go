@@ -151,7 +151,7 @@ func TestHostFeaturesAreStableOnly(t *testing.T) {
 	for _, f := range features {
 		has[f] = true
 	}
-	for _, want := range []string{"bridge.hello", "bridge.vm.list", "event.theme.changed", "slot.sidebar.footer", "slot.settings.plugin.panel", "slot.vm.toolbar.menu", "contrib.themes", "slot.vm.toolbar", "slot.nav.item.trailing", "layer.overlay", "layer.background", "theme.icons", "theme.layout", "theme.brandMark"} {
+	for _, want := range []string{"bridge.hello", "bridge.vm.list", "event.theme.changed", "slot.sidebar.footer", "slot.settings.plugin.panel", "slot.vm.toolbar.menu", "contrib.themes", "contrib.imageSources", "slot.vm.toolbar", "slot.nav.item.trailing", "layer.overlay", "layer.background", "theme.icons", "theme.layout", "theme.brandMark"} {
 		if !has[want] {
 			t.Errorf("missing stable feature %s", want)
 		}
@@ -230,6 +230,19 @@ func TestValidateUIContract(t *testing.T) {
 			m.Contributes.Themes = []ThemeContribution{{ID: "t", Name: LocalizedText{EnUS: "t"},
 				Decorations: []ThemeDecoration{{ID: "x", Slot: "sidebar.middle"}}}}
 		}, "unknown slot or layer"},
+		{"valid image source", func(m *Manifest) {
+			m.Contributes.ImageSources = []ImageSourceContribution{{ID: "linux", Title: LocalizedText{EnUS: "Linux"}, Entry: "images.html"}}
+		}, ""},
+		{"image source without panelDir", func(m *Manifest) {
+			m.Entry.PanelDir = ""
+			m.Contributes.ImageSources = []ImageSourceContribution{{ID: "linux", Title: LocalizedText{EnUS: "Linux"}, Entry: "images.html"}}
+		}, "requires entry.panelDir"},
+		{"image source missing title", func(m *Manifest) {
+			m.Contributes.ImageSources = []ImageSourceContribution{{ID: "linux", Entry: "images.html"}}
+		}, "missing a localized title"},
+		{"image source escaping entry", func(m *Manifest) {
+			m.Contributes.ImageSources = []ImageSourceContribution{{ID: "linux", Title: LocalizedText{EnUS: "Linux"}, Entry: "../escape.html"}}
+		}, "invalid image source"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -49,6 +49,7 @@ var ContributionCatalog = map[string]ContractStatus{
 	"settingsPages":  ContractExperimental,
 	"statusItems":    ContractExperimental,
 	"panels":         ContractStable,
+	"imageSources":   ContractStable,
 	"views":          ContractExperimental,
 	"diagnostics":    ContractExperimental,
 }
@@ -287,6 +288,31 @@ func validateUIContract(m Manifest) error {
 			return err
 		}
 	}
+	seenImageSources := map[string]bool{}
+	for _, src := range m.Contributes.ImageSources {
+		if !reContributionID.MatchString(src.ID) {
+			return fmt.Errorf("invalid image source id %q", src.ID)
+		}
+		if seenImageSources[src.ID] {
+			return fmt.Errorf("duplicate image source id %q", src.ID)
+		}
+		seenImageSources[src.ID] = true
+		if !src.Title.HasAny() {
+			return fmt.Errorf("image source %q is missing a localized title", src.ID)
+		}
+		if strings.TrimSpace(src.Native) == "" {
+			if strings.TrimSpace(m.Entry.PanelDir) == "" {
+				return fmt.Errorf("image source %q requires entry.panelDir", src.ID)
+			}
+			entry := strings.TrimSpace(src.Entry)
+			if entry == "" {
+				entry = "index.html"
+			}
+			if err := validateSafeManifestAsset(entry, ""); err != nil {
+				return fmt.Errorf("invalid image source %q entry %q: %w", src.ID, src.Entry, err)
+			}
+		}
+	}
 	perLocation := map[string]int{}
 	seenViews := map[string]bool{}
 	for _, v := range m.Contributes.Views {
@@ -419,13 +445,20 @@ func ContractFindings(m Manifest, raw []byte) []ScanFinding {
 		}
 	}
 
-	usesUI := len(m.Contributes.Themes) > 0 || len(m.Contributes.Panels) > 0 || len(m.Contributes.Views) > 0
+	hasIframeImageSource := false
+	for _, src := range m.Contributes.ImageSources {
+		if strings.TrimSpace(src.Native) == "" {
+			hasIframeImageSource = true
+			break
+		}
+	}
+	usesUI := len(m.Contributes.Themes) > 0 || len(m.Contributes.Panels) > 0 || hasIframeImageSource || len(m.Contributes.Views) > 0
 	if usesUI && strings.TrimSpace(m.Engines.UIAPI) == "" {
 		add("contract-engines", "engines.uiApi", "declare engines.uiApi so incompatible hosts refuse the plugin up front",
 			"建议声明 engines.uiApi，让不兼容的宿主在安装前就拒绝",
 			"Declare engines.uiApi so incompatible hosts refuse the plugin up front")
 	}
-	if (len(m.Contributes.Panels) > 0 || len(m.Contributes.Views) > 0) && strings.TrimSpace(m.Engines.BridgeAPI) == "" {
+	if (len(m.Contributes.Panels) > 0 || hasIframeImageSource || len(m.Contributes.Views) > 0) && strings.TrimSpace(m.Engines.BridgeAPI) == "" {
 		add("contract-engines", "engines.bridgeApi", "declare engines.bridgeApi for panels and views",
 			"面板与视图建议声明 engines.bridgeApi",
 			"Declare engines.bridgeApi for panels and views")

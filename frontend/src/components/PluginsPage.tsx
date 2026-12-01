@@ -64,7 +64,7 @@ function resolvePluginVisual(p: PluginInfo): PluginVisual {
   if (id.includes('guide')) {
     return { tone: 'teal', icon: <Compass size={19} aria-hidden="true" /> }
   }
-  if (id.includes('offline') || id.includes('installer') || id.includes('helper')) {
+  if (id.includes('offline') || id.includes('installer') || id.includes('helper') || id.includes('image')) {
     return { tone: 'teal', icon: <Disc3 size={19} aria-hidden="true" /> }
   }
   if (p.tier === 'L3') {

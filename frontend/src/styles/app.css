@@ -712,11 +712,18 @@ h1, h2, h3, p { margin: 0; }
 }
 .empty-panel > svg { opacity: 0.6; }
 
-/* Installers: one major-version card per system, older point releases folded away. */
+/* Images: segmented plugin sources, macOS SLA notice, one major-version card per system. */
 .installers-page { max-width: 780px; }
 .installers-page .page-head { align-items: flex-start; }
 .installers-page-title { flex-direction: column; align-items: flex-start; gap: 1px; }
 .installers-page-title > span { color: var(--text-3); font-size: var(--fs-12); line-height: 1.45; }
+.images-switch { display: flex; }
+.macos-images-view { display: flex; flex-direction: column; gap: 16px; }
+.macos-sla-notice { align-items: center; }
+.installers-loader { padding: 48px 0 40px; }
+.images-empty { gap: 8px; padding: 36px 24px; text-align: center; }
+.images-empty-title { font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text); }
+.images-empty-desc { max-width: 420px; font-size: var(--fs-12); color: var(--text-3); line-height: 1.5; margin-bottom: 6px; }
 
 /* About: brand header, then the update row and community links. */
 .about-page { max-width: 680px; }
@@ -1739,6 +1746,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
   border: 1px solid var(--border); border-radius: var(--r-lg);
   overflow: hidden; background: var(--surface-1); margin-bottom: var(--sp-3);
 }
+.plugin-panel-wrap.is-headless { margin-bottom: 0; }
 .plugin-panel-head {
   padding: 8px 12px; font-size: var(--fs-12); font-weight: var(--fw-medium);
   color: var(--text-2); border-bottom: 1px solid var(--border);

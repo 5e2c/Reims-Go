@@ -35,6 +35,7 @@ const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) =
 const AffinityDialog = lazy(() => import('./components/AffinityDialog').then((m) => ({ default: m.AffinityDialog })))
 const Setup = lazy(() => import('./components/Setup').then((m) => ({ default: m.Setup })))
 const HostView = lazy(() => import('./components/HostView').then((m) => ({ default: m.HostView })))
+const ImagesPage = lazy(() => import('./components/ImagesPage').then((m) => ({ default: m.ImagesPage })))
 const InstallersPage = lazy(() => import('./macos/InstallersPage').then((m) => ({ default: m.InstallersPage })))
 const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({ default: m.PluginsPage })))
 const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
@@ -1147,13 +1148,27 @@ export const App: React.FC = () => {
                   {loadError ? <div className="notice notice-error">{loadError}</div> : <span className="muted">…</span>}
                 </div>
               ) : selected === INSTALLERS_ID ? (
-                <InstallersPage
+                <ImagesPage
                   locale={locale}
-                  host={state.host}
-                  tasks={Object.values(taskMap)}
-                  onCreateWithInstaller={openWizardWithInstaller}
-                  onError={fail}
-                  onToast={(title) => toasts.push({ kind: 'ok', title })}
+                  appearance={theme}
+                  pluginUI={pluginUI}
+                  onOpenPlugins={() => setSelected(PLUGINS_ID)}
+                  renderNativeSource={(nativeId, opts) => (
+                    nativeId === 'macos' ? (
+                      <Suspense fallback={null}>
+                        <InstallersPage
+                          locale={locale}
+                          host={state.host}
+                          tasks={Object.values(taskMap)}
+                          refreshSignal={opts.refreshSignal}
+                          onBusyChange={opts.onBusyChange}
+                          onCreateWithInstaller={openWizardWithInstaller}
+                          onError={fail}
+                          onToast={(title) => toasts.push({ kind: 'ok', title })}
+                        />
+                      </Suspense>
+                    ) : null
+                  )}
                 />
               ) : selected === PLUGINS_ID ? (
                 <PluginsPage

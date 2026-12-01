@@ -15,11 +15,14 @@ func VMInventory() driver.VMInventory {
 	return driver.VMInventory{DriverID: IDDriver, List: reims.ListRegisteredVMs}
 }
 
-// Register adds the optional built-in macOS guest plugin to reg.
+// Register adds the optional built-in macOS plugins (guest driver + image source) to reg.
 func Register(reg *plugin.Registry, cb builtin.HostCallbacks, desiredFn func(string, bool) bool) error {
 	if desiredFn == nil {
 		desiredFn = func(_ string, def bool) bool { return def }
 	}
 	ver := strings.TrimPrefix(strings.TrimSpace(version.Version), "v")
-	return reg.Register(Definition(ver, cb, desiredFn(ID, true)))
+	if err := reg.Register(Definition(ver, cb, desiredFn(ID, true))); err != nil {
+		return err
+	}
+	return reg.Register(ImagesDefinition(ver, desiredFn(IDImages, true)))
 }

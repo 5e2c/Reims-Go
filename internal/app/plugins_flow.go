@@ -41,6 +41,7 @@ type PluginUIContributions struct {
 	SettingsPages  []plugin.SettingsPageContribution  `json:"settings_pages,omitempty"`
 	StatusItems    []plugin.StatusItemContribution    `json:"status_items,omitempty"`
 	Panels         []plugin.PanelContribution         `json:"panels,omitempty"`
+	ImageSources   []plugin.ImageSourceContribution   `json:"image_sources,omitempty"`
 	VMTemplates    []plugin.VMTemplateContribution    `json:"vm_templates,omitempty"`
 	Themes         []plugin.ThemeContribution         `json:"themes,omitempty"`
 	Locales        []plugin.ResolvedLocalePack        `json:"locales,omitempty"`
@@ -727,6 +728,7 @@ func (a *App) GetPluginUIContributions() PluginUIContributions {
 		SettingsPages:  mgr.LocalizeSettingsPages(reg.SettingsPages()),
 		StatusItems:    mgr.LocalizeStatusItems(reg.StatusItems()),
 		Panels:         mgr.LocalizePanels(reg.Panels("")),
+		ImageSources:   mgr.LocalizeImageSources(reg.ImageSources()),
 		VMTemplates:    reg.VMTemplates(),
 		Themes:         reg.Themes(),
 		Locales:        uiLocales,
