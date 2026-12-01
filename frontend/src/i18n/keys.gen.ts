@@ -2,8 +2,12 @@
 
 export type I18nKey =
   | "aboutCommunity"
+  | "aboutCopyDiscord"
   | "aboutCopyQQGroup"
+  | "aboutDiscord"
+  | "aboutDiscordSub"
   | "aboutIssueSub"
+  | "aboutJoinDiscord"
   | "aboutJoinQQGroup"
   | "aboutLicensesOpenGitHub"
   | "aboutLicensesSub"

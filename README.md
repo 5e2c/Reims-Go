@@ -17,6 +17,8 @@
   <a href="https://github.com/Nwflower/Reims-Go/releases"><img src="https://img.shields.io/github/v/release/Nwflower/Reims-Go?label=release&color=3b8cff" alt="release" /></a>
   <a href="https://github.com/Nwflower/Reims-Go/stargazers"><img src="https://img.shields.io/github/stars/Nwflower/Reims-Go?style=flat&label=stars&logo=github&color=ffb86b" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-ff7a9a" alt="license Apache-2.0" /></a>
+  <a href="https://discord.gg/Tj682rW5rS"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
+  <a href="https://qm.qq.com/q/TBmRJlVbSo"><img src="https://img.shields.io/badge/QQ%20群-1136042744-12B7F5?logo=qq&logoColor=white" alt="QQ 交流群 1136042744" /></a>
   <!-- Go 日榜：上榜后取消注释，把 %23N 改成名次
   <a href="https://github.com/trending/go?since=daily"><img src="https://img.shields.io/badge/Trending-%23N%20Go%20日榜-00ADD8?logo=go&logoColor=white" alt="GitHub Trending: Go 日榜" /></a>
   -->
@@ -32,7 +34,8 @@
   <a href="https://github.com/Nwflower/Reims-Go/releases"><strong>下载</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#界面">界面</a> ·
-  <a href="./docs/roadmap.md">路线图</a>
+  <a href="./docs/roadmap.md">路线图</a> ·
+  <a href="#社区交流">社区交流</a>
 </p>
 
 <p align="center">
@@ -154,6 +157,11 @@ wails build
 产物在 `build\bin\reims-go.exe`。
 
 </details>
+
+## 社区交流
+
+- **Discord 社区**：[加入 Discord 服务器](https://discord.gg/Tj682rW5rS) — 中英双语交流、排障求助、硬件兼容性实测、Alpha 测试与插件开发
+- **QQ 交流群**：[1136042744](https://qm.qq.com/q/TBmRJlVbSo) — 中文日常交流与使用反馈
 
 ## 许可与声明
 
