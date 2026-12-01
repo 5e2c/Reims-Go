@@ -548,6 +548,7 @@ func parseDisplayCount(v string) int {
 }
 
 // ParseShow parses the text output of `reims-ctl show <name>` while redacting MAC addresses.
+// Paths under the user's home are abbreviated upstream (3731afd, cli.rs:1117,1189-1192).
 func ParseShow(name, text string) VMDetail {
 	d := VMDetail{
 		Name:           name,
@@ -577,7 +578,7 @@ func ParseShow(name, text string) VMDetail {
 		case "kind":
 			d.Kind = v
 		case "directory":
-			d.Directory = v
+			d.Directory = config.ExpandHomePath(v)
 		case "cpus":
 			d.CPUs, _ = strconv.Atoi(v)
 		case "memory":
@@ -622,7 +623,7 @@ func ParseShow(name, text string) VMDetail {
 			d.HasOpenCore = v != ""
 		case "installer":
 			d.HasInstaller = v != "" && !strings.EqualFold(v, "none")
-			d.InstallerPath = v
+			d.InstallerPath = config.ExpandHomePath(v)
 		case "cpu model":
 			d.CPUModel = v
 		case "audio":
