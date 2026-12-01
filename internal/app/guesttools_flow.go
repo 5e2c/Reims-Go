@@ -116,6 +116,7 @@ func (a *App) startGuestToolsServer() (srv *guesttools.Server, port int, created
 			a.injectRemoteTextRef(vmKey, vmName, "", text)
 		})
 		a.guestTools = srv
+		srv.SetHostDNSConfig(a.hostDNSConfigLocked())
 		srv.SetStatusChangeHandler(func(string) { a.syncKeymapRules() })
 		created = true
 	}

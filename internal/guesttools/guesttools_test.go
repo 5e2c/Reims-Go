@@ -626,6 +626,23 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 			t.Fatalf("missing %s in REIMSTOOLS image: err=%v size=%d", name, err, sz)
 		}
 	}
+	for name, script := range map[string][]byte{
+		"dns-proxy.pl":             guestDNSProxy,
+		"Apply-Host-DNS.command":   guestApplyHostDNS,
+		"Disable-Host-DNS.command": guestDisableHostDNS,
+	} {
+		offset, size, err := installer.FindFileInHFSPlusImage(f, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, size)
+		if _, err := f.ReadAt(got, offset); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, bytes.ReplaceAll(script, []byte("\r\n"), []byte("\n"))) {
+			t.Fatalf("unexpected content in %s on REIMSTOOLS", name)
+		}
+	}
 
 	// Syntax check every generated POSIX script if sh is available.
 	shBin, err := exec.LookPath("sh")
@@ -646,6 +663,8 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 		"Install-Reims-Tools.command":       GuestInstallScript(),
 		"Uninstall-Reims-Tools.command":     GuestUninstallScript(),
 		"Apply-Prevent-Sleep-pmset.command": GuestPmsetScript(),
+		"Apply-Host-DNS.command":            guestApplyHostDNS,
+		"Disable-Host-DNS.command":          guestDisableHostDNS,
 	} {
 		p := filepath.Join(tmp, name)
 		if err := os.WriteFile(p, content, 0o755); err != nil {

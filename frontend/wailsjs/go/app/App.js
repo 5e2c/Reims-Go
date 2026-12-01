@@ -222,6 +222,14 @@ export function GetActiveTheme() {
   return window['go']['app']['App']['GetActiveTheme']();
 }
 
+export function GetGuestToolsHostDNS(arg1) {
+  return window['go']['app']['App']['GetGuestToolsHostDNS'](arg1);
+}
+
+export function GetHostDNSConfig() {
+  return window['go']['app']['App']['GetHostDNSConfig']();
+}
+
 export function GetLicenseTexts() {
   return window['go']['app']['App']['GetLicenseTexts']();
 }
@@ -538,6 +546,14 @@ export function SetGuestPreventSleep(arg1, arg2) {
   return window['go']['app']['App']['SetGuestPreventSleep'](arg1, arg2);
 }
 
+export function SetGuestToolsHostDNS(arg1, arg2) {
+  return window['go']['app']['App']['SetGuestToolsHostDNS'](arg1, arg2);
+}
+
+export function SetHostDNSConfig(arg1) {
+  return window['go']['app']['App']['SetHostDNSConfig'](arg1);
+}
+
 export function SetLocale(arg1) {
   return window['go']['app']['App']['SetLocale'](arg1);
 }
@@ -628,6 +644,10 @@ export function SuspendVM(arg1) {
 
 export function SuspendVMWithDriver(arg1, arg2) {
   return window['go']['app']['App']['SuspendVMWithDriver'](arg1, arg2);
+}
+
+export function TestHostDNS(arg1) {
+  return window['go']['app']['App']['TestHostDNS'](arg1);
 }
 
 export function ToggleBorderless(arg1, arg2) {
