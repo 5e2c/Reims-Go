@@ -192,7 +192,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 	a.emitVMLog(opts.Name, "VM "+opts.Name+" ready.")
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	if startAfterCreate {
-		return a.StartVM(opts.Name)
+		return a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, opts.Name)
 	}
 	return nil
 }

@@ -226,21 +226,26 @@ func (a *App) RestartVMWithDriver(driverID, name string) error {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
-	if svc != nil && driverID == "" {
-		if _, vm, err := svc.Resolve(context.Background(), driverID, name); err == nil && vm.DriverID != driver.BuiltinReimsMacOSDriverID {
-			if err := a.StopVMWithDriver(driverID, name, false); err != nil {
-				return err
-			}
-			return a.StartVMWithDriver(driverID, name)
-		}
-	}
-	if driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
-		if err := a.StopVMWithDriver(driverID, name, false); err != nil {
+	var ref driver.VMRef
+	if svc != nil {
+		_, vm, err := svc.Resolve(context.Background(), driverID, name)
+		if err != nil {
 			return err
 		}
-		return a.StartVMWithDriver(driverID, name)
+		ref = vm.Ref()
+	} else {
+		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
+			return fmt.Errorf("driver %q is unavailable without the plugin manager", driverID)
+		}
+		ref = driver.NewVMRef(driver.BuiltinReimsMacOSDriverID, name)
 	}
-	_, err := a.restartVMLegacy(name)
+	if ref.DriverID != driver.BuiltinReimsMacOSDriverID {
+		if err := a.StopVMWithDriver(ref.DriverID, ref.Name, false); err != nil {
+			return err
+		}
+		return a.StartVMWithDriver(ref.DriverID, ref.Name)
+	}
+	_, err := a.restartMacOSVM(ref.Name)
 	return err
 }
 

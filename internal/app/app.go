@@ -792,7 +792,7 @@ func (a *App) startTray() {
 			items := make([]tray.VMItem, 0, len(cached))
 			for _, vm := range cached {
 				state := vm.State
-				if t := transitions[vm.Name]; t != "" {
+				if t := transitions[vmKeyForDriver(vm.DriverID, vm.Name)]; t != "" {
 					state = t
 				}
 				// The display name is the VM's note, read straight from its
@@ -803,7 +803,7 @@ func (a *App) startTray() {
 						label = sanitizeVMNote(string(b))
 					}
 				}
-				items = append(items, tray.VMItem{Name: vm.Name, Label: label, State: state})
+				items = append(items, tray.VMItem{DriverID: vm.DriverID, Name: vm.Name, Label: label, State: state})
 			}
 			effLoc := i18n.EffectiveLocale(loc)
 			return tray.Snapshot{
@@ -825,7 +825,7 @@ func (a *App) startTray() {
 // trayVMAction runs a command picked from the tray menu. The main window may
 // be hidden, so failures (and a copied screenshot, which has no other visible
 // result) are reported as a Windows notification from the tray icon.
-func (a *App) trayVMAction(name string, act tray.Action) {
+func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 	a.mu.Lock()
 	rawLoc := a.cfg.Locale
 	tm := a.trayMgr
@@ -836,13 +836,13 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 	var failTitle string
 	switch act {
 	case tray.ActStart:
-		err, failTitle = a.StartVM(name), i18n.M(loc, "tray.notify.start_fail", vars)
+		err, failTitle = a.StartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.start_fail", vars)
 	case tray.ActStop:
-		err, failTitle = a.StopVM(name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
+		err, failTitle = a.StopVMWithDriver(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
-		err, failTitle = a.StopVM(name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
+		err, failTitle = a.StopVMWithDriver(driverID, name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
 	case tray.ActRestart:
-		err, failTitle = a.RestartVM(name), i18n.M(loc, "tray.notify.restart_fail", vars)
+		err, failTitle = a.RestartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.restart_fail", vars)
 	case tray.ActShowWindow:
 		err, failTitle = a.FocusVMWindow(name), i18n.M(loc, "tray.notify.focus_fail", vars)
 	case tray.ActToggleFullscreen:

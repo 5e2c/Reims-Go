@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -73,12 +72,11 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	if svc == nil {
 		return a.getVMDetailLegacy(name)
 	}
-	vm, err := a.GetVMInfo("", name)
+	// This adapter only serves the built-in macOS driver, so resolve within it:
+	// a same-named VM in another driver must not make the lookup ambiguous.
+	vm, err := a.GetVMInfo(driver.BuiltinReimsMacOSDriverID, name)
 	if err != nil {
 		return reims.VMDetail{}, err
-	}
-	if vm.DriverID != driver.BuiltinReimsMacOSDriverID {
-		return reims.VMDetail{}, fmt.Errorf("VM %q belongs to driver %q, not the macOS detail adapter", name, vm.DriverID)
 	}
 	raw, err := json.Marshal(vm.DriverData)
 	if err != nil {

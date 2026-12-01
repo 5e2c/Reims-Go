@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
@@ -172,7 +173,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		if watchCtx.Err() != nil {
 			return
 		}
-		if err := a.StartVM(name); err != nil {
+		if err := a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, name); err != nil {
 			a.emitVMLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
 		}
 	}()
@@ -390,9 +391,11 @@ func (a *App) stopVMLegacy(name string, force bool) error {
 
 func (a *App) RestartVM(name string) error { return a.RestartVMWithDriver("", name) }
 
-func (a *App) restartVMLegacy(name string) (stopped bool, err error) {
+// restartMacOSVM restarts a built-in macOS VM, waiting for the old QEMU
+// process and its committed memory to go away before starting again.
+func (a *App) restartMacOSVM(name string) (stopped bool, err error) {
 	oldPID := a.cachedVMPID(name)
-	if err := a.StopVM(name, false); err != nil {
+	if err := a.StopVMWithDriver(driver.BuiltinReimsMacOSDriverID, name, false); err != nil {
 		return false, err
 	}
 	ctx := a.baseCtx()
@@ -403,7 +406,7 @@ func (a *App) restartVMLegacy(name string) (stopped bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return true, err
 	}
-	return true, a.StartVM(name)
+	return true, a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, name)
 }
 
 func (a *App) ejectInstallerLegacy(name string) error {

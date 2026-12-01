@@ -153,7 +153,7 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 		if err := checkBoot(); err != nil {
 			return err
 		}
-		stopped, err := a.restartVMLegacy(name)
+		stopped, err := a.restartMacOSVM(name)
 		if stopped && err != nil {
 			// The guest window has closed, so report start failures via the tray.
 			loc, _ := a.guidePreferences()

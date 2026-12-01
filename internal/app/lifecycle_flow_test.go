@@ -10,6 +10,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver"
 	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/tray"
 )
 
 type appSecondDriver struct {
@@ -142,5 +143,41 @@ func TestAppRecoveryActionsUseLifecycle(t *testing.T) {
 	}
 	if len(drv.actions) != 2 || drv.actions[0] != "enter_recovery" || drv.actions[1] != "finish_install" {
 		t.Fatalf("actions = %v", drv.actions)
+	}
+}
+
+// A same-named VM in another driver must not make macOS-native flows or tray
+// actions ambiguous once the owning driver is known.
+func TestSameNameVMsAcrossDriversStayIndependent(t *testing.T) {
+	mac := &appSecondDriver{id: driver.BuiltinReimsMacOSDriverID, vms: []driver.VMInfo{{Name: "dup", DriverID: driver.BuiltinReimsMacOSDriverID, Directory: t.TempDir(), State: "running"}}}
+	lin := &appSecondDriver{id: "test.driver.linux", vms: []driver.VMInfo{{Name: "dup", DriverID: "test.driver.linux", Directory: t.TempDir(), State: "running"}}}
+	reg := plugin.NewRegistry(nil)
+	for _, d := range []*appSecondDriver{mac, lin} {
+		d := d
+		if err := reg.Register(plugin.PluginDef{Manifest: plugin.Manifest{ID: "test." + d.id, Version: "1.0.0"}, Source: plugin.SourceBuiltin, Desired: true,
+			Activate: func(_ context.Context, sc *plugin.Scope) error { reg.RegisterGuestDriver(sc, d.id, d); return nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg.Reconcile(context.Background())
+	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil),
+		transitions: map[string]string{}, pendingChanges: map[string][]PendingChange{}}
+
+	if err := a.StopVM("dup", false); err == nil {
+		t.Fatal("bare-name stop must stay ambiguous")
+	}
+	d, err := a.GetVMDetail("dup")
+	if err != nil || d.Directory != mac.vms[0].Directory {
+		t.Fatalf("GetVMDetail = %+v, %v", d, err)
+	}
+	if err := a.RestartVMWithDriver(driver.BuiltinReimsMacOSDriverID, "dup"); err != nil {
+		t.Fatal(err)
+	}
+	if mac.stops != 1 || mac.starts != 1 || lin.stops != 0 || lin.starts != 0 {
+		t.Fatalf("macOS restart: mac stops=%d starts=%d, linux stops=%d starts=%d", mac.stops, mac.starts, lin.stops, lin.starts)
+	}
+	a.trayVMAction(lin.id, "dup", tray.ActRestart)
+	if lin.stops != 1 || lin.starts != 1 || mac.stops != 1 || mac.starts != 1 {
+		t.Fatalf("tray restart: mac stops=%d starts=%d, linux stops=%d starts=%d", mac.stops, mac.starts, lin.stops, lin.starts)
 	}
 }
