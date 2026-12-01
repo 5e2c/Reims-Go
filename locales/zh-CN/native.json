@@ -198,6 +198,7 @@
     ]
   },
   "err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
+  "err.macos.disabled": "「macOS 虚拟机支持」插件已停用，请先在插件页启用",
   "err.vm_not_running": "虚拟机 {name} 未运行",
   "err.fullscreen_vmware_svga": "在 {name} 的 QEMU 窗口中按 Ctrl+Alt+F 切换全屏",
   "err.vm_window_not_found": "找不到 {name} 的显示窗口",

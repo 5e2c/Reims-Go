@@ -106,7 +106,7 @@ GUI 启动、首次设置、`SetDataRoot`、CLI 各自打开数据目录；迁�
 
 - 新增内置插件 `builtin.guest.macos`，注册代码放在 `internal/macos/guest` 内，由 GUI 与 CLI 组装入口注册。`builtin.core` 只保留客体无关的默认主题。过渡期 macOS 插件默认启用，以保留存量 VM 的升级行为。
 - **安装引导并入**：`builtin.install-guide` 并入 `builtin.guest.macos`，成为它的一个可开关功能；旧 ID 退役，用户原来的启用状态转为新插件的对应设置。外部 macOS 插件因此只是一个包。
-- **静态声明驱动**：新插件在清单 `guestDrivers` 中静态声明 `builtin.driver.reims-macos`，使用中检查才能阻止在仍有 macOS VM 运行时停用它。
+- **静态声明驱动**：新插件在清单 `guestDrivers` 中静态声明 `builtin.driver.reims-macos`，运行中检查才能阻止在 macOS VM 运行时停用它，使用中检查才能阻止在仍有 macOS VM 时卸载它。
 - **设置迁移**：`whpx_fallback`、`win10_cold_reboot` 从 `builtin.core` 转给新插件，合并顺序为"新插件显式值 → 旧插件显式值 → 默认值"。
 - **参数账本迁移**：每台 VM 的账本中，只把已知由 macOS 启动步骤写入的条目转给新插件；用户手动参数与其他插件的条目保持原所有者。无账本的旧 VM（老版本或 CLI 直接启动过）由 `stripLegacyManagedExtraArgs` 兜底，该函数随之迁入 macOS 代码。
 - **迁移方式**：在写锁下先备份受影响的小文件，一次替换 `state.json`，各步可重复执行，全部校验通过后才写版本戳 v3；与步骤 2a 的 VMRef 设置键转换共用一次 `state.json` 读取和写入，保留升级前原始备份。VM 目录、磁盘、快照、CoW 父盘与 `vm.toml` 不移动。

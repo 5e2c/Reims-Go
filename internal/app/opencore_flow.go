@@ -27,6 +27,9 @@ func (a *App) populateGuestLangDetail(d *reims.VMDetail) {
 // prep returns the shared start/OpenCore helpers (internal/vmstart) for one VM,
 // logging to that VM's log panel.
 func (a *App) prep(name string) (*startprep.Prep, error) {
+	if err := a.requireMacOSEnabled(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	cfg := *a.cfg
 	a.mu.Unlock()

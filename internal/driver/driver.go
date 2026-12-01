@@ -458,6 +458,73 @@ func (rt *Router) ResolveRef(ctx context.Context, ref VMRef) (Driver, VMInfo, er
 	return nil, VMInfo{}, err
 }
 
+// PluginInUseChecker reports a plugin as in use while a guest driver it
+// declares (or registers under its own ID) owns any VM. It blocks removal.
+func (rt *Router) PluginInUseChecker() plugin.InUseChecker {
+	return rt.pluginChecker(rt.CheckDriverInUse)
+}
+
+// PluginBusyChecker reports a plugin as busy while a VM of one of its guest
+// drivers is not stopped. It blocks disabling.
+func (rt *Router) PluginBusyChecker() plugin.InUseChecker {
+	return rt.pluginChecker(rt.CheckDriverRunning)
+}
+
+// pluginChecker must not call Registry.Info/List: both invoke the in-use
+// checker, which recursed until the goroutine stack overflowed.
+func (rt *Router) pluginChecker(check func(context.Context, string) (bool, string, error)) plugin.InUseChecker {
+	return func(pluginID string) (bool, string, error) {
+		seen := map[string]bool{}
+		for _, did := range append([]string{pluginID}, rt.reg.DeclaredDriverIDs(pluginID)...) {
+			if did == "" || seen[did] {
+				continue
+			}
+			seen[did] = true
+			if hit, reason, err := check(context.Background(), did); err != nil || hit {
+				return hit, reason, err
+			}
+		}
+		return false, "", nil
+	}
+}
+
+// vmIdle reports states in which a driver can go away without orphaning a
+// live VM process. Anything else (running, starting, stopping, paused or an
+// unknown state) counts as live.
+func vmIdle(state string) bool {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "stopped", "broken", "driver_unavailable":
+		return true
+	}
+	return false
+}
+
+// CheckDriverRunning returns true if a VM of driverID is not stopped
+// (fail-closed on list error). A driver that is not active runs nothing.
+func (rt *Router) CheckDriverRunning(ctx context.Context, driverID string) (bool, string, error) {
+	if rt == nil || rt.reg == nil {
+		return false, "", errors.New("driver router not initialized")
+	}
+	raw, ok := rt.reg.GuestDriver(driverID)
+	if !ok {
+		return false, "", nil
+	}
+	d, ok := raw.(Driver)
+	if !ok || d == nil {
+		return false, "", nil
+	}
+	vms, err := d.List(ctx)
+	if err != nil {
+		return true, "", err
+	}
+	for _, vm := range vms {
+		if !vmIdle(vm.State) {
+			return true, fmt.Sprintf("VM %s is %s", vm.Name, vm.State), nil
+		}
+	}
+	return false, "", nil
+}
+
 // CheckDriverInUse returns true if any VM belongs to driverID (fail-closed on list error, §4.1).
 func (rt *Router) CheckDriverInUse(ctx context.Context, driverID string) (bool, string, error) {
 	if rt == nil || rt.reg == nil {

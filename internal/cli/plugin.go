@@ -47,20 +47,8 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 		},
 	}
 	router := driver.NewRouterWithDataRoot(mgr.Registry(), func() string { return cfg.DataRoot })
-	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
-		seen := map[string]bool{}
-		candidates := append([]string{pluginID}, mgr.Registry().DeclaredDriverIDs(pluginID)...)
-		for _, did := range candidates {
-			if did == "" || seen[did] {
-				continue
-			}
-			seen[did] = true
-			if inUse, reason, err := router.CheckDriverInUse(context.Background(), did); err != nil || inUse {
-				return inUse, reason, err
-			}
-		}
-		return false, "", nil
-	})
+	mgr.Registry().SetInUseChecker(router.PluginInUseChecker())
+	mgr.Registry().SetBusyChecker(router.PluginBusyChecker())
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
 		mgr.Close()
 		return nil, nil, err

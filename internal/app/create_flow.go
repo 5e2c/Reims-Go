@@ -18,6 +18,9 @@ import (
 )
 
 func (a *App) createVMFlow(opts reims.CreateOpts) error {
+	if err := a.requireMacOSEnabled(); err != nil {
+		return err
+	}
 	if issues := a.ValidateCreate(opts); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}

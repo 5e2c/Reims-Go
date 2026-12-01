@@ -198,6 +198,7 @@
     ]
   },
   "err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
+  "err.macos.disabled": "macOS VM Support is disabled; enable it on the Plugins page first",
   "err.vm_not_running": "VM {name} is not running",
   "err.fullscreen_vmware_svga": "Press Ctrl+Alt+F in the QEMU window for {name} to toggle full screen",
   "err.vm_window_not_found": "Couldn’t find the display window for {name}",

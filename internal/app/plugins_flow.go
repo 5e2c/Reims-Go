@@ -95,23 +95,8 @@ func (a *App) initPlugins() {
 		return a.cfg.DataRoot
 	})
 
-	mgr.Registry().SetInUseChecker(func(pluginID string) (bool, string, error) {
-		// Must not call Registry.Info/List here: both invoke this checker,
-		// which recursed until the goroutine stack overflowed at startup.
-		// Check all guest driver IDs declared by this plugin (even when disabled) plus pluginID itself.
-		seen := map[string]bool{}
-		candidates := append([]string{pluginID}, mgr.Registry().DeclaredDriverIDs(pluginID)...)
-		for _, did := range candidates {
-			if did == "" || seen[did] {
-				continue
-			}
-			seen[did] = true
-			if inUse, reason, err := drvRouter.CheckDriverInUse(context.Background(), did); err != nil || inUse {
-				return inUse, reason, err
-			}
-		}
-		return false, "", nil
-	})
+	mgr.Registry().SetInUseChecker(drvRouter.PluginInUseChecker())
+	mgr.Registry().SetBusyChecker(drvRouter.PluginBusyChecker())
 
 	mgr.Broker().SetNotifier(func(pluginID, title, body string) {
 		a.emitLog("plugin:"+pluginID, title+": "+body)
