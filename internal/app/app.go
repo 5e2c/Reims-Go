@@ -94,6 +94,11 @@ type App struct {
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
 	themeMode      installguide.Theme
+
+	keymapMu          sync.Mutex
+	keymapPIDs        map[string]int
+	fallbackInputSvc  *host.InputService
+	inputShuttingDown bool
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -191,6 +196,13 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	tasks.cancelAll()
 	stopAllVMMonitors()
+	a.mu.Lock()
+	a.inputShuttingDown = true
+	fallback := a.fallbackInputSvc
+	a.mu.Unlock()
+	if fallback != nil {
+		fallback.Close()
+	}
 	a.shutdownPlugins()
 	a.mu.Lock()
 	for name, entry := range a.rebootWatchers {
@@ -381,7 +393,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		if ib != nil {
 			ib.SetTargets(imeTargets)
 		}
-		a.syncInputTargets(imeTargets)
+		a.syncKeymapRules()
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
 			if runningCount >= 1 {

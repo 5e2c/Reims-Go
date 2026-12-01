@@ -178,6 +178,10 @@ export function GetVMAffinity(arg1) {
   return window['go']['app']['App']['GetVMAffinity'](arg1);
 }
 
+export function GetVMKeymap(arg1) {
+  return window['go']['app']['App']['GetVMKeymap'](arg1);
+}
+
 export function GetVMDetail(arg1) {
   return window['go']['app']['App']['GetVMDetail'](arg1);
 }
@@ -408,6 +412,10 @@ export function SetRuntimeChannel(arg1) {
 
 export function SetVMAffinity(arg1, arg2) {
   return window['go']['app']['App']['SetVMAffinity'](arg1, arg2);
+}
+
+export function SetVMKeymap(arg1, arg2) {
+  return window['go']['app']['App']['SetVMKeymap'](arg1, arg2);
 }
 
 export function SetVMDriveShareSettings(arg1, arg2, arg3) {

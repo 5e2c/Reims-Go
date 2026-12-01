@@ -100,8 +100,15 @@ rm -f "$INJECT_LOCK" 2>/dev/null || true
 
 CAFFEINATE_PID=""
 TEXT_INPUT_PID=""
+keymap_active="false"
+keymap_applied="false"
+` + guestKeymapCarrier + `
 
 cleanup() {
+    if [ "$keymap_applied" = "true" ]; then
+        apply_hidutil_carrier disable
+        report_status 1
+    fi
     if [ -n "$CAFFEINATE_PID" ]; then
         kill "$CAFFEINATE_PID" 2>/dev/null || true
     fi
@@ -110,7 +117,8 @@ cleanup() {
     fi
     rm -f "$INJECT_LOCK" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 0' INT TERM
 
 load_conf() {
     if [ -f "/Volumes/REIMSTOOLS/config" ]; then
@@ -282,6 +290,7 @@ apply_host_config() {
     cfg_json=$(curl -fsS -m 3 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null || true)
     [ -n "$cfg_json" ] || return 0
     sync_drive_mounts "$cfg_json"
+    sync_keymap_carrier "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
         clip_enabled="0"
     else
@@ -310,10 +319,10 @@ apply_host_config() {
 
 report_status() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
-    curl -fsS -m 3 -X POST \
+    curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":7}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":8,\"keymap_active\":$keymap_active}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -638,6 +647,8 @@ DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 uid=$(id -u)
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 umount "$SHARE_MOUNT" 2>/dev/null || true
+` + guestKeymapCarrier + `
+apply_hidutil_carrier disable
 ` + guestDriveCleanup + `
 unmount_unused_drives ""
 rm -f "$PLIST"
@@ -646,10 +657,93 @@ echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
 `)
 }
 
+const guestKeymapCarrier = `
+apply_hidutil_carrier() {
+    keymap_active="false"
+    mappings=$(/usr/bin/hidutil property --get UserKeyMapping 2>/dev/null) || return 0
+    [ -n "$mappings" ] || return 0
+    plan=$(printf '%s\n' "$mappings" | LC_ALL=C awk -v mode="$1" '
+        function number(value,    i, n, digit) {
+            if (value ~ /^[0-9]+$/) return value + 0
+            if (value !~ /^0[xX][0-9a-fA-F]+$/) { invalid = 1; return 0 }
+            for (i = 3; i <= length(value); i++) {
+                digit = index("0123456789abcdef", tolower(substr(value, i, 1))) - 1
+                n = 16 * n + digit
+            }
+            return n
+        }
+        function append(src, dst) {
+            if (entries != "") entries = entries ","
+            entries = entries sprintf("{\"HIDKeyboardModifierMappingSrc\":%.0f,\"HIDKeyboardModifierMappingDst\":%.0f}", src, dst)
+        }
+        BEGIN {
+            carrier["30064771183"] = 30064771298
+            carrier["30064771184"] = 30064771299
+            carrier["30064771185"] = 30064771303
+            carrier["30064771187"] = 30064771302
+            RS = "}"
+        }
+        {
+            n = split($0, fields, /[[:space:]=;{}(),]+/)
+            have_src = have_dst = 0
+            for (i = 1; i <= n; i++) {
+                if (fields[i] == "HIDKeyboardModifierMappingSrc") {
+                    src = number(fields[++i])
+                    have_src++
+                } else if (fields[i] == "HIDKeyboardModifierMappingDst") {
+                    dst = number(fields[++i])
+                    have_dst++
+                } else if (fields[i] != "" && fields[i] != "null" && fields[i] != "UserKeyMapping") {
+                    invalid = 1
+                }
+            }
+            if (!have_src && !have_dst) next
+            if (have_src != 1 || have_dst != 1) { invalid = 1; next }
+            id = sprintf("%.0f", src)
+            if (id in carrier) {
+                found++
+                if (!seen[id]++ && dst == carrier[id]) correct++
+            } else {
+                append(src, dst)
+            }
+        }
+        END {
+            if (invalid) exit 1
+            if ((mode == "disable" && !found) || (mode == "enable" && found == 4 && correct == 4)) {
+                print "unchanged"
+                exit
+            }
+            if (mode == "enable") {
+                for (src in carrier) append(src, carrier[src])
+            }
+            printf "{\"UserKeyMapping\":[%s]}\n", entries
+        }
+    ') || return 0
+    if [ "$plan" != "unchanged" ]; then
+        /usr/bin/hidutil property --set "$plan" >/dev/null 2>&1 || return 0
+    fi
+    if [ "$1" = "enable" ]; then
+        keymap_active="true"
+    else
+        keymap_carrier_clean="1"
+    fi
+    keymap_applied="$keymap_active"
+}
+
+sync_keymap_carrier() {
+    if printf '%s' "$1" | grep -q '"keymap_carrier_enabled"[[:space:]]*:[[:space:]]*true'; then
+        keymap_carrier_clean="0"
+        apply_hidutil_carrier enable
+    elif [ "${keymap_carrier_clean:-0}" != "1" ]; then
+        apply_hidutil_carrier disable
+    fi
+}
+`
+
 const guestDriveCleanup = `
 drive_mount_type() {
     [ ! -L "$1" ] || return 0
-    mount 2>/dev/null | awk -v target=" on $1 (" '
+    mount 2>/dev/null | LC_ALL=C awk -v target=" on $1 (" '
         pos = index($0, target) {
             split(substr($0, pos + length(target)), options, /[,)]/)
             print options[1]
