@@ -11,6 +11,8 @@ import {http} from '../models';
 import {dataroot} from '../models';
 import {opencore} from '../models';
 
+export function AddVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
+
 export function ApplyVMSMBIOS(arg1:string,arg2:opencore.SMBIOSIdentity):Promise<opencore.SMBIOSIdentity>;
 
 export function ApplyVMSettings(arg1:reims.SetOpts):Promise<void>;
@@ -153,6 +155,8 @@ export function GetVMSSHUser(arg1:string):Promise<string>;
 
 export function GetVMSSHUserWithDriver(arg1:string,arg2:string):Promise<string>;
 
+export function GetVMSharedFolderSettings(arg1:string):Promise<app.SharedFolderSettings>;
+
 export function GetVMStats(arg1:string):Promise<app.VMStats>;
 
 export function GetVMStatsWithDriver(arg1:string,arg2:string):Promise<app.VMStats>;
@@ -235,6 +239,8 @@ export function RemovePlugin(arg1:string,arg2:boolean):Promise<void>;
 
 export function RemoveRuntime(arg1:string):Promise<void>;
 
+export function RemoveVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
+
 export function ReopenDataRoot(arg1:boolean):Promise<dataroot.Status>;
 
 export function RequestClose():Promise<void>;
@@ -290,6 +296,8 @@ export function SetVMNote(arg1:string,arg2:string):Promise<void>;
 export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
 
 export function SetVMSSHUserWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function SetVMSharedFolderMode(arg1:string,arg2:string,arg3:string):Promise<app.SharedFolderSettings>;
 
 export function ShowMainWindow():Promise<void>;
 
