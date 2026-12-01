@@ -190,6 +190,7 @@ func (a *App) initPlugins() {
 	mgr.Registry().OnChange(func() {
 		a.syncRuntimeKinds(kindReg, mgr.Registry())
 		a.syncInputFilters()
+		a.syncKeymapRules()
 		a.syncClipboardPolicies()
 		a.syncLocales()
 		if a.ctx != nil {
@@ -197,16 +198,24 @@ func (a *App) initPlugins() {
 		}
 	})
 
+	a.keymapMu.Lock()
 	a.mu.Lock()
+	fallback := a.fallbackInputSvc
+	a.fallbackInputSvc = nil
 	a.pluginMgr = mgr
 	a.driverRouter = drvRouter
 	a.lifecycleSvc = vmlifecycle.New(mgr.Registry(), drvRouter, a.startHookPayload)
 	a.runtimeKinds = kindReg
 	a.mu.Unlock()
+	if fallback != nil {
+		fallback.Close()
+	}
+	a.keymapMu.Unlock()
 
 	mgr.Registry().Reconcile(context.Background())
 	mgr.MarkBootComplete()
 	a.syncInputFilters()
+	a.syncKeymapRules()
 	a.syncClipboardPolicies()
 	a.syncLocales()
 }
@@ -331,23 +340,26 @@ func (a *App) syncRuntimeKinds(kr *rt.KindRegistry, reg *plugin.Registry) {
 
 func (a *App) getInputService() *host.InputService {
 	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.mu.Unlock()
-	if mgr == nil {
+	if a.inputShuttingDown {
+		a.mu.Unlock()
 		return nil
 	}
+	mgr := a.pluginMgr
+	if mgr == nil {
+		if a.fallbackInputSvc == nil {
+			a.fallbackInputSvc = host.NewInputService(nil)
+		}
+		svc := a.fallbackInputSvc
+		a.mu.Unlock()
+		return svc
+	}
+	a.mu.Unlock()
 	raw, ok := mgr.Registry().LookupService(builtin.ServiceHostInput)
 	if !ok {
 		return nil
 	}
 	svc, _ := raw.(*host.InputService)
 	return svc
-}
-
-func (a *App) syncInputTargets(targets []host.IMETarget) {
-	if svc := a.getInputService(); svc != nil {
-		svc.SetTargets(targets)
-	}
 }
 
 func (a *App) syncInputFilters() {

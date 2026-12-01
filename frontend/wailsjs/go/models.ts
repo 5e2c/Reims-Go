@@ -1,4 +1,51 @@
 export namespace app {
+
+	export class VMKeymapUpdate {
+		preset: string;
+		bindings: Record<string, string>;
+
+		static createFrom(source: object | string = {}) {
+			return new VMKeymapUpdate(source);
+		}
+
+		constructor(source: Partial<VMKeymapUpdate> | string = {}) {
+			if (typeof source === "string") source = JSON.parse(source) as Partial<VMKeymapUpdate>;
+			this.preset = source.preset ?? "off";
+			this.bindings = source.bindings ?? {};
+		}
+	}
+
+	export class VMKeymapStatus {
+		preset: string;
+		bindings: Record<string, string>;
+		needs_guest_tools: boolean;
+		guest_connected: boolean;
+		guest_agent_version?: number;
+		required_agent_version: number;
+		input_service_available: boolean;
+		guest_keymap_active: boolean;
+		hook_active: boolean;
+		running: boolean;
+
+		static createFrom(source: object | string = {}) {
+			return new VMKeymapStatus(source);
+		}
+
+		constructor(source: Partial<VMKeymapStatus> | string = {}) {
+			if (typeof source === "string") source = JSON.parse(source) as Partial<VMKeymapStatus>;
+			this.preset = source.preset ?? "off";
+			this.bindings = source.bindings ?? {};
+			this.needs_guest_tools = source.needs_guest_tools ?? false;
+			this.guest_connected = source.guest_connected ?? false;
+			this.guest_agent_version = source.guest_agent_version;
+			this.required_agent_version = source.required_agent_version ?? 0;
+			this.input_service_available = source.input_service_available ?? false;
+			this.guest_keymap_active = source.guest_keymap_active ?? false;
+			this.hook_active = source.hook_active ?? false;
+			this.running = source.running ?? false;
+		}
+	}
+
 	
 	export class AppState {
 	    quit_mode?: string;

@@ -34,9 +34,9 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 		}
 	}
 	agent, uninstall, install := string(GuestAgentScript()), string(GuestUninstallScript()), string(GuestInstallScript())
-	if CurrentAgentVersion != 9 || !strings.Contains(agent, `"agent_version\":9}`) ||
+	if CurrentAgentVersion != 10 || !strings.Contains(agent, `"agent_version\":10,`) ||
 		!strings.Contains(install, "Reims Guest Tools 8 installed and connected!") {
-		t.Fatal("missing Guest Tools 8 version")
+		t.Fatal("missing Guest Tools version 10")
 	}
 	for name, script := range map[string]string{"agent": agent, "uninstaller": uninstall, "installer": install} {
 		t.Run(name+"_syntax", func(t *testing.T) { run(t, script, "-n") })
@@ -98,6 +98,7 @@ FOLDER_MODE_DIR="$APP_DIR/folder_modes"
 FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
 TMP_DIR="$PWD/tmp"
 REIMS_HOST_URL=http://stub:19847
+sync_keymap_carrier() { :; }
 REIMS_TOKEN=token
 REIMS_VM=mac
 CAFFEINATE_PID=""

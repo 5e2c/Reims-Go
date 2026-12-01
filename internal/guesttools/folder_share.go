@@ -14,7 +14,8 @@ import (
 )
 
 const SharedFolderAgentVersion = 9
-const CurrentAgentVersion = SharedFolderAgentVersion
+const KeymapAgentVersion = 10
+const CurrentAgentVersion = KeymapAgentVersion
 
 type SharedFolderConfig struct {
 	ID         string `json:"id"`

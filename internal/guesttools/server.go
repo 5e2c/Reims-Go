@@ -91,6 +91,7 @@ type VMConfig struct {
 
 // GuestStatus summarizes live Guest Tools connection and capability state.
 type GuestStatus struct {
+	KeymapActive bool      `json:"keymap_active"`
 	Connected    bool      `json:"connected"`
 	MountMode    string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
 	PreventSleep bool      `json:"prevent_sleep"`
@@ -208,22 +209,25 @@ type pendingClipOverride struct {
 }
 
 type registeredVM struct {
-	key                 string
-	name                string
-	token               string
-	sharedDir           string
-	sharedRoot          sharedRoot
-	preventSleep        bool
-	driveSharingEnabled bool
-	sharedDriveRoots    map[string]string
-	driveVolumeGUIDs    map[string]string
-	verifyDriveRoot     func(*os.Root, string, string) error
-	resolvedFolders     map[string]ResolvedSharedFolder
-	verifyFolderRoot    func(*os.Root, ResolvedSharedFolder) error
-	mountMode           string
-	sleepActive         bool
-	agentVersion        int
-	lastSeen            time.Time
+	key                  string
+	name                 string
+	token                string
+	sharedDir            string
+	sharedRoot           sharedRoot
+	preventSleep         bool
+	driveSharingEnabled  bool
+	sharedDriveRoots     map[string]string
+	driveVolumeGUIDs     map[string]string
+	verifyDriveRoot      func(*os.Root, string, string) error
+	resolvedFolders      map[string]ResolvedSharedFolder
+	verifyFolderRoot     func(*os.Root, ResolvedSharedFolder) error
+	keymapCarrierEnabled bool
+	keymapActive         bool
+	lastStatus           time.Time
+	mountMode            string
+	sleepActive          bool
+	agentVersion         int
+	lastSeen             time.Time
 
 	injectMu     sync.Mutex
 	textSeq      uint64
@@ -260,6 +264,7 @@ type Server struct {
 	watchCancel      context.CancelFunc
 	clipNotify       chan struct{}
 	onHostText       func(vmKey, vmName, text string)
+	onStatusChange   func(vmName string)
 }
 
 // NewServer constructs a Guest Tools HTTP bridge with clipboard active by default.
@@ -700,6 +705,7 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 	}
 	connected := !vm.lastSeen.IsZero() && time.Since(vm.lastSeen) <= maxAge
 	return GuestStatus{
+		KeymapActive: connected && vm.keymapCarrierEnabled && vm.keymapActive && time.Since(vm.lastStatus) <= maxAge,
 		Connected:    connected,
 		MountMode:    vm.mountMode,
 		PreventSleep: vm.preventSleep,
@@ -707,6 +713,22 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 		AgentVersion: vm.agentVersion,
 		LastSeen:     vm.lastSeen,
 	}
+}
+
+func (s *Server) SetKeymapCarrier(vmName string, enabled bool) {
+	vmName = normalizeVMRegistryKey(vmName)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if vm := s.vms[vmName]; vm != nil && vm.keymapCarrierEnabled != enabled {
+		vm.keymapCarrierEnabled = enabled
+		vm.keymapActive = false
+	}
+}
+
+func (s *Server) SetStatusChangeHandler(fn func(vmName string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onStatusChange = fn
 }
 
 func (s *Server) touchLastSeen(vmName string) {
@@ -739,20 +761,21 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 			// injectMu and alias the text queues. Handlers that need the
 			// queues look the live VM up again by name under s.mu.
 			cp := registeredVM{
-				key:                 vm.key,
-				name:                vm.name,
-				token:               vm.token,
-				sharedDir:           vm.sharedDir,
-				sharedRoot:          vm.sharedRoot,
-				preventSleep:        vm.preventSleep,
-				driveSharingEnabled: vm.driveSharingEnabled,
-				sharedDriveRoots:    cloneStringMap(vm.sharedDriveRoots),
-				driveVolumeGUIDs:    cloneStringMap(vm.driveVolumeGUIDs),
-				resolvedFolders:     maps.Clone(vm.resolvedFolders),
-				mountMode:           vm.mountMode,
-				sleepActive:         vm.sleepActive,
-				agentVersion:        vm.agentVersion,
-				lastSeen:            vm.lastSeen,
+				key:                  vm.key,
+				name:                 vm.name,
+				token:                vm.token,
+				sharedDir:            vm.sharedDir,
+				sharedRoot:           vm.sharedRoot,
+				preventSleep:         vm.preventSleep,
+				driveSharingEnabled:  vm.driveSharingEnabled,
+				sharedDriveRoots:     cloneStringMap(vm.sharedDriveRoots),
+				driveVolumeGUIDs:     cloneStringMap(vm.driveVolumeGUIDs),
+				resolvedFolders:      maps.Clone(vm.resolvedFolders),
+				keymapCarrierEnabled: vm.keymapCarrierEnabled,
+				mountMode:            vm.mountMode,
+				sleepActive:          vm.sleepActive,
+				agentVersion:         vm.agentVersion,
+				lastSeen:             vm.lastSeen,
 			}
 			return &cp
 		}
@@ -785,7 +808,7 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	caps := []string{"webdav", "prevent-sleep", "text-input", "drive-shares-readonly", "custom-folders"}
+	caps := []string{"webdav", "prevent-sleep", "text-input", "drive-shares-readonly", "custom-folders", "keymap-carrier"}
 	if policy := s.EffectiveClipboardPolicy(vm.key); policy.Enabled {
 		caps = append([]string{"clipboard-text", "clipboard-longpoll"}, caps...)
 		if policy.SyncImages {
@@ -814,15 +837,16 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	policy := s.EffectiveClipboardPolicy(vm.key)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"vm":                    vm.name,
-		"prevent_sleep":         vm.preventSleep,
-		"webdav_path":           "/dav/" + vm.name + "/",
-		"shared_drives":         enabledDriveLetters(vm),
-		"shared_folders_count":  len(vm.resolvedFolders),
-		"clipboard_enabled":     policy.Enabled,
-		"clipboard_direction":   policy.Direction,
-		"clipboard_sync_images": policy.SyncImages,
-		"clipboard_max_bytes":   policy.MaxImageBytes,
+		"vm":                     vm.name,
+		"keymap_carrier_enabled": vm.keymapCarrierEnabled,
+		"prevent_sleep":          vm.preventSleep,
+		"webdav_path":            "/dav/" + vm.name + "/",
+		"shared_drives":          enabledDriveLetters(vm),
+		"shared_folders_count":   len(vm.resolvedFolders),
+		"clipboard_enabled":      policy.Enabled,
+		"clipboard_direction":    policy.Direction,
+		"clipboard_sync_images":  policy.SyncImages,
+		"clipboard_max_bytes":    policy.MaxImageBytes,
 	})
 }
 
@@ -837,6 +861,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		KeymapActive bool   `json:"keymap_active"`
 		MountMode    string `json:"mount_mode"`
 		SleepActive  bool   `json:"sleep_active"`
 		AgentVersion int    `json:"agent_version"`
@@ -850,7 +875,15 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		mode = ""
 	}
 	s.mu.Lock()
-	if cur := s.vms[vm.key]; cur != nil {
+	var notify func(string)
+	if cur := s.vms[vm.key]; cur != nil && cur.token == vm.token {
+		now := time.Now()
+		active := cur.keymapCarrierEnabled && req.KeymapActive && req.AgentVersion >= KeymapAgentVersion
+		if cur.keymapActive != active || now.Sub(cur.lastStatus) > 30*time.Second {
+			notify = s.onStatusChange
+		}
+		cur.keymapActive = active
+		cur.lastStatus = now
 		if mode != "" {
 			cur.mountMode = mode
 		}
@@ -862,6 +895,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
+	if notify != nil {
+		notify(vm.name)
+	}
 }
 
 func (s *Server) readClipboardState(wantImage bool) (ClipPayload, uint32, error) {

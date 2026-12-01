@@ -176,3 +176,22 @@ export interface LogEntry {
   source: string
   line: string
 }
+export type VMKeymapPreset = 'off' | 'win_to_cmd' | 'swap_alt_win' | 'custom'
+export type VMKeymapHostModifier = 'lwin' | 'rwin' | 'lalt' | 'ralt' | 'lctrl' | 'rctrl' | 'capslock'
+export type VMKeymapGuestModifier = 'default' | 'lcmd' | 'rcmd' | 'lopt' | 'ropt' | 'lctrl' | 'rctrl' | 'esc' | 'disabled'
+
+export interface VMKeymapUpdate {
+  preset: VMKeymapPreset
+  bindings: Partial<Record<VMKeymapHostModifier, VMKeymapGuestModifier>>
+}
+
+export interface VMKeymapStatus extends VMKeymapUpdate {
+  needs_guest_tools: boolean
+  guest_connected: boolean
+  guest_agent_version?: number
+  required_agent_version: number
+  input_service_available: boolean
+  guest_keymap_active: boolean
+  hook_active: boolean
+  running: boolean
+}

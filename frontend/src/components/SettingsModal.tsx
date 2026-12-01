@@ -33,6 +33,7 @@ import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
 import { api } from '../wails'
 import { formatAffinitySummary } from './AffinityDialog'
+import type { VMKeymapPreset, VMKeymapHostModifier, VMKeymapGuestModifier, VMKeymapStatus, VMKeymapUpdate } from '../types'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 
@@ -179,6 +180,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const gtConnected = liveStats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
   const gtAgentVersion = liveStats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
   const [affinityStatus, setAffinityStatus] = useState<VMAffinityStatus | null>(null)
+  const [keymap, setKeymap] = useState<VMKeymapStatus | null>(null)
+  const [keymapErr, setKeymapErr] = useState('')
+  const [keymapBusy, setKeymapBusy] = useState(false)
+  const keymapWrite = useRef(new Set<string>())
+  const keymapRevision = useRef(new Map<string, number>())
   const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
   const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
   const vmSettingsKey = `${driverID}:${detail.name}`
@@ -384,6 +390,53 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     } finally {
       setSmbiosBusy('')
     }
+  }
+
+  useEffect(() => {
+    setKeymap(null)
+    setKeymapBusy(keymapWrite.current.has(detail.name))
+    setKeymapErr('')
+  }, [detail.name])
+
+  useEffect(() => {
+    if (cat !== 'input') return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending || keymapWrite.current.has(detail.name)) return
+      const revision = keymapRevision.current.get(detail.name)
+      pending = true
+      try {
+        const next = await api.GetVMKeymap(detail.name)
+        if (active && revision === keymapRevision.current.get(detail.name)) {
+          setKeymap(next)
+          setKeymapErr('')
+        }
+      } catch (e) {
+        if (active && revision === keymapRevision.current.get(detail.name)) setKeymapErr(parseAppError(e).summary)
+      } finally {
+        pending = false
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 3000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [cat, detail.name, running])
+
+  const updateKeymap = (req: VMKeymapUpdate) => {
+    const name = detail.name
+    if (keymapWrite.current.has(name)) return
+    keymapRevision.current.set(name, (keymapRevision.current.get(name) ?? 0) + 1)
+    keymapWrite.current.add(name)
+    setKeymapBusy(true)
+    setKeymapErr('')
+    void api.SetVMKeymap(name, req)
+      .then((next) => { if (activeVMNameRef.current === name) setKeymap(next) })
+      .catch((e) => { if (activeVMNameRef.current === name) setKeymapErr(parseAppError(e).summary) })
+      .finally(() => {
+        keymapWrite.current.delete(name)
+        if (activeVMNameRef.current === name) setKeymapBusy(false)
+      })
   }
 
   const updateDriveShares = async (enabled: boolean, selected: string[]) => {
@@ -1279,6 +1332,52 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
           desc={tr('captureInputHint')}
           control={<Switch label={tr('captureInput')} checked={!!form.capture} onChange={(capture) => set({ capture })} />}
         />
+      </SetGroup>
+      <SetGroup title={tr('keymapGroupTitle')} note={tr('keymapGroupNote')}>
+        {keymapErr && <div className="notice notice-error" role="alert">{keymapErr}</div>}
+        {keymap && <>
+          <SetRow title={tr('keymapPresetTitle')} disabled={keymapBusy}
+            desc={keymap.preset === 'off' ? undefined
+              : !keymap.input_service_available ? tr('keymapInputServiceRequired')
+              : !keymap.running ? tr('keymapStopped')
+              : keymap.needs_guest_tools && !keymap.guest_connected ? tr('keymapWaiting')
+              : keymap.needs_guest_tools && (keymap.guest_agent_version ?? 0) < keymap.required_agent_version
+                ? tr('keymapUpgrade', { version: keymap.required_agent_version })
+                : keymap.needs_guest_tools && !keymap.guest_keymap_active ? tr('keymapPending')
+                : tr(keymap.hook_active ? 'keymapRunning' : 'keymapInactive')}
+            control={<Segmented<VMKeymapPreset> label={tr('keymapPresetTitle')} value={keymap.preset}
+              options={[{ value: 'off', label: tr('keymapPresetOff') }, { value: 'win_to_cmd', label: tr('keymapPresetWinToCmd') }, { value: 'swap_alt_win', label: tr('keymapPresetSwapAltWin') }, { value: 'custom', label: tr('keymapPresetCustom') }]}
+              onChange={(preset) => {
+                if (preset === keymap.preset) return
+                updateKeymap({ preset, bindings: preset === 'custom' && keymap.preset !== 'off' ? keymap.bindings : {} })
+              }} />}
+          />
+          {keymap.preset === 'custom' && ([
+            ['lwin', 'keymapHostLwin'],
+            ['rwin', 'keymapHostRwin'],
+            ['lalt', 'keymapHostLalt'],
+            ['ralt', 'keymapHostRalt'],
+            ['lctrl', 'keymapHostLctrl'],
+            ['rctrl', 'keymapHostRctrl'],
+            ['capslock', 'keymapHostCapslock'],
+          ] as const satisfies readonly (readonly [VMKeymapHostModifier, I18nKey])[]).map(([modifier, label]) => (
+            <SetRow key={modifier} title={tr(label)} disabled={keymapBusy}
+              control={<PopupSelect<VMKeymapGuestModifier> label={tr(label)} value={keymap.bindings[modifier] ?? 'default'}
+                options={[
+                  { value: 'default', label: tr('keymapGuestDefault') },
+                  { value: 'lcmd', label: tr('keymapGuestLcmd') },
+                  { value: 'rcmd', label: tr('keymapGuestRcmd') },
+                  { value: 'lopt', label: tr('keymapGuestLopt') },
+                  { value: 'ropt', label: tr('keymapGuestRopt') },
+                  { value: 'lctrl', label: tr('keymapGuestLctrl') },
+                  { value: 'rctrl', label: tr('keymapGuestRctrl') },
+                  { value: 'esc', label: tr('keymapGuestEsc') },
+                  { value: 'disabled', label: tr('keymapGuestDisabled') },
+                ]}
+                onChange={(target) => updateKeymap({ preset: 'custom', bindings: { ...keymap.bindings, [modifier]: target } })} />}
+            />
+          ))}
+        </>}
       </SetGroup>
       {renderVMPluginGroup('keyboard')}
       <SetGroup title={tr('catAudio')} note={tr('audioTroubleshootNote')}>

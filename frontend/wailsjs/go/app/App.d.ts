@@ -137,6 +137,8 @@ export function GetVMAffinity(arg1:string):Promise<app.VMAffinityStatus>;
 
 export function GetVMAffinityWithDriver(arg1:string,arg2:string):Promise<app.VMAffinityStatus>;
 
+export function GetVMKeymap(arg1:string):Promise<app.VMKeymapStatus>;
+
 export function GetVMDetail(arg1:string):Promise<reims.VMDetail>;
 
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
@@ -288,6 +290,8 @@ export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
 export function SetVMAffinityWithDriver(arg1:string,arg2:string,arg3:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
+
+export function SetVMKeymap(arg1:string,arg2:app.VMKeymapUpdate):Promise<app.VMKeymapStatus>;
 
 export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<string>):Promise<app.DriveShareSettings>;
 
