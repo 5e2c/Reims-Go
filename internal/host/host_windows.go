@@ -115,6 +115,7 @@ func Inspect(dataRoot string) Report {
 		recGPUCopy = &cp
 	}
 	rep := Report{
+		DefenderRealtimeActive: probeDefenderRealtime(),
 		OS:                        "windows",
 		Arch:                      runtime.GOARCH,
 		LogicalCPUs:               runtime.NumCPU(),

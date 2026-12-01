@@ -31,6 +31,18 @@ import (
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+func (a *App) OpenWindowsSecurityExclusions() error {
+	a.emitLog("host", "Opening Windows Security settings...")
+	return host.OpenWindowsSecurityExclusions()
+}
+
+func (a *App) GetDefenderExclusionCommand() string {
+	a.mu.Lock()
+	dataRoot := a.cfg.DataRoot
+	a.mu.Unlock()
+	return host.DefenderExclusionCommand(dataRoot)
+}
+
 type PendingChange struct {
 	Field string `json:"field"`
 	From  string `json:"from"`

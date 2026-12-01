@@ -42,6 +42,18 @@ export function CompactVMDisk(arg1) {
   return window['go']['app']['App']['CompactVMDisk'](arg1);
 }
 
+export function OptimizeVMDisk(arg1) {
+  return window['go']['app']['App']['OptimizeVMDisk'](arg1);
+}
+
+export function OpenWindowsSecurityExclusions() {
+  return window['go']['app']['App']['OpenWindowsSecurityExclusions']();
+}
+
+export function GetDefenderExclusionCommand() {
+  return window['go']['app']['App']['GetDefenderExclusionCommand']();
+}
+
 export function CompleteSetup(arg1) {
   return window['go']['app']['App']['CompleteSetup'](arg1);
 }
