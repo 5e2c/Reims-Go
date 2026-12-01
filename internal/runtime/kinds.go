@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -150,6 +151,47 @@ func (m Manifest) EffectiveCapabilities() []string {
 	}
 	for _, c := range m.Capabilities {
 		add(c)
+	}
+	return out
+}
+
+// buggyWin32UnicodeInputPatchSHA256 is the SHA-256 of the initial
+// reims-vgpu-win32-unicode-input.patch shipped in runtime-3731afd-p2/p3, which
+// duplicated physical keystrokes (issue #14). Packages built with it must not
+// get the "win32-unicode-input" capability.
+const buggyWin32UnicodeInputPatchSHA256 = "0b34f7c0ebdf3ca537c7f4523af97967a06924aedba7058dbc978870f561b366"
+
+// legacyCapabilities declares capabilities for built-in packages whose
+// manifest.json predates the "capabilities" field. It mirrors the mapping in
+// scripts/pack-runtime.ps1 and runs once when the manifest is read, so callers
+// only ever see declared capabilities. Other kinds must declare their own.
+func legacyCapabilities(m Manifest) []string {
+	if m.EffectiveKind() != DefaultKind {
+		return nil
+	}
+	var out []string
+	for _, p := range m.Patches {
+		low := strings.ToLower(p.Name)
+		var c string
+		switch {
+		case strings.Contains(low, "nested-virt-nonfatal"):
+			c = "nested-virt-nonfatal"
+		case strings.Contains(low, "startup-ipis"):
+			c = "win10-startup-ipis"
+		case strings.Contains(low, "win10-compat"):
+			c = "win10-compat"
+		case strings.Contains(low, "coroutine-fiber"):
+			c = "win32-coroutine-fiber"
+		case strings.Contains(low, "win32-unicode-input"):
+			if sha := strings.TrimSpace(p.SHA256); sha != "" && !strings.EqualFold(sha, buggyWin32UnicodeInputPatchSHA256) {
+				c = "win32-unicode-input"
+			}
+		case strings.Contains(low, "display-fixed-mode"):
+			c = "display-fixed-mode"
+		}
+		if c != "" && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
 	}
 	return out
 }

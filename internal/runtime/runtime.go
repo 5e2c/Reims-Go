@@ -451,8 +451,17 @@ func readManifest(path string) (Manifest, error) {
 	}
 	// Strip UTF-8 BOM if written by Windows PowerShell Set-Content -Encoding utf8.
 	raw = []byte(strings.TrimPrefix(string(raw), "\uFEFF"))
-	err = json.Unmarshal(raw, &m)
-	return m, err
+	if err = json.Unmarshal(raw, &m); err != nil {
+		return m, err
+	}
+	var keys map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &keys); err != nil {
+		return m, err
+	}
+	if _, declared := keys["capabilities"]; !declared {
+		m.Capabilities = legacyCapabilities(m)
+	}
+	return m, nil
 }
 
 func findBundleRoot(dir string) (string, error) {
