@@ -112,9 +112,50 @@ func TestDIBPNGRoundTrip(t *testing.T) {
 	}
 }
 
+func TestReadVMConfigStrictPreservesInvalidConfig(t *testing.T) {
+	vmDir := t.TempDir()
+	if _, configured, err := ReadVMConfigStrict(vmDir); configured || err != nil {
+		t.Fatalf("missing config: configured=%v err=%v", configured, err)
+	}
+	path := filepath.Join(vmDir, ConfigFileName)
+	for _, invalid := range []string{`{"token":`, `{"vm_name":"mac"}`} {
+		if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, configured, err := ReadVMConfigStrict(vmDir); configured || err == nil {
+			t.Fatalf("invalid config: configured=%v err=%v", configured, err)
+		}
+		if _, err := LoadOrCreateVMConfig(vmDir, "mac", "", 0); err == nil {
+			t.Fatal("initialization succeeded with invalid config")
+		}
+		if contents, err := os.ReadFile(path); err != nil || string(contents) != invalid {
+			t.Fatalf("invalid config was replaced: %q, %v", contents, err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, configured, err := ReadVMConfigStrict(vmDir); configured || err == nil {
+		t.Fatalf("unreadable config: configured=%v err=%v", configured, err)
+	}
+	removed := filepath.Join(vmDir, "deleted")
+	if err := SaveVMConfig(removed, VMConfig{}); !os.IsNotExist(err) {
+		t.Fatalf("save into a deleted VM directory: %v", err)
+	}
+	if _, err := os.Stat(removed); !os.IsNotExist(err) {
+		t.Fatalf("deleted VM directory reappeared: %v", err)
+	}
+}
+
 func TestServerAuthClipboardAndSharedFiles(t *testing.T) {
 	tmp := t.TempDir()
 	vmDir := filepath.Join(tmp, "vm")
+	if err := os.Mkdir(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	sharedDir := filepath.Join(tmp, "shared")
 	clip := &memClipboard{kind: ClipText, data: []byte("hello from windows")}
 
@@ -485,6 +526,9 @@ func TestDefaultWebDAVPropfindDepth(t *testing.T) {
 func TestServerWebDAVAuthAndOperations(t *testing.T) {
 	tmp := t.TempDir()
 	vmDir := filepath.Join(tmp, "vm")
+	if err := os.Mkdir(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	sharedDir := filepath.Join(tmp, "shared")
 	srv := NewServer(&memClipboard{})
 	port, err := srv.Start(-1)
@@ -619,7 +663,11 @@ func TestTextInputV3HandshakeAndV2Fallback(t *testing.T) {
 	}
 	defer srv.Close(context.Background())
 
-	cfg, err := LoadOrCreateVMConfig(filepath.Join(tmp, "vm"), "mac", filepath.Join(tmp, "share"), port)
+	vmDir := filepath.Join(tmp, "vm")
+	if err := os.Mkdir(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadOrCreateVMConfig(vmDir, "mac", filepath.Join(tmp, "share"), port)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ func configuredDriveRoots(cfg VMConfig) map[string]string {
 			continue
 		}
 		root := cfg.DriveRoots[drive]
-		if root == "" {
+		if root == "" || (cfg.VerifyDriveRoot != nil && cfg.DriveVolumes[drive] == "") {
 			continue
 		}
 		roots[drive] = root
@@ -59,7 +59,7 @@ func enabledDriveLetters(vm *registeredVM) []string {
 	return out
 }
 
-func validatePropfindDepth(w http.ResponseWriter, r *http.Request) bool {
+func allowPROPFINDDepth(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != "PROPFIND" {
 		return true
 	}

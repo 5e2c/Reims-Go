@@ -13,9 +13,10 @@ import (
 )
 
 type davCacheEntry struct {
-	handler  *webdav.Handler
-	root     string
-	readOnly bool
+	handler    *webdav.Handler
+	root       string
+	readOnly   bool
+	generation uint64
 }
 
 // handleWebDAV serves RFC 4918 WebDAV at /dav/<vmName>/... authenticated via
@@ -42,7 +43,7 @@ func (s *Server) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "shared directory not configured", http.StatusNotFound)
 		return
 	}
-	if !validatePropfindDepth(w, r) {
+	if !allowPROPFINDDepth(w, r) {
 		return
 	}
 
@@ -116,7 +117,7 @@ func (s *Server) handleDriveWebDAV(w http.ResponseWriter, r *http.Request, vm *r
 		http.Error(w, "drive sharing disabled", http.StatusForbidden)
 		return
 	}
-	if !validatePropfindDepth(w, r) {
+	if !allowPROPFINDDepth(w, r) {
 		return
 	}
 	drive, _, _ := strings.Cut(drivePath, "/")
@@ -155,10 +156,12 @@ func (s *Server) getOrCreateDAVHandler(vm *registeredVM, drive string) (*webdav.
 	}
 	key, root := vm.name, vm.sharedDir
 	readOnly := drive != ""
+	guid := vm.driveVolumeGUIDs[drive]
 	if readOnly {
 		key += "/drives/" + drive
 		root = vm.sharedDriveRoots[drive]
-		if root == "" || !live.driveSharingEnabled || root != live.sharedDriveRoots[drive] {
+		if root == "" || !live.driveSharingEnabled || root != live.sharedDriveRoots[drive] ||
+			!strings.EqualFold(guid, live.driveVolumeGUIDs[drive]) {
 			return nil, errors.New("drive registration changed")
 		}
 	} else if root != live.sharedDir {
@@ -178,6 +181,23 @@ func (s *Server) getOrCreateDAVHandler(vm *registeredVM, drive string) (*webdav.
 	fsys, err := newRootWebDAVFS(share, readOnly, !readOnly, nil)
 	if err != nil {
 		return nil, err
+	}
+	if readOnly {
+		fsys.verifyRoot = func(opened *os.Root) error {
+			s.mu.RLock()
+			cur := s.vms[vm.name]
+			if cur == nil || cur.token != vm.token || !cur.driveSharingEnabled ||
+				root != cur.sharedDriveRoots[drive] || !strings.EqualFold(guid, cur.driveVolumeGUIDs[drive]) {
+				s.mu.RUnlock()
+				return os.ErrPermission
+			}
+			verify := cur.verifyDriveRoot
+			s.mu.RUnlock()
+			if verify != nil {
+				return verify(opened, root, guid)
+			}
+			return nil
+		}
 	}
 	handler := &webdav.Handler{
 		Prefix:     "/dav/" + key,
