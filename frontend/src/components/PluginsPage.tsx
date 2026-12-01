@@ -365,11 +365,8 @@ export const PluginsPage: React.FC<Props> = ({
     return name.includes(q) || desc.includes(q) || p.id.toLowerCase().includes(q)
   }
 
-  // The always-on core goes first; the optional builtins keep backend order.
-  const builtins = useMemo(
-    () => plugins.filter((p) => p.source === 'builtin').sort((a, b) => Number(!!b.system) - Number(!!a.system)),
-    [plugins],
-  )
+  // System plugins are part of the host and never listed; builtins keep backend order.
+  const builtins = useMemo(() => plugins.filter((p) => p.source === 'builtin'), [plugins])
   const external = useMemo(() => plugins.filter((p) => p.source !== 'builtin'), [plugins])
   const filteredBuiltins = useMemo(() => builtins.filter(matchesFilter), [builtins, q, locale])
   const filteredExternal = useMemo(() => external.filter(matchesFilter), [external, q, locale])

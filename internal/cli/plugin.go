@@ -165,7 +165,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 			return err
 		}
 		defer mgr.Close()
-		list := mgr.LocalizePluginInfos(mgr.Registry().List())
+		list := mgr.LocalizePluginInfos(mgr.Registry().ListVisible())
 		if *asJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
@@ -509,7 +509,7 @@ func cmdPlugin(cfg *config.Config, loc i18n.Locale, args []string) error {
 				fmt.Println("[]")
 				return nil
 			}
-			for _, info := range mgr.Registry().List() {
+			for _, info := range mgr.Registry().ListVisible() {
 				fmt.Printf("[ok] %s@%s (%s, state=%s)\n", info.ID, info.Version, info.Source, info.State)
 			}
 			return nil

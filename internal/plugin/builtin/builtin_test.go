@@ -143,3 +143,31 @@ func TestGuestToolsInputBridgeEnvGating(t *testing.T) {
 		t.Fatalf("with input plugin disabled: unexpected input bridge env %v", env)
 	}
 }
+
+// The core plugin is the host itself: user-facing lists leave it out, while
+// lookups by ID and the full registry listing still see it.
+func TestCorePluginHiddenFromVisibleList(t *testing.T) {
+	reg := plugin.NewRegistry(nil)
+	if err := RegisterAll(reg, HostCallbacks{}, nil); err != nil {
+		t.Fatalf("RegisterAll: %v", err)
+	}
+	reg.Reconcile(context.Background())
+	has := func(list []plugin.PluginInfo, id string) bool {
+		for _, p := range list {
+			if p.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	visible := reg.ListVisible()
+	if has(visible, IDCore) {
+		t.Fatal("ListVisible must not include the core plugin")
+	}
+	if !has(visible, IDGuestTools) || len(visible) != len(reg.List())-1 {
+		t.Fatalf("ListVisible = %d plugins, List = %d", len(visible), len(reg.List()))
+	}
+	if info, ok := reg.Info(IDCore); !ok || !info.System {
+		t.Fatalf("Info(core) = %+v, %v", info, ok)
+	}
+}

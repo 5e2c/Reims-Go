@@ -1431,6 +1431,20 @@ func (r *Registry) List() []PluginInfo {
 	return out
 }
 
+// ListVisible is List without system plugins. A system plugin is part of the
+// host itself (always on, nothing to configure), so plugin lists shown to
+// users leave it out; Info still returns it by ID.
+func (r *Registry) ListVisible() []PluginInfo {
+	all := r.List()
+	out := all[:0]
+	for _, p := range all {
+		if !p.System {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func (r *Registry) entryToInfoLocked(e *pluginEntry) PluginInfo {
 	m := e.def.Manifest
 	perms := make([]PermissionSpec, 0, len(m.Permissions))

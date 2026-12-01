@@ -578,7 +578,7 @@ func (a *App) ListPlugins() []plugin.PluginInfo {
 	if mgr == nil {
 		return nil
 	}
-	return mgr.LocalizePluginInfos(mgr.Registry().List())
+	return mgr.LocalizePluginInfos(mgr.Registry().ListVisible())
 }
 
 func (a *App) InstallPluginArchive(archivePath string) (*plugin.PluginInfo, error) {
