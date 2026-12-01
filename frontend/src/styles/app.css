@@ -909,6 +909,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .dialog-title { font-size: var(--fs-16); font-weight: var(--fw-strong); letter-spacing: -0.01em; text-wrap: balance; }
 .dialog-desc { font-size: var(--fs-13); color: var(--text-2); margin-top: 2px; }
 .dialog-body { padding: 20px 22px; overflow-y: auto; overscroll-behavior: contain; flex: 1; display: flex; flex-direction: column; gap: var(--sp-4); }
+.dialog-body > .dialog-desc:only-child { margin-top: 0; }
 .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 12px 22px; border-top: 1px solid var(--border); }
 .dialog.sm .dialog-body { padding: 22px 22px 14px; gap: var(--sp-3); }
 .dialog.sm .dialog-foot { border-top: none; justify-content: flex-end; padding-top: 0; padding-bottom: 20px; }
@@ -957,8 +958,10 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .toast[data-swipe="cancel"] { transform: translateX(0); transition: transform var(--dur) var(--ease-out); }
 .toast[data-swipe="end"] { animation: toast-swipe-out var(--dur-fast) var(--ease-out) both; }
 :root[dir="rtl"] .toast[data-swipe="end"] { animation: toast-swipe-out-rtl var(--dur-fast) var(--ease-out) both; }
-.toast-main-row { display: flex; align-items: flex-start; gap: var(--sp-3); width: 100%; min-width: 0; }
-.toast-main-row > svg { margin-top: 2px; flex-shrink: 0; }
+.toast-main-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-width: 0; }
+.toast-main-row > svg { flex-shrink: 0; }
+.toast-main-row:has(.toast-desc) { align-items: flex-start; }
+.toast-main-row:has(.toast-desc) > svg { margin-top: 2px; }
 .toast.ok .toast-main-row > svg { color: var(--status-running); }
 .toast.error .toast-main-row > svg { color: var(--status-error); }
 .toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }

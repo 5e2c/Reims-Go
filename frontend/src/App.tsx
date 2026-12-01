@@ -1314,8 +1314,8 @@ export const App: React.FC = () => {
             closeLabel={tr('close')}
             onClose={() => setDiscardSuspendTarget(null)}
           >
-            <div className="stack-2" style={{ padding: 'var(--sp-4)', fontSize: 'var(--fs-13)', color: 'var(--text-2)' }}>
-              <p style={{ margin: 0 }}>{tr('discardSuspendDesc')}</p>
+            <div className="dialog-body">
+              <p className="dialog-desc">{tr('discardSuspendDesc')}</p>
             </div>
             <div className="dialog-foot">
               <span />
