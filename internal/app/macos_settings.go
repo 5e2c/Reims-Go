@@ -63,6 +63,9 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 }
 
 func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
+	if err := a.requireWritableDataRoot(); err != nil {
+		return err
+	}
 	cur, err := a.GetVMDetail(opts.Name)
 	if err != nil {
 		return err
@@ -92,7 +95,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		if err != nil {
 			return err
 		}
-		_, release, err := startprep.LockMutableVM(a.baseCtx(), c, opts.Name)
+		locked, release, err := startprep.LockMutableVM(a.baseCtx(), c, opts.Name)
 		if err != nil {
 			return err
 		}
@@ -104,7 +107,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 			}
 		}
 		if opts.NestedVirt != nil {
-			if err := vmstart.SaveVMNestedVirt(cur.Directory, vmstart.VMNestedVirtConfig{Enabled: *opts.NestedVirt}); err != nil {
+			if err := vmstart.SaveVMNestedVirt(locked.Directory, vmstart.VMNestedVirtConfig{Enabled: *opts.NestedVirt}); err != nil {
 				return err
 			}
 		}

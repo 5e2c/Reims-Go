@@ -309,6 +309,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const resBad = customRes && !RES_RE.test(form.resolution ?? '')
   const sshOn = (form.ssh_port ?? 0) > 0
   const localBlock = resBad
+  const nestedVirtAvailable = host.whpx === 'ready' && host.whpx_caps?.nested_vmx && !host.needs_cold_reboot_workaround
 
   const rowProps = (f: Field) => ({
     field: f,
@@ -823,8 +824,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
         <SetRow
           {...rowProps('nested_virt')}
           title={tr('nestedVirtLabel')}
-          desc={tr('nestedVirtDesc')}
-          control={<Switch label={tr('nestedVirtLabel')} checked={!!form.nested_virt} onChange={(nested_virt) => set({ nested_virt })} />}
+          desc={tr(nestedVirtAvailable ? 'nestedVirtDesc' : 'nestedVirtUnavailable')}
+          error={detail.nested_virt_invalid && !dirty('nested_virt') ? tr('nestedVirtInvalid') : issueOf('nested_virt')}
+          control={<Switch label={tr('nestedVirtLabel')} checked={!!form.nested_virt} disabled={!nestedVirtAvailable && !form.nested_virt} onChange={(nested_virt) => set({ nested_virt })} />}
         />
         <SetRow
           title={tr('optSchedTitle')}

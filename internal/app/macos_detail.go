@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -65,9 +64,7 @@ func (a *App) getVMDetailLegacy(name string, epoch uint64) (reims.VMDetail, erro
 	a.populateGuestToolsDetail(&d, epoch)
 	a.populateGuestLangDetail(&d)
 	populateSuspendDetail(&d)
-	if err := populateNestedVirtDetail(&d); err != nil {
-		return reims.VMDetail{}, err
-	}
+	populateNestedVirtDetail(&d)
 	return d, nil
 }
 
@@ -101,21 +98,16 @@ func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	a.populateGuestToolsDetail(&d, epoch)
 	a.populateGuestLangDetail(&d)
 	populateSuspendDetail(&d)
-	if err := populateNestedVirtDetail(&d); err != nil {
-		return reims.VMDetail{}, err
-	}
+	populateNestedVirtDetail(&d)
 	return d, nil
 }
 
 // populateNestedVirtDetail reads the VM's nested-virtualization switch, which Reims-Go keeps
 // in the VM directory rather than in the configuration reims-ctl manages.
-func populateNestedVirtDetail(d *reims.VMDetail) error {
+func populateNestedVirtDetail(d *reims.VMDetail) {
 	cfg, err := vmstart.ReadVMNestedVirt(d.Directory)
-	if err != nil {
-		return fmt.Errorf("read nested virtualization switch: %w", err)
-	}
+	d.NestedVirtInvalid = err != nil
 	d.NestedVirt = cfg.Enabled
-	return nil
 }
 
 func populateSuspendDetail(d *reims.VMDetail) {

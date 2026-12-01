@@ -84,11 +84,12 @@ type VMDetail struct {
 	GuestToolsAgentVersion int    `json:"guest_tools_agent_version,omitempty"`
 	// GuestToolsDisabled is set when the Guest Tools plugin is switched off.
 	GuestToolsDisabled bool   `json:"guest_tools_disabled,omitempty"`
-	SharedDir          string       `json:"shared_dir,omitempty"`
-	GuestLang          string       `json:"guest_lang,omitempty"`
+	SharedDir          string `json:"shared_dir,omitempty"`
+	GuestLang          string `json:"guest_lang,omitempty"`
 	// NestedVirt is the VM's nested-virtualization switch (vmstart.ReadVMNestedVirt).
-	NestedVirt  bool         `json:"nested_virt"`
-	SuspendInfo *SuspendInfo `json:"suspend_info,omitempty"`
+	NestedVirt        bool         `json:"nested_virt"`
+	NestedVirtInvalid bool         `json:"nested_virt_invalid,omitempty"`
+	SuspendInfo       *SuspendInfo `json:"suspend_info,omitempty"`
 }
 
 type ValidationIssue struct {

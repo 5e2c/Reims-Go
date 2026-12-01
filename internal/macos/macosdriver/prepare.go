@@ -148,9 +148,7 @@ func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, 
 	if err := d.prepareColdReboot(cfg, name, cur.Directory, rep, &in); err != nil {
 		return in, err
 	}
-	if err := d.prepareNestedVirt(cur.Directory, &in); err != nil {
-		return in, err
-	}
+	AppendNestedVirtIntent(&in, cfg.Locale, cur.Directory, userExtraArgs, rep)
 	d.prepareHostMemorySMBIOS(cfg, rep, userExtraArgs, func() bool {
 		return reims.ProbeQEMUSupportsSMBIOSMemoryType(active.QemuPath(), c.Env)
 	}, &in)
@@ -241,22 +239,27 @@ func (d *ReimsMacOSDriver) prepareColdReboot(cfg config.Config, name, vmDir stri
 	return nil
 }
 
-// prepareNestedVirt asks for VMX in the guest's CPU when the VM's nested-virtualization switch
-// is on, and takes the argument away when it is off. The argument belongs to this driver in the
-// ledger, so it never shows up among the VM's own extra arguments. A switch that cannot be
-// read stops the start: the VM must not come up without VMX when the user switched it on.
-func (d *ReimsMacOSDriver) prepareNestedVirt(vmDir string, in *plugin.StartIntent) error {
+// AppendNestedVirtIntent keeps generated VMX arguments in the driver's ledger.
+func AppendNestedVirtIntent(in *plugin.StartIntent, locale i18n.Locale, vmDir, userArgs string, rep host.Report) {
+	in.ClearKeys = append(in.ClearKeys, keyNestedVirt)
 	cfg, err := vmstart.ReadVMNestedVirt(vmDir)
 	if err != nil {
-		return fmt.Errorf("read the nested virtualization switch: %w", err)
+		in.Warnings = append(in.Warnings, i18n.NewCodedError(locale, "E_NESTED_VMX_CONFIG", "vmstart.nested_vmx.invalid", nil, err).Error())
+		return
 	}
 	if !cfg.Enabled {
-		in.ClearKeys = append(in.ClearKeys, keyNestedVirt)
-		return nil
+		return
 	}
-	in.Args = append(in.Args, plugin.ArgFragment{PluginID: d.opts.OwnerID, Key: keyNestedVirt,
-		Tokens: reims.NestedVirtTokens, Builtin: true, Priority: 90})
-	return nil
+	if !rep.WHPXCaps.NestedVMX || rep.NeedsColdRebootWorkaround || strings.Contains(userArgs, "kernel-irqchip=off") {
+		in.Warnings = append(in.Warnings, i18n.T(locale, "vmstart.nested_vmx.unavailable"))
+		return
+	}
+	const property = "driver=x86_64-cpu,property=vmx,value=on"
+	if strings.Contains(userArgs, "-global "+property) {
+		return
+	}
+	in.Args = append(in.Args, plugin.ArgFragment{PluginID: in.PluginID, Key: keyNestedVirt,
+		Tokens: []string{"-global", property}, Builtin: true, Priority: 90})
 }
 
 // prepareHostMemorySMBIOS appends `-smbios type=17,speed=...,memory_type=...`
@@ -296,8 +299,5 @@ func startBaseArgs(extraArgs string, managedByDesktop bool, active map[string]bo
 	s = reims.StripOfflineHelperArgs(s)
 	s = qmp.StripLegacyWin10RebootArgs(s)
 	s = reims.StripIncomingDeferArgs(s)
-	// The nested-virtualization argument is the driver's (prepareNestedVirt). One written by a
-	// start without the plugin manager counts as the VM's own and would outlive the switch.
-	s = reims.StripNestedVirtArgs(s)
 	return strings.TrimSpace(s)
 }
