@@ -48,7 +48,7 @@
 ## 事实核验与安全规则
 
 1. **上游行为以一手源码为准**：引用 `reims-ctl` / `reims-vgpu` 行为时核对对应上游 commit 与 `文件:行号`；未实测项显式标注「待验证」。
-2. **人工确认红线**：UAC 提权启用 WHPX、重启 Windows、macOS 图形安装向导、向上游提交 PR、将运行时升级为 `stable` 正式发布，均须由人确认触发。自动化例外：[`.github/workflows/build-runtime.yml`](.github/workflows/build-runtime.yml) 每日从上游构建，通过 `alpha` 准入检查后自动发布为 GitHub 预发布（`alpha` 通道），并自动清理较旧的未升级 `alpha` 预发布。
+2. **人工确认红线**：UAC 提权启用 WHPX、重启 Windows、macOS 图形安装向导、向上游提交 PR、将运行时升级为 `stable` 正式发布，均须由人确认触发。自动化例外：Reims vGPU fork 的 Preview 工作流每天构建，通过 `alpha` 准入检查后在运行时仓库发布 GitHub 预发布。
 3. **敏感与专有内容零入库**：严禁提交 SMC OSK、SMBIOS 真实序列号、MAC 地址、任何 Apple IPSW / BaseSystem / 解密固件或闭源二进制。
 4. **运行时源码与依赖补丁**：Reims vGPU 和 QEMU 的源码修改由各自运行时 fork 维护。客户端构建使用 [`patches/series.txt`](patches/series.txt) 应用其余依赖补丁。源码入口、顺序与状态见 [`patches/README.md`](patches/README.md)。补丁打不上就停下报告，不要自动改写补丁。
 5. **运行时包如实声明来源**：`manifest.json` 必须写清上游各仓库 commit 与实际应用的全部补丁；带补丁的包不得宣称为纯上游构建。

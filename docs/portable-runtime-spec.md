@@ -84,17 +84,17 @@ reims-runtime-<commit>/
 打包前脚本会核对构建目录的 `git diff` 是否与声明的补丁逐字节一致；存在未声明修改或补丁不匹配时立即停止。
 
 ### 3.2 每日 CI 构建
-[`.github/workflows/build-runtime.yml`](../.github/workflows/build-runtime.yml) 每日定时（也支持手动指定 commit）在 `windows-latest`（MSYS2 CLANG64）执行：
+Reims vGPU fork 的 [Preview 工作流](https://github.com/yxc0915/reims-vgpu/blob/master/.github/workflows/runtime-preview.yml) 每日调用 [Reims-Go 的运行时构建工作流](../.github/workflows/build-runtime.yml)，也支持手动指定提交。在 `windows-latest`（MSYS2 CLANG64）执行以下步骤。
 1. 读取 Reims vGPU fork 的运行时分支，并检出其中固定的 QEMU fork 提交。若该 Reims vGPU 提交已有运行时 Release，则跳过。
 2. 按 [`patches/series.txt`](../patches/series.txt) 顺序为固定的依赖版本应用补丁。已合入上游的补丁会跳过并报告，遇到冲突时中止构建。
 3. 执行上游 `scripts/install-ctl.sh --yes` 编译，调用 `scripts/pack-runtime.ps1 -Channel alpha` 打包。
 4. 运行 [`scripts/check-runtime-alpha.ps1`](../scripts/check-runtime-alpha.ps1) 校验附件哈希、许可证、挂起能力声明，以及在不含 MSYS2 的 `PATH` 下验证 vGPU 设备枚举、CLI 版本和 `qcow2` 创建读取。
-5. 通过后发布为 GitHub 预发布（`alpha`），并自动清理超过保留上限（最近 7 个）的旧 `alpha` 预发布；正式版不受影响。
+5. 通过后在 Reims vGPU fork 的 Releases 发布 Preview，标记为 GitHub 预发布（`alpha`）。从 Reims-Go 仓库发起的手动构建提供 CI 产物供验证。
 
 > **CI 边界**：GitHub 托管的 Windows Server runner 不提供 WHPX，也无法复现 Windows 10 兼容性问题。CI 只验证可编译与控制面基本可用，实际能否启动 macOS 桌面必须经过第 5 节的真机冒烟。
 
 ### 3.3 客户端下载与安装
-`internal/runtime` 默认从 GitHub Releases（tag `runtime-<commit>`）拉取，沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
+`internal/runtime` 从 GitHub Releases 查找 `runtime-<commit>`。正式运行时来自 `Nwflower/Reims-Go`，开启内核 Alpha 后同时列出 `yxc0915/reims-vgpu` 的 Preview。下载沿用环境变量与 Windows 系统代理，支持 HTTP `Range` 续传、强制 `SHA256SUMS.txt` 校验、临时目录原子解压与多版本切换。
 
 ---
 
@@ -118,7 +118,7 @@ Reims vGPU 和 QEMU 的修改由各自的运行时 fork 维护。客户端仓库
 | **`stable`** | 正式发布（Release） | 从 `alpha` 晋升：在真实 Windows 10/11 宿主运行 [`scripts/smoke-runtime.ps1`](../scripts/smoke-runtime.ps1)，验证纯净目录 `doctor`、启动至 macOS 桌面、截屏与正常关机，经人工确认后晋升 |
 
 - 客户端默认仅获取 `stable` 通道；`alpha` 需用户在界面开启「接收 Alpha 版」或在 CLI 传入 `--alpha`。
-- 晋升 `stable` 不重新打包，仅将既有 GitHub 预发布转为正式发布，确保用户下载的二进制与冒烟验证的资产完全一致（因此包内 `manifest.json` 的构建通道字段保持 `alpha`，客户端以 Release 状态区分通道）。
+- 晋升 `stable` 时，在 `Nwflower/Reims-Go` 正式 Release 分发已通过冒烟的原始资产及同一份校验清单。客户端以 Release 状态区分通道，包内 `manifest.json` 保留构建时的 `alpha` 标记。
 
 ---
 

@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -90,6 +92,57 @@ func TestListRemoteFiltersChannelsAndIncompleteReleases(t *testing.T) {
 	}
 	if _, err := Pick(nil, ""); err == nil {
 		t.Fatal("empty list")
+	}
+}
+
+func TestDefaultSourceListsPreviewsFromRuntimeFork(t *testing.T) {
+	t.Setenv("REIMS_GO_RELEASES_REPO", "")
+	release := func(commit, date string, alpha bool) ghRelease {
+		return ghRelease{
+			TagName: "runtime-" + commit, PublishedAt: date, Prerelease: alpha,
+			Assets: []ghAsset{
+				{Name: "reims-runtime-win-x64-" + commit + ".tar.zst", URL: "archive"},
+				{Name: "reims-runtime-src-" + commit + ".tar.zst", URL: "source"},
+				{Name: sumsAsset, URL: "sums"},
+			},
+		}
+	}
+	var previewRequests atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/"+DefaultReleasesRepo+"/releases", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]ghRelease{
+			release("official-stable", "2026-11-30T00:00:00Z", false),
+			release("old-alpha", "2026-11-30T12:00:00Z", true),
+		})
+	})
+	mux.HandleFunc("/repos/"+DefaultAlphaReleasesRepo+"/releases", func(w http.ResponseWriter, _ *http.Request) {
+		previewRequests.Add(1)
+		_ = json.NewEncoder(w).Encode([]ghRelease{
+			release("fork-preview", "2026-12-01T00:00:00Z", true),
+			release("fork-stable", "2026-12-01T01:00:00Z", false),
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	src := DefaultSource()
+	src.APIBase, src.Client = srv.URL, srv.Client()
+
+	stable, err := src.ListRemote(context.Background(), false)
+	if err != nil || len(stable) != 1 || stable[0].Commit != "official-stable" || previewRequests.Load() != 0 {
+		t.Fatalf("stable list = %+v, %v, preview requests = %d", stable, err, previewRequests.Load())
+	}
+	all, err := src.ListRemote(context.Background(), true)
+	if err != nil || len(all) != 2 || all[0].Commit != "fork-preview" || all[0].Channel != ChannelAlpha ||
+		all[1].Commit != "official-stable" || previewRequests.Load() != 1 {
+		t.Fatalf("alpha list = %+v, %v, preview requests = %d", all, err, previewRequests.Load())
+	}
+
+	t.Setenv("REIMS_GO_RELEASES_REPO", DefaultReleasesRepo)
+	override := DefaultSource()
+	override.APIBase, override.Client = srv.URL, srv.Client()
+	all, err = override.ListRemote(context.Background(), true)
+	if err != nil || len(all) != 2 || all[0].Commit != "old-alpha" || previewRequests.Load() != 1 {
+		t.Fatalf("override list = %+v, %v, preview requests = %d", all, err, previewRequests.Load())
 	}
 }
 

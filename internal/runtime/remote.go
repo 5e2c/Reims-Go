@@ -1,8 +1,7 @@
 package runtime
 
-// Online install: runtime packages are GitHub Release assets of the reims-go
-// repository (decided 2026-11-28, AGENTS.md). A runtime release is tagged
-// "runtime-<commit>" and carries:
+// Online install lists stable packages from Reims-Go and alpha packages from
+// the Reims vGPU fork. A runtime release is tagged "runtime-<commit>" and carries:
 //
 //	reims-runtime-win-x64-<commit>.tar.zst
 //	reims-runtime-src-<commit>.tar.zst   (matching sources, spec §7)
@@ -34,11 +33,12 @@ import (
 )
 
 const (
-	DefaultReleasesRepo = "Nwflower/reims-go"
-	DefaultAPIBase      = "https://api.github.com"
-	DefaultWebBase      = "https://github.com"
-	runtimeTagPrefix    = "runtime-"
-	sumsAsset           = fetch.SumsAsset
+	DefaultReleasesRepo      = "Nwflower/reims-go"
+	DefaultAlphaReleasesRepo = "yxc0915/reims-vgpu"
+	DefaultAPIBase           = "https://api.github.com"
+	DefaultWebBase           = "https://github.com"
+	runtimeTagPrefix         = "runtime-"
+	sumsAsset                = fetch.SumsAsset
 )
 
 var errRateLimited = errors.New("GitHub API rate limit reached")
@@ -67,27 +67,31 @@ func NormalizeChannel(s string) string {
 // app releases and (until pruned) daily alpha runtimes.
 const maxReleasePages = 10
 
-// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO overrides
-// the repository (for forks and testing).
+// Source lists runtime releases. If AlphaRepo is set, it supplies the previews
+// and Repo supplies the stable releases. REIMS_GO_RELEASES_REPO uses one repo
+// for both channels (for forks and testing).
 type Source struct {
-	APIBase string
-	WebBase string
-	Repo    string
-	Client  *http.Client
+	APIBase   string
+	WebBase   string
+	Repo      string
+	AlphaRepo string
+	Client    *http.Client
 }
 
 // DefaultSource returns the default GitHub runtime source.
 func DefaultSource() Source {
-	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
-	if repo == "" {
-		repo = DefaultReleasesRepo
+	s := Source{
+		APIBase:   DefaultAPIBase,
+		WebBase:   DefaultWebBase,
+		Repo:      DefaultReleasesRepo,
+		AlphaRepo: DefaultAlphaReleasesRepo,
+		Client:    netproxy.NewClient(),
 	}
-	return Source{
-		APIBase: DefaultAPIBase,
-		WebBase: DefaultWebBase,
-		Repo:    repo,
-		Client:  netproxy.NewClient(),
+	if repo := os.Getenv("REIMS_GO_RELEASES_REPO"); repo != "" {
+		s.Repo = repo
+		s.AlphaRepo = ""
 	}
+	return s
 }
 
 // Remote is a runtime package published as a release.
@@ -156,6 +160,28 @@ func (s Source) webBase() string {
 // ListRemote lists published runtime packages, newest first. Alpha runtimes
 // are included only when includeAlpha is set.
 func (s Source) ListRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
+	if !includeAlpha || s.AlphaRepo == "" {
+		return s.listRemote(ctx, includeAlpha)
+	}
+	stable, err := s.listRemote(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	s.Repo = s.AlphaRepo
+	previews, err := s.listRemote(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range previews {
+		if r.Channel == ChannelAlpha {
+			stable = append(stable, r)
+		}
+	}
+	sortRemotesNewestFirst(stable)
+	return stable, nil
+}
+
+func (s Source) listRemote(ctx context.Context, includeAlpha bool) ([]Remote, error) {
 	base := strings.TrimRight(s.APIBase, "/")
 	url := fmt.Sprintf("%s/repos/%s/releases?per_page=100", base, s.Repo)
 	var rels []ghRelease
