@@ -1158,6 +1158,7 @@ export namespace host {
 	    apic_emulation: boolean;
 	    kernel_irqchip_available: boolean;
 	    nested_virt_property: boolean;
+	    nested_vmx: boolean;
 	    nested_virt_probe_error?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1170,6 +1171,7 @@ export namespace host {
 	        this.apic_emulation = source["apic_emulation"];
 	        this.kernel_irqchip_available = source["kernel_irqchip_available"];
 	        this.nested_virt_property = source["nested_virt_property"];
+	        this.nested_vmx = source["nested_vmx"];
 	        this.nested_virt_probe_error = source["nested_virt_probe_error"];
 	    }
 	}
@@ -2765,6 +2767,7 @@ export namespace reims {
 	    extra_args?: string;
 	    env?: string[];
 	    guest_lang?: string;
+	    nested_virt?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new SetOpts(source);
@@ -2792,6 +2795,7 @@ export namespace reims {
 	        this.extra_args = source["extra_args"];
 	        this.env = source["env"];
 	        this.guest_lang = source["guest_lang"];
+	        this.nested_virt = source["nested_virt"];
 	    }
 	}
 	export class SuspendInfo {
@@ -2883,6 +2887,8 @@ export namespace reims {
 	    guest_tools_disabled?: boolean;
 	    shared_dir?: string;
 	    guest_lang?: string;
+	    nested_virt: boolean;
+	    nested_virt_invalid?: boolean;
 	    suspend_info?: SuspendInfo;
 	
 	    static createFrom(source: any = {}) {
@@ -2931,6 +2937,8 @@ export namespace reims {
 	        this.guest_tools_disabled = source["guest_tools_disabled"];
 	        this.shared_dir = source["shared_dir"];
 	        this.guest_lang = source["guest_lang"];
+	        this.nested_virt = source["nested_virt"];
+	        this.nested_virt_invalid = source["nested_virt_invalid"];
 	        this.suspend_info = this.convertValues(source["suspend_info"], SuspendInfo);
 	    }
 	

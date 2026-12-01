@@ -49,6 +49,7 @@ type WHPXCapabilities struct {
 	APICEmulation          bool   `json:"apic_emulation"`
 	KernelIrqchipAvailable bool   `json:"kernel_irqchip_available"`
 	NestedVirtProperty     bool   `json:"nested_virt_property"`
+	NestedVMX              bool   `json:"nested_vmx"`
 	NestedVirtProbeError   string `json:"nested_virt_probe_error,omitempty"`
 }
 
