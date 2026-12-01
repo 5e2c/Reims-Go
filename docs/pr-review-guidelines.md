@@ -56,6 +56,8 @@
 
 [PR Review](../.github/workflows/pr-review.yml) 在 PR 新建、重新打开或推送新提交时运行，覆盖来自 Fork 的 PR。`github-actions[bot]` 提交 `Comment` 类型的 Review，能定位到改动行的问题会随附行内评论。审核建议供维护者参考，合并仍按本仓库的人工审查流程执行。
 
+自动审核先读取默认分支最新提交并对照同路径的主线改动，判断合并价值和功能完整性，再检查旧版数据及配置升级、UI 一致性、重复逻辑和可精简分支。审核附上当前 PR 提交的 CI 记录、待实测的关键用例和合并建议。工作流最多等待 CI 约四分钟，CI 的现有 Go、前端、桌面构建及 WebView2 冒烟步骤提供实测证据，宿主机、升级和运行时场景以各自实际覆盖为准。
+
 在目标仓库的 **Settings → Secrets and variables → Actions** 配置以下项目。
 
 | 类型 | 名称 | 值 |
@@ -66,4 +68,4 @@
 
 如果公开仓库的 Actions 事件策略阻止 `pull_request_target`，由仓库管理员在 **Settings → Actions → Policies** 为 `.github/workflows/pr-review.yml` 配置允许该事件的策略。工作流从默认分支加载审核脚本，将 GitHub API 返回的差异作为文本交给 [OpenCode](https://docs.bigmodel.cn/cn/coding-plan/tool/opencode)，模型工具全部禁用。GitHub 写入权限仅用于提交审核意见。[GitHub 事件策略文档](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
 
-工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号，检查审核发布账号、摘要和行内评论。单次读取最多 50 个变更文件，审核中会显示覆盖范围。相同 PR 版本已有自动审核时会跳过。缺少密钥时跳过，模型请求或发布失败时在 Actions 中显示失败。
+工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号。单次读取最多 300 个变更文件，PR 文本差异总量约 40 万字符，单文件约 3.6 万字符。审核会显示范围，使用 512,000 tokens 的模型上下文预算和 16,384 tokens 的输出上限。PR 版本、对照主线和 CI 结果相同时会跳过重复审核。缺少密钥时跳过，模型请求或发布失败时在 Actions 中显示失败。
