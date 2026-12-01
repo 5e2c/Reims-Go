@@ -584,8 +584,16 @@ func probeVulkanGPUs() ([]GPUInfo, error) {
 			DriverVersion: drvVer,
 		})
 	}
+	recovered := recoveredManifests()
 	vkProbes, err := probeVulkanDevices()
-	return MergeRegistryAndVulkanGPUs(regGPUs, vkProbes), err
+	gpus := MergeRegistryAndVulkanGPUs(regGPUs, vkProbes)
+	for i, gpu := range gpus {
+		if gpu.VulkanICD != "" || gpu.VulkanVersion == "" {
+			continue
+		}
+		gpus[i].VulkanICD = recovered[gpu.VendorID+":"+gpu.DeviceID]
+	}
+	return gpus, err
 }
 
 func regReadString(root uintptr, subKey, valueName string) (string, bool) {
