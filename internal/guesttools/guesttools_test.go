@@ -640,6 +640,7 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 	if shBin == "" {
 		return
 	}
+	lockShellFixture(t)
 	for name, content := range map[string][]byte{
 		"guest-tools.sh":                    GuestAgentScript(),
 		"Install-Reims-Tools.command":       GuestInstallScript(),
