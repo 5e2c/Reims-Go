@@ -2,6 +2,7 @@ package reims
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func TestSuspendStateLifecycle(t *testing.T) {
 	}
 
 	// Only vmstate without meta -> incomplete.
-	if err := os.WriteFile(SuspendStatePath(dir), []byte("vmstate-bytes"), 0o644); err != nil {
+	if err := os.WriteFile(SuspendStatePath(dir)+".tmp", []byte("vmstate-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if HasSuspendState(dir) {
@@ -32,6 +33,7 @@ func TestSuspendStateLifecycle(t *testing.T) {
 	}
 	detail := VMDetail{
 		Name:           "tahoe",
+		Directory:      dir,
 		CPUs:           8,
 		Memory:         "8G",
 		Graphics:       "reims-vgpu",
@@ -42,9 +44,14 @@ func TestSuspendStateLifecycle(t *testing.T) {
 		Network:        true,
 		ExtraArgs:      "-machine kernel-irqchip=on -incoming defer",
 	}
-	info := BuildSuspendInfo(detail, active, 13)
-	if err := WriteSuspendInfo(dir, info); err != nil {
-		t.Fatalf("WriteSuspendInfo: %v", err)
+	media := filepath.Join(dir, "disk.qcow2")
+	for _, path := range []string{media, filepath.Join(dir, "vm.toml")} {
+		if err := os.WriteFile(path, []byte("state"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := SealSuspend(detail, active, []string{media}); err != nil {
+		t.Fatalf("SealSuspend: %v", err)
 	}
 	if !HasSuspendState(dir) {
 		t.Fatal("expected HasSuspendState=true after writing both files")

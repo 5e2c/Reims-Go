@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
@@ -12,14 +13,20 @@ func TestEnrichVMListStatesAndPopulateSuspendDetail(t *testing.T) {
 	suspendedDir := t.TempDir()
 	stoppedDir := t.TempDir()
 
-	if err := os.WriteFile(reims.SuspendStatePath(suspendedDir), []byte("0123456789"), 0o644); err != nil {
+	if err := os.WriteFile(reims.SuspendStatePath(suspendedDir)+".tmp", []byte("0123456789"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reims.WriteSuspendInfo(suspendedDir, reims.BuildSuspendInfo(
-		reims.VMDetail{Name: "mac-a", CPUs: 8, Memory: "8G", Graphics: "reims-vgpu"},
+	media := filepath.Join(suspendedDir, "disk.qcow2")
+	for _, path := range []string{media, filepath.Join(suspendedDir, "vm.toml")} {
+		if err := os.WriteFile(path, []byte("state"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := reims.SealSuspend(
+		reims.VMDetail{Name: "mac-a", Directory: suspendedDir, CPUs: 8, Memory: "8G", Graphics: "reims-vgpu"},
 		rt.Installed{Commit: "3731afd"},
-		10,
-	)); err != nil {
+		[]string{media},
+	); err != nil {
 		t.Fatal(err)
 	}
 

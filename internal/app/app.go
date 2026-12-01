@@ -220,7 +220,7 @@ func (a *App) shutdown(ctx context.Context) {
 // stopping and every pollSteady otherwise; each tick runs one `reims-ctl list`.
 // Start, stop and delete call wakePoll so their result shows up at once.
 const (
-	pollBusy   = 2 * time.Second
+	pollBusy = 2 * time.Second
 	// Exits are caught at once by watchExits and GUI actions call wakePoll, so
 	// the steady tick only has to notice VMs started or removed elsewhere (CLI).
 	pollSteady = 10 * time.Second
@@ -682,11 +682,15 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	d.RecoveryMode = isRecoveryModeActive(d)
-	a.populateGuestToolsDetail(&d)
-	a.populateGuestLangDetail(&d)
-	a.populateSuspendDetail(&d)
+	a.populateVMDetail(&d)
 	return d, nil
+}
+
+func (a *App) populateVMDetail(d *reims.VMDetail) {
+	d.RecoveryMode = isRecoveryModeActive(*d)
+	a.populateGuestToolsDetail(d)
+	a.populateGuestLangDetail(d)
+	a.populateSuspendDetail(d)
 }
 
 func (a *App) SetLocale(raw string) error {
@@ -1091,20 +1095,22 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 }
 
 func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
-	cur, err := a.GetVMDetail(opts.Name)
+	c, err := a.client()
 	if err != nil {
 		return err
 	}
+	cur, release, err := vmstart.LockVM(a.baseCtx(), c, opts.Name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	a.populateVMDetail(&cur)
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
 	a.mu.Unlock()
 	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
-	}
-	c, err := a.client()
-	if err != nil {
-		return err
 	}
 	w := vmstart.LineWriter(func(line string) { a.emitLog(opts.Name, line) })
 	if reims.HasCtlSetChanges(opts) {
@@ -1351,9 +1357,13 @@ func (a *App) StartVM(name string) error {
 		return err
 	}
 	c := prep.Client
-	curDetail, _ := c.Show(context.Background(), name)
+	curDetail, release, err := vmstart.LockVM(a.baseCtx(), c, name)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if curDetail.State == "stopped" && reims.HasSuspendState(curDetail.Directory) {
-		return a.ResumeVM(name)
+		return a.resumeLocked(prep, curDetail)
 	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
@@ -1502,6 +1512,11 @@ func (a *App) StopVM(name string, force bool) error {
 	if err != nil {
 		return err
 	}
+	_, release, err := vmstart.LockVM(a.baseCtx(), c, name)
+	if err != nil {
+		return err
+	}
+	defer release()
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	a.mu.Lock()
@@ -1569,6 +1584,14 @@ func (a *App) EjectInstaller(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
+	}
+	d, release, err := vmstart.LockVM(a.baseCtx(), c, name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if a.isVMSuspended(d) {
+		return i18n.NewCodedError(a.locale(), "E_VM_EJECT_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
 	}
 	w := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
 	a.emitLog(name, "Ejecting installer from "+name+"...")

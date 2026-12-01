@@ -53,16 +53,20 @@ type vmStatusReply struct {
 // If migration fails before reaching completion while the VM is merely paused
 // (not postmigrate), SuspendToFile attempts to resume the guest with `cont` so
 // the running VM is not left frozen.
-func SuspendToFile(ctx context.Context, vmDir, vmstatePath string, onProgress func(MigrateProgress)) error {
+func SuspendToFile(ctx context.Context, vmDir, vmstatePath string, onProgress func(MigrateProgress), seal func([]string) error) error {
 	c, err := Dial(ctx, "unix", SocketPath(vmDir))
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	return suspendToFileConn(ctx, c, vmstatePath, onProgress)
+	paths, err := c.AttachedFiles(vmDir)
+	if err != nil {
+		return err
+	}
+	return suspendToFileConn(ctx, c, vmstatePath, onProgress, func(*Conn) error { return seal(paths) })
 }
 
-func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgress func(MigrateProgress)) error {
+func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgress func(MigrateProgress), seal func(*Conn) error) error {
 	if err := c.ExecuteWithTimeout("stop", nil, 30*time.Second); err != nil {
 		return fmt.Errorf("pause VM before suspend: %w", err)
 	}
@@ -92,6 +96,13 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 		tryResumePaused(c)
 		return fmt.Errorf("save snapshot: %w", err)
 	}
+	if seal != nil {
+		if err := seal(c); err != nil {
+			// The source still owns the session. Leave it paused and retain
+			// the completed file if publishing the save failed.
+			return fmt.Errorf("seal snapshot before exiting QEMU: %w", err)
+		}
+	}
 
 	// Migration completed (RUN_STATE_POSTMIGRATE): never send `cont` here;
 	// exit QEMU cleanly so the disk and WHPX partition close.
@@ -109,12 +120,17 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 // completion, and resumes execution with `cont`.
 //
 // On any error, vmstatePath is left untouched so the caller can retry.
-func ResumeFromFile(ctx context.Context, vmDir, vmstatePath string, onProgress func(MigrateProgress)) error {
+func ResumeFromFile(ctx context.Context, vmDir, vmstatePath string, onProgress func(MigrateProgress), checkMedia func(*Conn) error) error {
 	c, err := dialMigrateConnWithRetry(ctx, "unix", SocketPath(vmDir), 10*time.Second)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
+	if checkMedia != nil {
+		if err := checkMedia(c); err != nil {
+			return err
+		}
+	}
 	return resumeFromFileConn(ctx, c, vmstatePath, onProgress)
 }
 

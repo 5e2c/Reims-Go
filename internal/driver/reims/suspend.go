@@ -18,7 +18,7 @@ const (
 	// create suspend.vmstate so incompatible resumes are caught before launch.
 	SuspendMetaFileName = "suspend.json"
 	// SuspendSchemaVersion is the current metadata schema version.
-	SuspendSchemaVersion = 1
+	SuspendSchemaVersion = 2
 )
 
 // SuspendInfo describes a VM's saved suspend-to-disk state inside its VM folder.
@@ -56,24 +56,46 @@ func SuspendMetaPath(vmDir string) string {
 // HasSuspendState reports whether vmDir contains a complete suspend snapshot
 // (both a non-empty suspend.vmstate and its suspend.json metadata).
 func HasSuspendState(vmDir string) bool {
+	state, _ := suspendFiles(vmDir)
+	return state != ""
+}
+
+func suspendFiles(vmDir string) (state, meta string) {
 	if strings.TrimSpace(vmDir) == "" {
-		return false
+		return "", ""
 	}
-	st, err := os.Stat(SuspendStatePath(vmDir))
-	if err != nil || st.IsDir() || st.Size() <= 0 {
-		return false
+	state, meta = SuspendStatePath(vmDir), SuspendMetaPath(vmDir)
+	nonEmpty := func(path string) bool {
+		st, err := os.Stat(path)
+		return err == nil && st.Mode().IsRegular() && st.Size() > 0
 	}
-	mst, err := os.Stat(SuspendMetaPath(vmDir))
-	if err != nil || mst.IsDir() || mst.Size() <= 0 {
-		return false
+	if nonEmpty(meta) {
+		if nonEmpty(state) {
+			return state, meta
+		}
+		return "", ""
 	}
-	return true
+	// A staged record is written only after the full state file was
+	// synced. Preserve that pair if either of the publication steps fails.
+	if nonEmpty(meta + ".tmp") {
+		if nonEmpty(state) {
+			return state, meta + ".tmp"
+		}
+		if nonEmpty(state + ".tmp") {
+			return state + ".tmp", meta + ".tmp"
+		}
+	}
+	return "", ""
 }
 
 // ReadSuspendInfo reads suspend.json from vmDir and refreshes VMStateSize from
 // the actual suspend.vmstate file on disk.
 func ReadSuspendInfo(vmDir string) (*SuspendInfo, error) {
-	b, err := os.ReadFile(SuspendMetaPath(vmDir))
+	state, meta := suspendFiles(vmDir)
+	if state == "" {
+		return nil, os.ErrNotExist
+	}
+	b, err := os.ReadFile(meta)
 	if err != nil {
 		return nil, err
 	}
@@ -81,31 +103,10 @@ func ReadSuspendInfo(vmDir string) (*SuspendInfo, error) {
 	if err := json.Unmarshal(b, &info); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", SuspendMetaFileName, err)
 	}
-	if st, err := os.Stat(SuspendStatePath(vmDir)); err == nil && !st.IsDir() {
+	if st, err := os.Stat(state); err == nil {
 		info.VMStateSize = st.Size()
 	}
 	return &info, nil
-}
-
-// WriteSuspendInfo atomically writes suspend.json inside vmDir.
-func WriteSuspendInfo(vmDir string, info SuspendInfo) error {
-	if info.SchemaVersion == 0 {
-		info.SchemaVersion = SuspendSchemaVersion
-	}
-	if info.CreatedAt == "" {
-		info.CreatedAt = time.Now().UTC().Format(time.RFC3339)
-	}
-	info.ExtraArgs = StripIncomingDeferArgs(info.ExtraArgs)
-	b, err := json.MarshalIndent(info, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	tmp := SuspendMetaPath(vmDir) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, SuspendMetaPath(vmDir))
 }
 
 // BuildSuspendInfo snapshots a VM's hardware and runtime fingerprint for suspend.json.

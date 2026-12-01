@@ -529,7 +529,12 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			AudioBackend: strings.TrimSpace(*audioBackend),
 			GuestLang:    strings.TrimSpace(*guestLang),
 		}
-		if d, serr := client.Show(ctx, setOpts.Name); serr == nil && d.State == "stopped" && reims.HasSuspendState(d.Directory) {
+		d, release, err := vmstart.LockVM(ctx, client, setOpts.Name)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if d.State == "stopped" && reims.HasSuspendState(d.Directory) {
 			return i18n.NewCodedError(loc, "E_SET_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": setOpts.Name}, nil)
 		}
 		if reims.HasCtlSetChanges(setOpts) {
@@ -556,6 +561,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm stop <name>")
 		}
+		_, release, err := vmstart.LockVM(ctx, client, args[1])
+		if err != nil {
+			return err
+		}
+		defer release()
 		return client.Stop(ctx, args[1], os.Stdout, os.Stderr)
 	case "suspend":
 		if len(args) < 2 {
@@ -575,6 +585,14 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 	case "eject":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm eject <name>")
+		}
+		d, release, err := vmstart.LockVM(ctx, client, args[1])
+		if err != nil {
+			return err
+		}
+		defer release()
+		if d.State == "stopped" && reims.HasSuspendState(d.Directory) {
+			return i18n.NewCodedError(loc, "E_VM_EJECT_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": args[1]}, nil)
 		}
 		return client.Eject(ctx, args[1], os.Stdout, os.Stderr)
 	case "type":

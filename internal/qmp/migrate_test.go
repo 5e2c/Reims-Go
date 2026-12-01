@@ -4,11 +4,86 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 )
+
+func TestAttachedFiles(t *testing.T) {
+	vmDir := t.TempDir()
+	disk := filepath.Join(vmDir, "disk.qcow2")
+	parent := filepath.Join(vmDir, "base.qcow2")
+	addr, _ := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+		if req.Execute != "query-block" {
+			t.Errorf("unexpected command: %s", req.Execute)
+		}
+		return map[string]any{"return": []map[string]any{
+			{"device": "disk", "inserted": map[string]any{"image": map[string]any{
+				"filename": disk, "backing-image": map[string]any{"filename": parent},
+			}}},
+			{"device": "empty", "inserted": nil},
+		}}, false
+	})
+	c, err := Dial(context.Background(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	got, err := c.AttachedFiles(vmDir)
+	if err != nil || !slices.Equal(got, []string{parent, disk}) {
+		t.Fatalf("attached files = %v, %v", got, err)
+	}
+}
+
+func TestAttachedFilesRejectsTemporaryOverlay(t *testing.T) {
+	addr, _ := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+		return map[string]any{"return": []map[string]any{
+			{"device": "installer", "inserted": map[string]any{"image": map[string]any{
+				"filename": "json:temporary disk descriptor",
+			}}},
+		}}, false
+	})
+	c, err := Dial(context.Background(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.AttachedFiles(t.TempDir()); err == nil || !strings.Contains(err.Error(), "installer uses a non-persistent") {
+		t.Fatalf("temporary installer overlay = %v", err)
+	}
+}
+
+func TestSuspendSealFailureDoesNotQuitSource(t *testing.T) {
+	addr, recorded := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+		switch req.Execute {
+		case "query-status":
+			return map[string]any{"return": map[string]any{"running": false, "status": "paused"}}, false
+		case "query-migrate":
+			return map[string]any{"return": map[string]any{"status": "completed"}}, false
+		case "quit":
+			t.Error("QEMU would exit with an unsealed snapshot")
+		}
+		return map[string]any{"return": map[string]any{}}, false
+	})
+	ctx := context.Background()
+	c, err := Dial(ctx, "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	sealErr := errors.New("unable to publish state")
+	if err := suspendToFileConn(ctx, c, "test.vmstate", nil, func(*Conn) error { return sealErr }); !errors.Is(err, sealErr) {
+		t.Fatalf("suspend error = %v", err)
+	}
+	cmds := recorded()
+	if len(cmds) == 0 || cmds[len(cmds)-1].Execute != "query-migrate" {
+		t.Fatalf("unexpected commands: %+v", cmds)
+	}
+}
 
 type mockQMPReq struct {
 	Execute   string          `json:"execute"`
@@ -104,7 +179,7 @@ func TestSuspendToFileHappyPath(t *testing.T) {
 	var progress []MigrateProgress
 	if err := suspendToFileConn(context.Background(), c, `C:\VMs\mac\suspend.vmstate`, func(p MigrateProgress) {
 		progress = append(progress, p)
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatalf("suspendToFileConn: %v", err)
 	}
 	if len(progress) != 2 || progress[1].Status != "completed" {
@@ -141,7 +216,7 @@ func TestSuspendToFileFailureResumesPausedVM(t *testing.T) {
 	}
 	defer c.Close()
 
-	err = suspendToFileConn(context.Background(), c, `C:\VMs\mac\suspend.vmstate`, nil)
+	err = suspendToFileConn(context.Background(), c, `C:\VMs\mac\suspend.vmstate`, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("expected disk full error, got %v", err)
 	}
