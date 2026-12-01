@@ -86,6 +86,7 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 		defGuestTools(ver, cb, desiredFn),
 		defClipboard(ver, cb, desiredFn),
 		defInput(ver, cb, desiredFn),
+		defDownloaderParallel(ver, cb, desiredFn),
 	}
 	for _, d := range defs {
 		if err := reg.Register(d); err != nil {

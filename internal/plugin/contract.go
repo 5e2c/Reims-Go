@@ -40,6 +40,7 @@ var ContributionCatalog = map[string]ContractStatus{
 	"runtimeKinds":   ContractStable,
 	"runtimes":       ContractExperimental,
 	"guestDrivers":   ContractStable,
+	"downloaders":    ContractStable,
 	"hooks":          ContractStable,
 	"ruleHooks":      ContractStable,
 	"commands":       ContractStable,
