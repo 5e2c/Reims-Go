@@ -146,6 +146,20 @@ func SaveLocation(dataRoot string) error {
 // config; a variable so tests can point it elsewhere.
 var legacyDataRoot = DefaultDataRoot
 
+// ErrFirstRunNotIsolated refuses REIMS_GO_FIRST_RUN without its own
+// REIMS_GO_LOCATION_FILE: finishing the simulated setup would otherwise
+// repoint the user's real data folder record.
+var ErrFirstRunNotIsolated = errors.New("REIMS_GO_FIRST_RUN=1 also needs REIMS_GO_LOCATION_FILE pointing at a test location file")
+
+// CheckFirstRunIsolation reports ErrFirstRunNotIsolated when the first-run
+// test mode is on without a test location file.
+func CheckFirstRunIsolation() error {
+	if os.Getenv("REIMS_GO_FIRST_RUN") == "1" && os.Getenv("REIMS_GO_LOCATION_FILE") == "" {
+		return ErrFirstRunNotIsolated
+	}
+	return nil
+}
+
 func Resolve() (cfg *Config, needsSetup bool, err error) {
 	if os.Getenv("REIMS_GO_FIRST_RUN") == "1" {
 		// Simulate a fresh machine (testing the first-launch screen).
@@ -222,7 +236,13 @@ func Save(path string, cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	// Temp file + rename: a crash mid-write leaves the old file, not a
+	// truncated one.
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runtimes") }

@@ -9,14 +9,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nwflower/reims-go/internal/driver/reims"
-	"github.com/Nwflower/reims-go/internal/installer"
-	"github.com/Nwflower/reims-go/internal/opencore"
+	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/macos/installer"
+	"github.com/Nwflower/reims-go/internal/macos/opencore"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 func (a *App) createVMFlow(opts reims.CreateOpts) error {
+	if err := a.requireMacOSEnabled(); err != nil {
+		return err
+	}
 	if issues := a.ValidateCreate(opts); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
@@ -37,13 +41,13 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 	ctx, cancel := context.WithCancel(a.baseCtx())
 	defer cancel()
 	taskID, w, finishTask := a.ctlTaskWriterWithCancel("vm-create", opts.Name, cancel)
-	a.emitLog(opts.Name, "Creating VM "+opts.Name+"...")
+	a.emitVMLog(opts.Name, "Creating VM "+opts.Name+"...")
 
 	existingVMs, _ := c.List(ctx)
 	if removed, rerr := reims.CleanAbortedCreateDir(cfgCopy.XDGDataDir(), opts, existingVMs); rerr != nil {
-		a.emitLog(opts.Name, "Warning: could not clean unfinished VM directory: "+rerr.Error())
+		a.emitVMLog(opts.Name, "Warning: could not clean unfinished VM directory: "+rerr.Error())
 	} else if removed != "" {
-		a.emitLog(opts.Name, "Removed unfinished directory from an earlier interrupted create: "+removed)
+		a.emitVMLog(opts.Name, "Removed unfinished directory from an earlier interrupted create: "+removed)
 	}
 
 	// Ensure any requested macOS installer is downloaded via installer.Client
@@ -64,15 +68,15 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 			if derr != nil {
 				if errors.Is(derr, context.Canceled) || ctx.Err() != nil {
 					finishTask(context.Canceled)
-					a.emitLog(opts.Name, "Create canceled.")
+					a.emitVMLog(opts.Name, "Create canceled.")
 					return context.Canceled
 				}
 				finishTask(derr)
-				a.emitLog(opts.Name, "Create error: "+derr.Error())
+				a.emitVMLog(opts.Name, "Create error: "+derr.Error())
 				return derr
 			}
 			if res != nil && res.Image != "" {
-				a.emitLog(opts.Name, "Installer ready: "+res.Image)
+				a.emitVMLog(opts.Name, "Installer ready: "+res.Image)
 			}
 		}
 	}
@@ -84,17 +88,17 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		perr := installer.EnsureCachedAsset(ctx, cfgCopy.XDGCacheDir(), installer.OcBinaryDataAsset, nil, func(u installer.Update) {
 			if !loggedPrefetch && u.Kind == installer.KindStep {
 				loggedPrefetch = true
-				a.emitLog(opts.Name, opts.Name+": "+u.Message)
+				a.emitVMLog(opts.Name, opts.Name+": "+u.Message)
 			}
 			tasks.update(taskID, u)
 		})
 		if perr != nil {
 			if errors.Is(perr, context.Canceled) || ctx.Err() != nil {
 				finishTask(context.Canceled)
-				a.emitLog(opts.Name, "Create canceled.")
+				a.emitVMLog(opts.Name, "Create canceled.")
 				return context.Canceled
 			}
-			a.emitLog(opts.Name, "Pre-fetch OpenCore resources skipped (reims-ctl will retry): "+perr.Error())
+			a.emitVMLog(opts.Name, "Pre-fetch OpenCore resources skipped (reims-ctl will retry): "+perr.Error())
 		}
 	}
 
@@ -103,7 +107,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 	if opts.Disk != "" && reims.NeedsDiskConversion(opts.Disk) {
 		convertedTmp = filepath.Join(cfgCopy.TempDir(), fmt.Sprintf("import-%s-%d.qcow2", opts.Name, time.Now().Unix()))
 		defer os.Remove(convertedTmp)
-		a.emitLog(opts.Name, fmt.Sprintf("Converting %s to qcow2 via qemu-img...", filepath.Base(opts.Disk)))
+		a.emitVMLog(opts.Name, fmt.Sprintf("Converting %s to qcow2 via qemu-img...", filepath.Base(opts.Disk)))
 		env := rt.BuildChildEnv(&cfgCopy, *active)
 		if cerr := reims.ConvertDiskToQCOW2(ctx, active.QemuImgPath(), env, opts.Disk, convertedTmp, w, w); cerr != nil {
 			if ctx.Err() != nil {
@@ -111,9 +115,9 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 			}
 			finishTask(cerr)
 			if errors.Is(cerr, context.Canceled) {
-				a.emitLog(opts.Name, "Create canceled.")
+				a.emitVMLog(opts.Name, "Create canceled.")
 			} else {
-				a.emitLog(opts.Name, "Disk conversion error: "+cerr.Error())
+				a.emitVMLog(opts.Name, "Disk conversion error: "+cerr.Error())
 			}
 			return cerr
 		}
@@ -128,11 +132,22 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		}
 		finishTask(err)
 		if errors.Is(err, context.Canceled) {
-			a.emitLog(opts.Name, "Create canceled.")
+			a.emitVMLog(opts.Name, "Create canceled.")
 		} else {
-			a.emitLog(opts.Name, "Create error: "+err.Error())
+			a.emitVMLog(opts.Name, "Create error: "+err.Error())
 		}
 		return err
+	}
+	createdDir := strings.TrimSpace(opts.Dir)
+	if det, serr := c.Show(ctx, opts.Name); serr == nil && det.Directory != "" {
+		createdDir = det.Directory
+	}
+	if createdDir == "" {
+		createdDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
+	}
+	if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
+		finishTask(err)
+		return fmt.Errorf("record VM driver ownership: %w", err)
 	}
 	if postSet, ok := reims.PostCreateSetOpts(opts); ok {
 		var parts []string
@@ -142,9 +157,9 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		if postSet.Capture != nil && !*postSet.Capture {
 			parts = append(parts, "capture=off")
 		}
-		a.emitLog(opts.Name, fmt.Sprintf("Applying VM defaults for %s (%s)...", opts.Name, strings.Join(parts, ", ")))
+		a.emitVMLog(opts.Name, fmt.Sprintf("Applying VM defaults for %s (%s)...", opts.Name, strings.Join(parts, ", ")))
 		if serr := c.Set(ctx, postSet, w, w); serr != nil {
-			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply post-create defaults (%s): %v", strings.Join(parts, ", "), serr))
+			a.emitVMLog(opts.Name, fmt.Sprintf("Warning: could not apply post-create defaults (%s): %v", strings.Join(parts, ", "), serr))
 		}
 	}
 	guestLang := strings.TrimSpace(opts.GuestLang)
@@ -165,7 +180,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 		}
 	}
 	if werr := writeVMMacOS(vmDir, release); werr != nil {
-		a.emitLog(opts.Name, fmt.Sprintf("Warning: could not record macOS release (%s): %v", release, werr))
+		a.emitVMLog(opts.Name, fmt.Sprintf("Warning: could not record macOS release (%s): %v", release, werr))
 	}
 	if guestLang != "" {
 		prep, lerr := a.prep(opts.Name)
@@ -173,14 +188,14 @@ func (a *App) createVMFlow(opts reims.CreateOpts) error {
 			lerr = prep.ApplyGuestLang(ctx, vmDir, guestLang, false)
 		}
 		if lerr != nil {
-			a.emitLog(opts.Name, fmt.Sprintf("Warning: could not apply macOS language (%s): %v", guestLang, lerr))
+			a.emitVMLog(opts.Name, fmt.Sprintf("Warning: could not apply macOS language (%s): %v", guestLang, lerr))
 		}
 	}
 	finishTask(nil)
-	a.emitLog(opts.Name, "VM "+opts.Name+" ready.")
+	a.emitVMLog(opts.Name, "VM "+opts.Name+" ready.")
 	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	if startAfterCreate {
-		return a.StartVM(opts.Name)
+		return a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, opts.Name)
 	}
 	return nil
 }

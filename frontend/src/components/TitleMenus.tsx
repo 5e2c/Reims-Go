@@ -27,7 +27,7 @@ interface Props {
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
   /** The selected VM and its current state, or null on the system pages. */
-  vm: { name: string; state: string; busy: boolean; graphics?: string; canSuspend: boolean } | null
+  vm: { name: string; driver_id?: string; state: string; busy: boolean; graphics?: string; canSuspend: boolean } | null
   onNewVM: () => void
   onVMAction: (action: VMAction) => void
   onVMSettings: () => void
@@ -66,7 +66,7 @@ export const TitleMenus: React.FC<Props> = ({
   const transitioning = vm?.state === 'starting' || vm?.state === 'stopping' || vm?.state === 'suspending' || vm?.state === 'resuming'
   const vmBusy = !vm || vm.busy
   const canFullscreen = running && vm?.graphics !== 'vmware-svga'
-  const stats = useVMStats(canFullscreen && vm ? vm.name : null, running)
+  const stats = useVMStats(vm?.driver_id ?? '', canFullscreen && vm ? vm.name : null, running)
   const fullscreenLabel = !canFullscreen || !stats?.running
     ? tr('toggleFullscreen')
     : stats.window_fullscreen

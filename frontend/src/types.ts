@@ -47,7 +47,8 @@ export type RemoteRuntime = Model<runtime.Remote> & {
   channel: 'stable' | 'alpha'
 }
 
-export type VMListItem = Model<reims.VMListItem> & {
+export type VMListItem = Model<driver.VMListItem> & {
+  driver_id?: string
   state: 'running' | 'stopped' | 'suspended' | 'broken'
 }
 
@@ -80,9 +81,9 @@ export type VMAffinityStatus = Omit<Model<app.VMAffinityStatus>, 'mode' | 'effec
 /** One frame of a VM's screen (internal/app/thumbnail_flow.go). Empty data_url: none yet. */
 export type VMThumbnail = app.VMThumbnail
 export type ValidationIssue = reims.ValidationIssue
-export type DiskResizeResult = reims.DiskResizeResult
-export type DiskCompactResult = reims.DiskCompactResult
-export type DiskSnapshot = reims.DiskSnapshot
+export type DiskResizeResult = driver.DiskResizeResult
+export type DiskCompactResult = driver.DiskCompactResult
+export type DiskSnapshot = driver.DiskSnapshot
 export type StorageBreakdown = Model<app.StorageBreakdown>
 export type SetOpts = reims.SetOpts
 

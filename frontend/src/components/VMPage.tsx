@@ -52,7 +52,7 @@ import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions,
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
-import { VersionArt } from './VersionArt'
+import { VersionArt } from '../macos/VersionArt'
 
 export type VMAction =
   | 'start'
@@ -90,6 +90,7 @@ interface Props {
   locale: Locale
   /** The VM's identifier (folder, CLI, reims-ctl). */
   name: string
+  driverID: string
   /** What the user calls it (its note); empty shows `name`. */
   displayName: string
   onDisplayNameSaved: (displayName: string) => void
@@ -138,7 +139,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
+  locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -150,23 +151,23 @@ export const VMPage: React.FC<Props> = ({
   const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
   // Polled here rather than in App so each tick re-renders only this page.
-  const stats = useVMStats(name, running)
+  const stats = useVMStats(driverID, name, running)
 
   // Screen thumbnail (thumbnail_flow.go): a fresh frame every 15 s while the VM
   // runs, otherwise the last frame saved. Skipped while this window is hidden;
   // the backend also skips it while the VM's own window is in front.
   const [thumb, setThumb] = useState<VMThumbnail | null>(null)
-  useEffect(() => { setThumb(null) }, [name])
+  useEffect(() => { setThumb(null) }, [driverID, name])
   useEffect(() => {
     let live = true
     const pull = () => {
       if (document.hidden) return
-      api.GetVMThumbnail(name).then((t) => { if (live && t?.data_url) setThumb(t) }).catch(() => {})
+      api.GetVMThumbnailWithDriver(driverID, name).then((t) => { if (live && t?.data_url) setThumb(t) }).catch(() => {})
     }
     pull()
     const timer = running ? window.setInterval(pull, 15000) : undefined
     return () => { live = false; if (timer) window.clearInterval(timer) }
-  }, [name, running])
+  }, [driverID, name, running])
 
   // Display name, stored as the VM's note (.reims-go-note). Clicking the title
   // edits it in place; clearing it (or typing the name) falls back to the name.
@@ -206,29 +207,29 @@ export const VMPage: React.FC<Props> = ({
     setMoreMenuOpen(false)
     setSshMenuOpen(false)
     setSshUserDialog(false)
-  }, [name])
+  }, [driverID, name])
   useEffect(() => {
     let live = true
-    api.GetVMSSHUser(name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
+    api.GetVMSSHUserWithDriver(driverID, name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
     return () => { live = false }
-  }, [name])
+  }, [driverID, name])
 
   const openSSHTerminal = () => {
-    api.OpenSSHTerminal(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+    api.OpenSSHTerminalWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
   }
   const writeSSHConfig = () => {
-    api.WriteSSHConfig(name, sshUser)
+    api.WriteSSHConfigWithDriver(driverID, name, sshUser)
       .then((alias) => onToast(tr('toastSSHConfigWritten', { alias })))
       .catch((e) => onError(tr('failSSH'), e))
   }
   const openVSCodeSSH = () => {
-    api.OpenVSCodeSSH(name, sshUser).catch((e) => onError(tr('failSSH'), e))
+    api.OpenVSCodeSSHWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
   }
   const saveSSHUser = async () => {
     const next = sshUserDraft.trim()
     setSshUserDialog(false)
     try {
-      await api.SetVMSSHUser(name, next)
+      await api.SetVMSSHUserWithDriver(driverID, name, next)
       setSshUser(next)
       onToast(tr('toastSSHUserSaved'))
     } catch (e) {
@@ -266,7 +267,7 @@ export const VMPage: React.FC<Props> = ({
 
   const loadSnapshots = () => {
     if (!showSnapshots) { setSnapshots([]); return }
-    api.ListSnapshots(name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
+    api.ListSnapshotsWithDriver(driverID, name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
   }
   useEffect(() => {
     setCreatingSnap(false)
@@ -274,14 +275,14 @@ export const VMPage: React.FC<Props> = ({
     setRestoreTarget(null)
     loadSnapshots()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, showSnapshots, state])
+  }, [driverID, name, showSnapshots, state])
 
   const handleCreateSnapshot = async () => {
     const label = snapDraft.trim()
     if (!label) return
     setSnapBusy('create')
     try {
-      await api.CreateSnapshot(name, label)
+      await api.CreateSnapshotWithDriver(driverID, name, label)
       setSnapDraft('')
       setCreatingSnap(false)
       onToast(tr('toastSnapshotCreated', { name: label }))
@@ -296,7 +297,7 @@ export const VMPage: React.FC<Props> = ({
     setRestoreTarget(null)
     setSnapBusy(`restore:${snapName}`)
     try {
-      await api.RestoreSnapshot(name, snapName)
+      await api.RestoreSnapshotWithDriver(driverID, name, snapName)
       onToast(tr('toastSnapshotRestored', { name: snapName }))
       loadSnapshots()
     } catch (e) {
@@ -308,7 +309,7 @@ export const VMPage: React.FC<Props> = ({
   const handleDeleteSnapshot = async (snapName: string) => {
     setSnapBusy(`delete:${snapName}`)
     try {
-      await api.DeleteSnapshot(name, snapName)
+      await api.DeleteSnapshotWithDriver(driverID, name, snapName)
       onToast(tr('toastSnapshotDeleted', { name: snapName }))
       loadSnapshots()
     } catch (e) {

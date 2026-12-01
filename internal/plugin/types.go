@@ -514,6 +514,7 @@ type GuestDriverContribution struct {
 	RuntimeKind     string          `json:"runtimeKind"`
 	RuntimeAPIRange string          `json:"runtimeApiRange,omitempty"`
 	Capabilities    []string        `json:"capabilities,omitempty"`
+	VMRoots         []string        `json:"vmRoots,omitempty"` // slash-separated paths relative to DataRoot
 	CreateSchema    *SettingsSchema `json:"createSchema,omitempty"`
 	SettingsSchema  *SettingsSchema `json:"settingsSchema,omitempty"`
 	PluginID        string          `json:"pluginId,omitempty"`

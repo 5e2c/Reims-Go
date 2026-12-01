@@ -1263,6 +1263,14 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .setup-head h1 { font-size: var(--fs-24); font-weight: var(--fw-strong); letter-spacing: -0.02em; text-wrap: balance; }
 .setup-head p { margin-top: var(--sp-1); color: var(--text-2); font-size: var(--fs-14); }
 .setup-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+/* Read-only data folder screen (DataRootReadOnly) */
+.dataroot-detail { font-size: var(--fs-12); color: var(--text-2); }
+.dataroot-detail summary { cursor: pointer; }
+.dataroot-detail pre {
+  margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-md);
+  background: var(--surface-1); border: 1px solid var(--border);
+  white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto;
+}
 /* First-run offer of a market language pack for the OS language */
 .setup-langpack {
   display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4);

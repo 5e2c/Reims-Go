@@ -124,6 +124,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
 interface Props {
   locale: Locale
   detail: VMDetail
+  driverID: string
   stats?: VMStats | null
   host: HostReport
   optimizations?: Optimization[]
@@ -138,7 +139,7 @@ interface Props {
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats, host, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -161,11 +162,12 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
   const [affinityStatus, setAffinityStatus] = useState<VMAffinityStatus | null>(null)
   const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
   const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
+  const vmSettingsKey = `${driverID}:${detail.name}`
   const pane = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let live = true
-    Promise.all([api.ListPlugins(), api.GetVMPluginSettings(detail.name)])
+    Promise.all([api.ListPlugins(), api.GetVMPluginSettings(vmSettingsKey)])
       .then(([list, vals]) => {
         if (!live) return
         const activeWithVM = (list ?? []).filter((p) => (p.state === 'active' || p.state === 'degraded') && !!p.settings)
@@ -174,11 +176,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
       })
       .catch(() => {})
     return () => { live = false }
-  }, [detail.name])
+  }, [driverID, detail.name])
 
   const updateVMPluginSetting = (pluginID: string, next: Record<string, unknown>) => {
     setVmPluginVals((prev) => ({ ...prev, [pluginID]: next }))
-    void api.SetPluginSettings(pluginID, detail.name, next).catch((e) => setErr(parseAppError(e).summary))
+    void api.SetPluginSettings(pluginID, vmSettingsKey, next).catch((e) => setErr(parseAppError(e).summary))
   }
 
   const renderVMPluginGroup = (group: string) => {
@@ -275,7 +277,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
 
   useEffect(() => {
     let active = true
-    api.GetVMAffinity(detail.name)
+    api.GetVMAffinityWithDriver(driverID, detail.name)
       .then((st) => { if (active) setAffinityStatus(st) })
       .catch(() => {})
     return () => { active = false }
@@ -659,7 +661,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     setErr('')
     setDiskOpBusy('resize')
     try {
-      const res = await api.ResizeVMDisk(detail.name, resizeInput.trim())
+      const res = await api.ResizeVMDiskWithDriver(driverID, detail.name, resizeInput.trim())
       setResizeResult(res)
       onDiskChanged?.()
     } catch (e) {
@@ -674,7 +676,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, stats, host, op
     setErr('')
     setDiskOpBusy('compact')
     try {
-      const res = await api.CompactVMDisk(detail.name)
+      const res = await api.CompactVMDiskWithDriver(driverID, detail.name)
       setCompactResult(res)
       onDiskChanged?.()
     } catch (e) {

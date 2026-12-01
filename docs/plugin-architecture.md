@@ -60,7 +60,7 @@
 flowchart TB
     subgraph Exe["reims-go.exe（可信核心）"]
         Reg["扩展点注册表\n依赖解析 · 可逆副作用 · Reconcile"]
-        Builtin["内置扩展（编译期注册）\n核心：reims 驱动 · 默认主题 · 启动准备 · 兼容补偿\n可选：宿客桥接 · 剪贴板 · 输入服务 · 窗口安装引导 · reims-vgpu 运行时种类"]
+        Builtin["内置扩展（编译期注册）\n核心：默认主题\n可选：macOS 客体驱动 · 宿客桥接 · 剪贴板 · 输入服务 · reims-vgpu 运行时种类"]
         Mgr["插件管理器\n清单校验 · 事务安装 · 状态 · 安全模式"]
         Broker["Host API 代理\n权限校验 · 脱敏 · 限流 · 审计"]
         Sup["进程监管器\nJob Object · 重启退避 · 健康检查"]
@@ -106,10 +106,11 @@ flowchart TB
 
 扩展点先由内置功能使用一遍再对外开放。内置功能分两类，判断标准是用户关掉它之后，是「少了一项功能」还是「已有功能坏掉」：
 
-- **核心** `builtin.core`：Reims-Go 离开它就无法运行 macOS 虚拟机的部分，包括 reims 驱动（驱动 id 仍为 `builtin.driver.reims-macos`）、默认主题（主题 id 仍为 `builtin.theme.default`）、启动准备（离线辅助盘、恢复模式引导切换、引导语言重放）与宿主兼容补偿（WHPX 降级、Win10 冷重启）。它是**系统插件**：始终启用，不能停用或卸载，插件页显示为一行「始终启用」，不参与「使用中」检查。两项兼容补偿作为核心的应用级设置保留开关，仅供排障。启动准备在同一个 `vm.beforeStart` 处理器里按固定顺序执行，引导语言重放必须在恢复模式切换（可能重建 OpenCore）之后。
+- **核心** `builtin.core`：只保留客体无关的默认主题（主题 id 为 `builtin.theme.default`）。它是**系统插件**：始终启用，不能停用或卸载，不出现在插件页与 `plugin list` 中（按 ID 查询仍可见），不参与「使用中」检查。
+- **macOS 客体插件** `builtin.guest.macos`：注册代码位于 `internal/macos/guest`，静态声明 reims 驱动（驱动 id 仍为 `builtin.driver.reims-macos`）、宿主体检、启动准备、WHPX 降级、Win10 冷重启和安装引导。它是可停用插件，过渡期默认启用以保留升级行为；有 VM 运行时不能停用，停用后宿主内的 macOS 原生页面与流程（创建、设置、Guest Tools 挂载、安装与恢复等）一并拒绝执行，直到重新启用。安装引导保留独立应用级开关。启动准备暂经 `vm.beforeStart`，下一步改由驱动自己执行，见 [guest-plugin-migration.md](guest-plugin-migration.md) 步骤 2。
 - **可选内置扩展**：Guest Tools 传输服务、剪贴板互通、宿主输入服务、虚拟机窗口安装引导。经同一注册表注册、可独立启停、停用后零残留，停用即真正停止（不被其他调用方重新拉起）。首批示例为默认开启的剪贴板互通（见 §5.4）。
 
-核心由曾经拆开的七个内置插件合并而来（`builtin.RetiredIDs`）。启动时删除 `state.json` 中这些旧 ID 的记录，关闭过的兼容补偿转为对应的核心设置；启动 VM 时，参数归属账本中旧 ID 名下的片段移交给核心，继续沿用而不是被当作已卸载插件的残留剥离。
+旧版曾把 macOS 驱动、兼容补偿、安装引导与准备步骤拆成多个内置插件。数据布局 v2 的迁移删除这些旧 ID 的记录：显式设置与旧安装引导启停状态转入 `builtin.guest.macos`，参数账本中已知 macOS 条目也转给该插件；无关插件与宿主参数保持原所有者。
 
 ---
 
@@ -119,7 +120,8 @@ flowchart TB
 
 - 每个已启用插件（含内置）拥有一个作用域，所有注册行为（提供服务、贡献扩展点、订阅事件、后台服务、Win32 钩子、QMP 监视）都登记一个释放函数；停用、卸载或升级时**逆序释放**，激活中途失败则回滚已登记项。
 - 插件声明 `requires` / `provides`（服务名 + 版本范围）。Reconcile 先关后开：先释放不再需要的插件及依赖其服务的插件，再按依赖求不动点激活。状态为 `off / pending / active / degraded / failed`。
-- **使用中不可移除**：仍有 VM 归属的驱动、仍被 VM 使用的运行时，不可停用或卸载；使用情况查询失败按「使用中」处理。
+- **使用中不可移除**：仍有 VM 归属的驱动不可卸载，仍被 VM 使用的运行时不可删除；使用情况查询失败按「使用中」处理。
+- **运行中不可停用**：驱动的 VM 只要有一台不是停止（或损坏）状态，就不能停用其插件；状态查询失败同样拒绝。只有已停止的 VM 时可以停用：VM 文件保留，显示为「驱动不可用」，不能启动或修改，重新启用后恢复。插件页停用这类插件前先弹窗说明。
 - 内置扩展通过 `pluginApi` 版本做兼容检查；激活 panic 转为 `failed` 并回滚。
 
 ### 4.2 扩展点目录
@@ -228,16 +230,17 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 
 ### 5.3 非 macOS 虚拟机（客体驱动，L3）
 
-**驱动抽象**：当前 `internal/app`、`internal/vmstart`、`internal/cli` 直接依赖 `internal/driver/reims` 的具体类型。抽象后：
+**驱动抽象**：当前 `internal/app`、`internal/vmstart`、`internal/cli` 直接依赖 `internal/macos/reims` 的具体类型。抽象后：
 
 | 层 | 内容 |
 | :--- | :--- |
 | 通用 VM 模型 | 驱动 id + 名称、状态（`stopped / running / broken` 与过渡态）、CPU / 内存 / 磁盘摘要、目录、能力位 |
 | 驱动专有数据 | 不透明扩展字段 + 驱动提供的创建/设置 JSON Schema（宿主原生渲染，标注生效时机） |
 | 能力位 | `snapshot`、`cow_clone`、`resize`、`qmp`、`ssh`、`guest_tools`、`affinity`、`opencore`、`recovery`、`cloud_init`、`uefi_iso` 等；UI 与 CLI 按能力位显隐操作 |
-| 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选快照、派生、扩容与通用 `InvokeAction` |
+| 驱动动作 | `List / Show / ValidateCreate / Create / ValidateSet / Set / Start / Stop / Delete`，可选 `SnapshotDriver`、`CloneDriver`、`DiskDriver` 与通用 `InvokeAction`；存储调用由生命周期先解析 `VMRef`，结果使用 `driver.DiskSnapshot / DiskResizeResult / DiskCompactResult` |
 
 - **VM 归属**：VM 目录内的标记文件 `.reims-go-driver` 记录驱动 id；无标记的存量 VM 归属 `builtin.driver.reims-macos`，并由数据迁移补写标记（[architecture.md](architecture.md) §4.7）。有标记的 VM 在其驱动缺席时仍以「驱动不可用」列出。驱动迁到另一个插件、id 随之改变时（市场插件不能使用 `builtin.` 前缀），在 `driver.RenamedDriverIDs` 登记旧 id 到新 id 的映射；标记文件不改写，降级后旧版本仍能识别。CLI 增加 `vm create --driver <id>`，其余 `vm` 子命令按归属自动路由。
+- **VM 引用与根目录**：`driver.VMRef{DriverID, Name}` 的规范键为 `driverID:vmName`；`Router.ListAllVMs` 按完整引用去重，裸名称解析遇到跨驱动同名时返回歧义错误，调用方须显式指定驱动。每个 `guestDrivers` 条目用 `vmRoots` 声明相对 `<DataRoot>` 的斜杠路径，绝对路径、反斜杠与 `..` 均被拒绝；路由遍历所有已声明根（包括停用驱动）以保留「驱动不可用」条目。按 VM 的插件设置也以规范键持久化。
 - **宿主共享服务**（驱动经反向调用复用）：体检报告、提交内存预检、大小核绑核、QMP 截屏与键入、缩略图、Guest Tools 注册、进程退出监视、任务进度、日志通道、托盘菜单。
 - **VM 进程归宿主托管**：驱动不直接派生 QEMU，而是请求宿主代为启动并返回 PID。这样 VM 进程不随驱动进程的 Job Object 被回收（驱动崩溃或重启不误杀 VM），绑核、退出监视与冷重启补偿也只在宿主实现一份。
 - **配置写入**：`reims-ctl set` 铁律约束 reims 管理的 VM；Linux 驱动自管配置文件，同样不允许 UI 拼接原始命令行。
@@ -269,8 +272,10 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | :--- | :--- | :--- |
 | `builtin.bridge.guest-tools` | `internal/guesttools`、`guesttools_flow.go` | 提供传输服务 + `vm.beforeStart`（注入桥接参数与环境变量）+ `vm.afterStart` + `vm.card`；共享文件夹、盘符共享、防休眠逐步拆为功能扩展 |
 | `builtin.input` | `host/ime_hook_windows.go` | 提供输入服务与 `inputFilters`；IME 桥成为其上的功能，停用时卸载钩子线程 |
-| `builtin.install-guide` | `internal/installguide`、`internal/app/install_guide.go` | 提供 `ui.install-guide` 服务 + `vm.afterStop` / `vm.deleted` 观察钩子；在虚拟机窗口悬浮展示安装与恢复引导，停用时立即关闭全部浮层并回退主界面恢复卡片 |
-| `builtin.core`（系统插件） | `driver/reims_adapter.go`、`vmstart.Prepare` 各步骤、`app.go` 冷重启监视 | `guestDrivers` + `themes` + `host.preflight` + 一个按序执行全部启动准备的 `vm.beforeStart`（离线辅助盘 → 恢复模式引导 → 引导语言 → WHPX 降级 → Win10 冷重启）+ `vm.afterStart` / `vm.afterStop`（冷重启监视）；设置 `whpx_fallback`、`win10_cold_reboot` |
+| `builtin.guest.macos` | `internal/macos/guest`、`internal/macos/installguide`、`macosdriver`、`vmstart.Prepare` 各步骤 | 静态 `guestDrivers` + `host.preflight` + 驱动内启动准备与冷重启意图 + 条件提供的 `ui.install-guide` 服务；设置 `install_guide`、`whpx_fallback`、`win10_cold_reboot` |
+| `builtin.core`（系统插件） | `internal/plugin/builtin/core.go` | `themes`：默认主题 |
+
+> 下一步：Guest Tools 的 macOS 客体代理与辅助盘镜像迁入 macOS 插件，传输服务留在宿主；启动准备改由驱动自己执行。见 [guest-plugin-migration.md](guest-plugin-migration.md) 步骤 2。
 
 ### 5.5 与上游补丁队列的边界
 
@@ -392,7 +397,7 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 | 入口 | 内容 |
 | :--- | :--- |
 | CLI | `reims-go plugin list / search / install <zip\|id> / update [id] / pack <dir> / link <dir> / enable [--approve-high-risk] / disable / remove [--purge] / info / doctor [--json] [dir\|zip\|id] / locale <init\|check> / run <id> <command>`；`vm create --driver <id>` |
-| 应用设置 → 插件 | 提供「已安装 / 插件市场」双视图（市场索引惰性加载）：核心置顶、显示「始终启用」且无开关；其余显示来源与信任标签、权限摘要、安全扫描报告入口、启用开关、故障状态与日志入口；本地包导入前先展示三段式静态安全报告并执行硬门禁拦截 |
+| 应用设置 → 插件 | 提供「已安装 / 插件市场」双视图（市场索引惰性加载）：系统插件（核心）不列出；其余显示来源与信任标签、权限摘要、安全扫描报告入口、启用开关、故障状态与日志入口；本地包导入前先展示三段式静态安全报告并执行硬门禁拦截 |
 | 插件设置页 | 由 `settings` Schema 渲染，复用现有设置控件，标注生效时机 |
 | VM 页面 | 按能力位显隐操作；`vm.toolbar` 菜单项支持 `when` 条件；`vm.card` 展示驱动或插件提供的键值信息 |
 | 创建向导 | 先选驱动，再按驱动 `CreateSchema` 渲染专属表单 |
@@ -419,6 +424,8 @@ UI 槽位采用「声明即占有」：宿主预定义 `vm.toolbar`、`vm.card`�
 ---
 
 ## 12. 分阶段演进与验收标准
+
+从现有代码走到这里所述的客体驱动形态、并将 macOS 外置为插件的具体路径，见 [guest-plugin-migration.md](guest-plugin-migration.md)。
 
 ```mermaid
 flowchart LR

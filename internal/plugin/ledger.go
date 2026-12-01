@@ -69,13 +69,13 @@ type PostStartAction struct {
 // StartIntent is the structured output of a vm.beforeStart hook (§4.4).
 // Plugins never call `reims-ctl` directly; they return intents merged by host.
 type StartIntent struct {
-	PluginID        string            `json:"plugin_id"`
-	Args            []ArgFragment     `json:"args,omitempty"`
-	ClearKeys       []string          `json:"clear_keys,omitempty"` // explicitly clear owned fragments
-	Env             map[string]string `json:"env,omitempty"`
-	Warnings        []string          `json:"warnings,omitempty"`
-	BlockReason     string            `json:"block_reason,omitempty"`
-	PostStart       []PostStartAction `json:"post_start,omitempty"`
+	PluginID    string            `json:"plugin_id"`
+	Args        []ArgFragment     `json:"args,omitempty"`
+	ClearKeys   []string          `json:"clear_keys,omitempty"` // explicitly clear owned fragments
+	Env         map[string]string `json:"env,omitempty"`
+	Warnings    []string          `json:"warnings,omitempty"`
+	BlockReason string            `json:"block_reason,omitempty"`
+	PostStart   []PostStartAction `json:"post_start,omitempty"`
 }
 
 // MergeOwners moves the fragments recorded for each ID in from over to owner
@@ -109,11 +109,51 @@ func (l *ArgLedger) MergeOwners(from []string, to string) bool {
 	return moved
 }
 
+// MoveOwnerKeys moves only the named fragments from one owner to another.
+// Unlike MergeOwners it leaves unrelated fragments with their original owner.
+func (l *ArgLedger) MoveOwnerKeys(from, to string, keys []string) bool {
+	if l == nil || l.Owners == nil || from == to {
+		return false
+	}
+	wanted := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		wanted[key] = true
+	}
+	var remain, move []ArgFragment
+	for _, f := range l.Owners[from] {
+		if wanted[f.Key] {
+			move = append(move, f)
+		} else {
+			remain = append(remain, f)
+		}
+	}
+	if len(move) == 0 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, f := range l.Owners[to] {
+		have[f.Key] = true
+	}
+	for _, f := range move {
+		if have[f.Key] {
+			continue
+		}
+		f.PluginID = to
+		l.Owners[to] = append(l.Owners[to], f)
+	}
+	if len(remain) == 0 {
+		delete(l.Owners, from)
+	} else {
+		l.Owners[from] = remain
+	}
+	return true
+}
+
 // ArgLedger persists plugin-owned QEMU arg fragments in a VM directory so that
 // disabling/uninstalling a plugin strips its exact fragments while NEVER
 // touching unowned user `--extra-args` (§4.4).
 type ArgLedger struct {
-	Version int                    `json:"version"`
+	Version int                      `json:"version"`
 	Owners  map[string][]ArgFragment `json:"owners"` // pluginID -> fragments
 }
 
@@ -308,6 +348,16 @@ func sanitizeEnvPrefix(pluginID string) string {
 // validates option allowlists & env prefixes, updates the ledger, and returns
 // the single merged extra-args string ready for one `reims-ctl set` call (§4.4).
 func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlugins map[string]bool, intents []StartIntent) ReconcileResult {
+	return reconcileStartIntents(currentExtraArgs, ledger, activePlugins, "", intents)
+}
+
+// ReconcileStartIntentsForDriver additionally grants the owning driver control
+// of its own VM, without trusting other external plugins by ID prefix.
+func ReconcileStartIntentsForDriver(currentExtraArgs string, ledger *ArgLedger, activePlugins map[string]bool, driverOwner string, intents []StartIntent) ReconcileResult {
+	return reconcileStartIntents(currentExtraArgs, ledger, activePlugins, driverOwner, intents)
+}
+
+func reconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlugins map[string]bool, driverOwner string, intents []StartIntent) ReconcileResult {
 	if ledger == nil {
 		ledger = &ArgLedger{Version: 1, Owners: map[string][]ArgFragment{}}
 	}
@@ -346,7 +396,8 @@ func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 
 	for _, intent := range intents {
 		pid := intent.PluginID
-		isBuiltin := strings.HasPrefix(pid, "builtin.")
+		isOwner := driverOwner != "" && pid == driverOwner
+		isBuiltin := isOwner || strings.HasPrefix(pid, "builtin.")
 		res.Warnings = append(res.Warnings, intent.Warnings...)
 		for _, ps := range intent.PostStart {
 			if !isBuiltin && (ps.Kind == "qmp.watch_cold_reboot" || ps.Kind == "guesttools.sync") {
@@ -381,7 +432,9 @@ func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 			var valid []ArgFragment
 			for _, frag := range intent.Args {
 				frag.PluginID = pid
-				if !isBuiltin {
+				if isOwner {
+					frag.Builtin = true
+				} else if !isBuiltin {
 					frag.Builtin = false
 				}
 				if err := ValidateArgFragment(frag); err != nil {
@@ -404,7 +457,7 @@ func ReconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 		}
 
 		for k, v := range intent.Env {
-			if !ValidateEnvKey(pid, k) {
+			if !ValidateEnvKey(pid, k) && !(isOwner && AllowedHostEnvVars[k]) {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("plugin %s env %q rejected (outside namespace/allowlist)", pid, k))
 				continue
 			}

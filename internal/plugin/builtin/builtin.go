@@ -12,9 +12,9 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
-	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/version"
 )
@@ -25,7 +25,7 @@ const (
 	// contributes it.
 	IDThemeDefault = "builtin.theme.default"
 	// IDDriverReimsMacOS is the guest driver ID of the reims macOS driver,
-	// recorded in VM ownership markers; the core plugin registers it.
+	// recorded in VM ownership markers; internal/macos/guest registers it.
 	IDDriverReimsMacOS = driver.BuiltinReimsMacOSDriverID
 	IDGuestTools       = "builtin.bridge.guest-tools"
 	IDClipboard        = "builtin.bridge.clipboard"
@@ -41,20 +41,30 @@ const (
 // HostCallbacks connects builtin extensions to host runtime services without
 // creating an import cycle with internal/app.
 type HostCallbacks struct {
-	GetConfig        func() config.Config
-	Log              func(source, line string)
-	EnsureGuestTools    func() (*guesttools.Server, int, error)
-	StopGuestTools      func()
-	ValidateDriveConfig func(guesttools.VMConfig) guesttools.VMConfig
-	OnIMEText           func(target host.IMETarget, text string)
-	StartColdReboot  func(vmName, qmpAddr string)
-	CancelColdReboot func(vmName string)
+	GetConfig              func() config.Config
+	Log                    func(source, line string)
+	EnsureGuestTools       func() (*guesttools.Server, int, error)
+	StopGuestTools         func()
+	ValidateDriveConfig    func(guesttools.VMConfig) guesttools.VMConfig
+	OnIMEText              func(target host.IMETarget, text string)
+	StartColdReboot        func(vmName, qmpAddr string)
+	CancelColdReboot       func(vmName string)
 	VMSharedDir            func(vmName string) string
 	GuestToolsImg          func(vmName string) string
+	BuildGuestToolsImage   func(vmName, vmDir string) error
 	OnInstallGuidesChanged func()
 	SyncInstallGuides      func()
 	// GetSetting returns a saved plugin setting value (empty vmName = app scope).
 	GetSetting func(pluginID, vmName, key string) (any, bool)
+}
+
+func hasCap(caps []string, want string) bool {
+	for _, cap := range caps {
+		if strings.EqualFold(cap, want) {
+			return true
+		}
+	}
+	return false
 }
 
 func appVersion() string {
@@ -73,11 +83,10 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 	}
 	ver := appVersion()
 	defs := []plugin.PluginDef{
-		defCore(ver, cb),
+		defCore(ver),
 		defGuestTools(ver, cb, desiredFn),
 		defClipboard(ver, cb, desiredFn),
 		defInput(ver, cb, desiredFn),
-		defInstallGuide(ver, cb, desiredFn),
 	}
 	for _, d := range defs {
 		if err := reg.Register(d); err != nil {
@@ -169,18 +178,14 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 					}
 					if reims.HasGuestToolsArgs(p.ExtraArgs) && cb.GuestToolsImg != nil && err == nil {
 						imgPath := cb.GuestToolsImg(p.VMName)
-						if bErr := guesttools.BuildToolsDiskImage(imgPath, gtCfg); bErr == nil {
-							tokens := plugin.SplitShellTokens(reims.MergeGuestToolsArgs("", imgPath))
-							intent.Args = append(intent.Args, plugin.ArgFragment{
-								PluginID: IDGuestTools,
-								Key:      "reimstools",
-								Tokens:   tokens,
-								Builtin:  true,
-								Priority: 80,
-							})
-						} else {
-							intent.Warnings = append(intent.Warnings, "guest tools image skipped: "+bErr.Error())
-						}
+						tokens := plugin.SplitShellTokens(reims.MergeGuestToolsArgs("", imgPath))
+						intent.Args = append(intent.Args, plugin.ArgFragment{
+							PluginID: IDGuestTools,
+							Key:      "reimstools",
+							Tokens:   tokens,
+							Builtin:  true,
+							Priority: 80,
+						})
 					} else if !reims.HasGuestToolsArgs(p.ExtraArgs) {
 						intent.ClearKeys = append(intent.ClearKeys, "reimstools")
 					}
