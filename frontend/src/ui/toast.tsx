@@ -56,7 +56,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ item, onRemove, closeLabel }) => 
         setCopied(true)
         window.setTimeout(() => setCopied(false), 1500)
       })
-      .catch(() => {})
+      .catch((e) => console.warn('[toast] clipboard write failed:', e))
   }
 
   return (

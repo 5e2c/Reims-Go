@@ -51,14 +51,14 @@ export function emitThemeSDKEvent(event: string, data: unknown): void {
   const set = eventListeners.get(event)
   if (!set) return
   for (const cb of set) {
-    try { cb(data) } catch {}
+    try { cb(data) } catch (e) { console.warn('[uiSdk] event listener failed:', event, e) }
   }
 }
 
 export function notifyThemeSDKState(snap: UIStateSnapshot): void {
   if (stateListeners.size === 0) return
   for (const cb of stateListeners) {
-    try { cb(snap) } catch {}
+    try { cb(snap) } catch (e) { console.warn('[uiSdk] state listener failed:', e) }
   }
 }
 
@@ -73,8 +73,8 @@ function flushFrame() {
   const writes = writeQueue
   readQueue = []
   writeQueue = []
-  for (const r of reads) { try { r() } catch {} }
-  for (const w of writes) { try { w() } catch {} }
+  for (const r of reads) { try { r() } catch (e) { console.warn('[uiSdk] scheduled read failed:', e) } }
+  for (const w of writes) { try { w() } catch (e) { console.warn('[uiSdk] scheduled write failed:', e) } }
 }
 
 function scheduleRAF() {
@@ -120,7 +120,7 @@ export async function mountInteractiveThemeScript(
     const list = Array.from(disposers).reverse()
     disposers.clear()
     for (const fn of list) {
-      try { fn() } catch {}
+      try { fn() } catch (e) { console.warn('[uiSdk] disposer failed:', e) }
     }
   }
 
@@ -133,7 +133,7 @@ export async function mountInteractiveThemeScript(
       const localDisposers: Array<() => void> = []
       const localDispose = () => {
         while (localDisposers.length > 0) {
-          try { localDisposers.pop()?.() } catch {}
+          try { localDisposers.pop()?.() } catch (e) { console.warn('[uiSdk] feature disposer failed:', e) }
         }
       }
       addDisposer(localDispose)
@@ -172,7 +172,7 @@ export async function mountInteractiveThemeScript(
       if (!target) return () => {}
       const obs = new MutationObserver(() => {
         if (disposed) return
-        try { cb() } catch {}
+        try { cb() } catch (e) { console.warn('[uiSdk] part observer failed:', part, e) }
       })
       obs.observe(target, { attributes: true, childList: true, subtree: false })
       const off = () => {

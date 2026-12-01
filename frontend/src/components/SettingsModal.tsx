@@ -210,7 +210,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
         setVmPlugins(activeWithVM)
         setVmPluginVals((vals ?? {}) as Record<string, Record<string, unknown>>)
       })
-      .catch(() => {})
+      .catch((e) => console.warn('[settings] load VM plugin settings failed:', e))
     return () => { live = false }
   }, [driverID, detail.name])
 
@@ -324,7 +324,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     let active = true
     api.GetVMAffinityWithDriver(driverID, detail.name)
       .then((st) => { if (active) setAffinityStatus(st) })
-      .catch(() => {})
+      .catch((e) => console.warn('[settings] GetVMAffinityWithDriver failed:', e))
     return () => { active = false }
   }, [detail.name, running, affinityVersion])
 

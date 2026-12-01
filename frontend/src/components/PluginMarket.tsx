@@ -145,8 +145,9 @@ export const PluginMarket: React.FC<Props> = ({
         }
         return res
       })
-    } catch {
+    } catch (e) {
       // the network load reports errors
+      console.warn('[market] PeekPluginMarket failed:', e)
     }
   }, [])
 

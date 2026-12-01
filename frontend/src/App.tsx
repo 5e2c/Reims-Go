@@ -79,7 +79,7 @@ export const App: React.FC = () => {
   const stateReady = !!state
   useEffect(() => {
     if (!stateReady) return
-    const check = () => { api.CheckAppUpdate(false).then(setAppUpdate).catch(() => {}) }
+    const check = () => { api.CheckAppUpdate(false).then(setAppUpdate).catch((e) => console.warn('[app] CheckAppUpdate failed:', e)) }
     check()
     const id = window.setInterval(check, 6 * 60 * 60 * 1000)
     return () => window.clearInterval(id)
@@ -105,7 +105,9 @@ export const App: React.FC = () => {
     try {
       const saved = localStorage.getItem('reims-go-theme')
       if (saved === 'dark' || saved === 'light') return saved
-    } catch {}
+    } catch (e) {
+      console.warn('[app] read theme preference failed:', e)
+    }
     return 'system'
   })
   const [sysDark, setSysDark] = useState<boolean>(() =>
@@ -162,7 +164,9 @@ export const App: React.FC = () => {
     try {
       if (mode === 'system') localStorage.removeItem('reims-go-theme')
       else localStorage.setItem('reims-go-theme', mode)
-    } catch {}
+    } catch (e) {
+      console.warn('[app] persist theme preference failed:', e)
+    }
   }
 
   const toggleTheme = () => {
@@ -175,7 +179,7 @@ export const App: React.FC = () => {
     try { return localStorage.getItem('reims-go-sidebar') !== 'hidden' } catch { return true }
   })
   const toggleSidebar = () => setSidebarOpen((open) => {
-    try { localStorage.setItem('reims-go-sidebar', open ? 'hidden' : 'shown') } catch {}
+    try { localStorage.setItem('reims-go-sidebar', open ? 'hidden' : 'shown') } catch (e) { console.warn('[app] persist sidebar state failed:', e) }
     return !open
   })
 
@@ -238,11 +242,11 @@ export const App: React.FC = () => {
       }
       setLogLines((prev) => appendLog(prev, entry))
     })
-    api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
+    api.GetActiveTheme().then(setActiveThemePayload).catch((e) => console.warn('[app] GetActiveTheme failed:', e))
     // Tasks: seed from the backend, then follow events.
     api.GetTasks().then((list) => {
       setTaskMap((prev) => (list ?? []).reduce(upsertTask, prev))
-    }).catch(() => {})
+    }).catch((e) => console.warn('[app] GetTasks failed:', e))
     const offTask = events.onTask((task) => onTaskRef.current(task))
     const onVisibility = () => {
       if (!document.hidden) {
@@ -290,7 +294,7 @@ export const App: React.FC = () => {
     for (const vm of vms) {
       api.GetVMNote(vm.name)
         .then((n) => { if (live) setDisplayNames((m) => ({ ...m, [vm.name]: (n ?? '').trim() })) })
-        .catch(() => {})
+        .catch((e) => console.warn('[app] GetVMNote failed:', vm.name, e))
     }
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -304,7 +308,7 @@ export const App: React.FC = () => {
     for (const vm of vms) {
       api.GetVMMacOS(vm.name)
         .then((r) => { if (live) setReleases((m) => ({ ...m, [vm.name]: (r ?? '').trim() })) })
-        .catch(() => {})
+        .catch((e) => console.warn('[app] GetVMMacOS failed:', vm.name, e))
     }
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -383,7 +387,7 @@ export const App: React.FC = () => {
   const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
     await api.SetAppUpdateChannel(ch)
     setDismissedUpdate('')
-    try { localStorage.removeItem('reims-go-update-dismissed') } catch {}
+    try { localStorage.removeItem('reims-go-update-dismissed') } catch (e) { console.warn('[app] clear dismissed update failed:', e) }
     await refresh()
     try {
       setAppUpdate(await api.CheckAppUpdate(true))
@@ -412,7 +416,7 @@ export const App: React.FC = () => {
   const dismissUpdate = () => {
     if (!appUpdate) return
     setDismissedUpdate(appUpdate.latest)
-    try { localStorage.setItem('reims-go-update-dismissed', appUpdate.latest) } catch {}
+    try { localStorage.setItem('reims-go-update-dismissed', appUpdate.latest) } catch (e) { console.warn('[app] persist dismissed update failed:', e) }
   }
   const [confirmUpdate, setConfirmUpdate] = useState(false)
   const [installingUpdate, setInstallingUpdate] = useState(false)
@@ -437,7 +441,9 @@ export const App: React.FC = () => {
       const last = localStorage.getItem('reims-go-last-version')
       if (last && last !== v) toasts.push({ kind: 'ok', title: tr('updateDoneToast', { v }) })
       localStorage.setItem('reims-go-last-version', v)
-    } catch {}
+    } catch (e) {
+      console.warn('[app] track last app version failed:', e)
+    }
   }, [state?.app_version, pluginUI !== null])
   const importRuntime = async () => {
     try {
@@ -540,8 +546,8 @@ export const App: React.FC = () => {
 
   // Apply active theme pack (zero extra CSS for builtin default theme, §5.1 & §8.1).
   useEffect(() => {
-    api.GetActiveTheme().then(setActiveThemePayload).catch(() => {})
-    api.GetPluginUIContributions().then(setPluginUI).catch(() => {})
+    api.GetActiveTheme().then(setActiveThemePayload).catch((e) => console.warn('[app] GetActiveTheme failed:', e))
+    api.GetPluginUIContributions().then(setPluginUI).catch((e) => console.warn('[app] GetPluginUIContributions failed:', e))
   }, [themeRevision, state?.safe_mode])
 
   useEffect(() => {
@@ -552,7 +558,7 @@ export const App: React.FC = () => {
       {
         toggleSidebar,
         openSettings: () => setSelected(SETTINGS_ID),
-        focusVMWindow: (vmName) => { void api.FocusVMWindow(vmName).catch(() => {}) },
+        focusVMWindow: (vmName) => { void api.FocusVMWindow(vmName).catch((e) => console.warn('[theme] FocusVMWindow failed:', vmName, e)) },
       },
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps

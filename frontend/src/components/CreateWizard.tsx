@@ -91,7 +91,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
 
   useEffect(() => {
     let live = true
-    api.ListDrivers().then((list) => { if (live) setDrivers(list ?? []) }).catch(() => {})
+    api.ListDrivers().then((list) => { if (live) setDrivers(list ?? []) }).catch((e) => console.warn('[wizard] ListDrivers failed:', e))
     return () => { live = false }
   }, [])
   const activeDriver = drivers.find((d) => d.id === driverID)
@@ -159,7 +159,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, tasks = [], draft,
   useEffect(() => {
     if (opts.source_mode !== 'offline' || releases) return
     let live = true
-    api.ListInstallers().then((l) => { if (live) setCached(l ?? []) }).catch(() => {})
+    api.ListInstallers().then((l) => { if (live) setCached(l ?? []) }).catch((e) => console.warn('[wizard] ListInstallers failed:', e))
     api.ListOfflineReleases()
       .then((list) => {
         if (!live) return
@@ -794,7 +794,10 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
       await navigator.clipboard.writeText(command)
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
-    } catch { /* clipboard unavailable; the text stays selectable */ }
+    } catch (e) {
+      // clipboard unavailable; the text stays selectable
+      console.warn('[wizard] clipboard write failed:', e)
+    }
   }
 
   return (

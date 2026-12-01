@@ -63,7 +63,7 @@ let activeUIScriptEventSink: ((event: string, data: unknown) => void) | null = n
  */
 export function emitThemeEvent(event: UIContractSDKEvent, data: unknown): void {
   if (!activeUIScriptEventSink) return
-  try { activeUIScriptEventSink(event, data) } catch {}
+  try { activeUIScriptEventSink(event, data) } catch (e) { console.warn('[theme] UI script event handler failed:', event, e) }
 }
 let applyGeneration = 0
 
@@ -200,8 +200,8 @@ function resolveInitialAppearance(): 'light' | 'dark' {
   try {
     const saved = localStorage.getItem('reims-go-theme')
     if (saved === 'dark' || saved === 'light') return saved
-  } catch {
-    // ignore storage errors
+  } catch (e) {
+    console.warn('[theme] read theme preference failed:', e)
   }
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
@@ -218,8 +218,8 @@ function clearLegacyInlineCache(): void {
       }
       localStorage.removeItem(LEGACY_CACHE_KEY)
     }
-  } catch {
-    // ignore
+  } catch (e) {
+    console.warn('[theme] clear legacy inline cache failed:', e)
   }
 }
 
@@ -255,8 +255,8 @@ export function applyCachedThemeTokensSync(): void {
       document.head.appendChild(el)
     }
     el.textContent = `@layer theme {\n:root {\n${varLines}\n}\n}`
-  } catch {
-    // ignore corrupt cache
+  } catch (e) {
+    console.warn('[theme] apply cached theme tokens failed:', e)
   }
 }
 
@@ -267,8 +267,8 @@ function clearDynamicThemeStyles(): void {
   clearLegacyInlineCache()
   try {
     localStorage.removeItem(THEME_CACHE_KEY)
-  } catch {
-    // ignore
+  } catch (e) {
+    console.warn('[theme] clear theme token cache failed:', e)
   }
 }
 
@@ -474,7 +474,7 @@ export async function applyActiveTheme(
   // Always tear down previous interactive theme script if URL changed or disabled.
   const nextScriptURL = payload?.ui_script_url ?? ''
   if (activeUIScriptCleanup && activeUIScriptURL !== nextScriptURL) {
-    try { activeUIScriptCleanup() } catch {}
+    try { activeUIScriptCleanup() } catch (e) { console.warn('[theme] UI script cleanup failed:', e) }
     activeUIScriptCleanup = null
     activeUIScriptURL = ''
   }
@@ -572,8 +572,8 @@ export async function applyActiveTheme(
     }
     nextCache[appearance] = sanitizedTokens
     localStorage.setItem(THEME_CACHE_KEY, JSON.stringify(nextCache))
-  } catch {
-    // ignore storage quota
+  } catch (e) {
+    console.warn('[theme] persist theme token cache failed:', e)
   }
 
   // 5. Tier 3: lazy-load UI SDK ONLY when an approved interactive theme script is present (§8.1).
@@ -583,7 +583,7 @@ export async function applyActiveTheme(
       if (gen !== applyGeneration) return
       const cleanup = await mountInteractiveThemeScript(nextScriptURL, getState, actions)
       if (gen !== applyGeneration) {
-        try { cleanup() } catch {}
+        try { cleanup() } catch (e) { console.warn('[theme] stale UI script cleanup failed:', e) }
         return
       }
       activeUIScriptCleanup = () => {
@@ -652,7 +652,7 @@ export function applyActiveLocaleFonts(
 /** Tears down injected theme/locale style nodes and active UI scripts on unmount. */
 export function disposeActiveThemeAndLocaleFonts(): void {
   if (activeUIScriptCleanup) {
-    try { activeUIScriptCleanup() } catch {}
+    try { activeUIScriptCleanup() } catch (e) { console.warn('[theme] dispose UI script cleanup failed:', e) }
     activeUIScriptCleanup = null
     activeUIScriptNotifier = null
     activeUIScriptURL = ''
@@ -674,8 +674,8 @@ export function playThemeSound(payload: ActiveThemePayload | null, eventName: st
   try {
     const audio = new Audio(payload.asset_base_url + safe)
     audio.volume = 0.35
-    void audio.play().catch(() => {})
-  } catch {
-    // ignore audio decode/autoplay errors
+    void audio.play().catch((e) => console.warn('[theme] sound playback failed:', eventName, e))
+  } catch (e) {
+    console.warn('[theme] sound init failed:', eventName, e)
   }
 }

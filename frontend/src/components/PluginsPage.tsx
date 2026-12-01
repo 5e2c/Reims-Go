@@ -182,7 +182,7 @@ export const PluginsPage: React.FC<Props> = ({
       setApproveChecked(false)
       setApproveReport(null)
       setApproveTarget(p)
-      void api.ScanInstalledPlugin(p.id).then(setApproveReport).catch(() => {})
+      void api.ScanInstalledPlugin(p.id).then(setApproveReport).catch((e) => console.warn('[plugins] ScanInstalledPlugin failed:', p.id, e))
       return
     }
     setBusyID(p.id)

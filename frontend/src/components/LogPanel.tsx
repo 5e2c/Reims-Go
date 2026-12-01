@@ -128,9 +128,18 @@ export const LogPanel: React.FC<Props> = ({
     try {
       const saved = Number(localStorage.getItem(LOG_HEIGHT_KEY))
       if (Number.isFinite(saved) && saved >= MIN_LOG_HEIGHT && saved <= MAX_LOG_HEIGHT) return saved
-    } catch {}
+    } catch (e) {
+      console.warn('[logPanel] read persisted height failed:', e)
+    }
     return DEFAULT_LOG_HEIGHT
   })
+  const persistHeight = (value: number) => {
+    try {
+      localStorage.setItem(LOG_HEIGHT_KEY, String(value))
+    } catch (e) {
+      console.warn('[logPanel] persist height failed:', e)
+    }
+  }
   const [dragging, setDragging] = useState(false)
   const dragRef = useRef<{ startY: number; startH: number } | null>(null)
 
@@ -150,7 +159,7 @@ export const LogPanel: React.FC<Props> = ({
     dragRef.current = null
     setDragging(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    try { localStorage.setItem(LOG_HEIGHT_KEY, String(height)) } catch {}
+    persistHeight(height)
   }
 
   return (
@@ -176,11 +185,11 @@ export const LogPanel: React.FC<Props> = ({
             const delta = e.key === 'ArrowUp' ? 24 : -24
             const next = Math.min(MAX_LOG_HEIGHT, Math.max(MIN_LOG_HEIGHT, height + delta))
             setHeight(next)
-            try { localStorage.setItem(LOG_HEIGHT_KEY, String(next)) } catch {}
+            persistHeight(next)
           }}
           onDoubleClick={() => {
             setHeight(DEFAULT_LOG_HEIGHT)
-            try { localStorage.setItem(LOG_HEIGHT_KEY, String(DEFAULT_LOG_HEIGHT)) } catch {}
+            persistHeight(DEFAULT_LOG_HEIGHT)
           }}
         >
           <span className="log-resize-pill" aria-hidden="true" />

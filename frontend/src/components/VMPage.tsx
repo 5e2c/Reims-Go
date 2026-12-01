@@ -198,7 +198,9 @@ export const VMPage: React.FC<Props> = ({
     let live = true
     const pull = () => {
       if (document.hidden) return
-      api.GetVMThumbnailWithDriver(driverID, name).then((t) => { if (live && t?.data_url) setThumb(t) }).catch(() => {})
+      api.GetVMThumbnailWithDriver(driverID, name)
+        .then((t) => { if (live && t?.data_url) setThumb(t) })
+        .catch((e) => console.warn('[vm] GetVMThumbnailWithDriver failed:', e))
     }
     pull()
     const timer = running ? window.setInterval(pull, 15000) : undefined
@@ -287,7 +289,7 @@ export const VMPage: React.FC<Props> = ({
   const toggleGuideStep = (step: number) => {
     setDoneSteps((prev) => {
       const next = prev.includes(step) ? prev.filter((x) => x !== step) : [...prev, step]
-      try { localStorage.setItem(guideKey, JSON.stringify(next)) } catch {}
+      try { localStorage.setItem(guideKey, JSON.stringify(next)) } catch (e) { console.warn('[vm] persist guide progress failed:', e) }
       return next
     })
   }

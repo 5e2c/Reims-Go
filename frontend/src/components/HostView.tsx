@@ -33,7 +33,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
 
   useEffect(() => {
     let live = true
-    api.GetStorageBreakdown().then((s) => { if (live) setStorage(s) }).catch(() => {})
+    api.GetStorageBreakdown().then((s) => { if (live) setStorage(s) }).catch((e) => console.warn('[host] GetStorageBreakdown failed:', e))
     return () => { live = false }
   }, [state.config.data_root, state.vms?.length, state.runtimes?.length])
 
