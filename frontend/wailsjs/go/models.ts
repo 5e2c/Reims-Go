@@ -874,6 +874,9 @@ export namespace installer {
 	    build: string;
 	    posted: string;
 	    size: number;
+	    url?: string;
+	    integrity_url?: string;
+	    digest?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Release(source);
@@ -887,6 +890,9 @@ export namespace installer {
 	        this.build = source["build"];
 	        this.posted = source["posted"];
 	        this.size = source["size"];
+	        this.url = source["url"];
+	        this.integrity_url = source["integrity_url"];
+	        this.digest = source["digest"];
 	    }
 	}
 
@@ -2437,7 +2443,7 @@ export namespace reims {
 	        this.guest_lang = source["guest_lang"];
 	        this.suspend_info = this.convertValues(source["suspend_info"], SuspendInfo);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

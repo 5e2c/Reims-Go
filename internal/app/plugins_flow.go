@@ -15,8 +15,10 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/datamigrate"
+	"github.com/Nwflower/reims-go/internal/downloader"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/driver/reims"
+	"github.com/Nwflower/reims-go/internal/fetch"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -202,11 +204,29 @@ func (a *App) initPlugins() {
 	a.runtimeKinds = kindReg
 	a.mu.Unlock()
 
+	fetch.SetDefaultDownloader(a.activeDownloader)
+
 	mgr.Registry().Reconcile(context.Background())
 	mgr.MarkBootComplete()
 	a.syncInputFilters()
 	a.syncClipboardPolicies()
 	a.syncLocales()
+}
+
+// activeDownloader returns the highest-priority active downloader plugin provider,
+// or nil when all downloader plugins are disabled.
+func (a *App) activeDownloader() downloader.Provider {
+	a.mu.Lock()
+	mgr := a.pluginMgr
+	a.mu.Unlock()
+	if mgr == nil {
+		return nil
+	}
+	_, prov, ok := mgr.Registry().ActiveDownloader()
+	if !ok {
+		return nil
+	}
+	return prov
 }
 
 func (a *App) shutdownPlugins() {

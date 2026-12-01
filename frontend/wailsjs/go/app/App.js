@@ -78,10 +78,6 @@ export function DeleteVM(arg1, arg2) {
   return window['go']['app']['App']['DeleteVM'](arg1, arg2);
 }
 
-export function DiscardSuspend(arg1) {
-  return window['go']['app']['App']['DiscardSuspend'](arg1);
-}
-
 export function DeliverFileToGuest(arg1) {
   return window['go']['app']['App']['DeliverFileToGuest'](arg1);
 }
@@ -96,6 +92,10 @@ export function DetachGuestTools(arg1) {
 
 export function DisablePlugin(arg1) {
   return window['go']['app']['App']['DisablePlugin'](arg1);
+}
+
+export function DiscardSuspend(arg1) {
+  return window['go']['app']['App']['DiscardSuspend'](arg1);
 }
 
 export function DismissTask(arg1) {
@@ -354,12 +354,12 @@ export function RestartVM(arg1) {
   return window['go']['app']['App']['RestartVM'](arg1);
 }
 
-export function ResumeVM(arg1) {
-  return window['go']['app']['App']['ResumeVM'](arg1);
-}
-
 export function RestoreSnapshot(arg1, arg2) {
   return window['go']['app']['App']['RestoreSnapshot'](arg1, arg2);
+}
+
+export function ResumeVM(arg1) {
+  return window['go']['app']['App']['ResumeVM'](arg1);
 }
 
 export function SaveCustomThemeScheme(arg1) {

@@ -307,6 +307,7 @@ type Contributes struct {
 	RuntimeKinds   []RuntimeKindContribution   `json:"runtimeKinds,omitempty"`
 	Runtimes       []RuntimePackContribution   `json:"runtimes,omitempty"`
 	GuestDrivers   []GuestDriverContribution   `json:"guestDrivers,omitempty"`
+	Downloaders    []DownloaderContribution    `json:"downloaders,omitempty"`
 	Hooks          []HookContribution          `json:"hooks,omitempty"`
 	RuleHooks      []RuleHook                  `json:"ruleHooks,omitempty"`
 	Commands       []CommandContribution       `json:"commands,omitempty"`
@@ -316,6 +317,14 @@ type Contributes struct {
 	StatusItems    []StatusItemContribution    `json:"statusItems,omitempty"`
 	Panels         []PanelContribution         `json:"panels,omitempty"`
 	Diagnostics    []DiagnosticsContribution   `json:"diagnostics,omitempty"`
+}
+
+// DownloaderContribution registers a pluggable file/region downloader (Builtin or L3 Sidecar).
+type DownloaderContribution struct {
+	ID       string        `json:"id"`
+	Name     LocalizedText `json:"name"`
+	Priority int           `json:"priority,omitempty"`
+	PluginID string        `json:"pluginId,omitempty"`
 }
 
 // ThemeContribution describes a L1 token/style theme or tier-3 interactive theme (§5.1).
