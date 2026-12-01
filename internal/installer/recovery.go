@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -122,8 +123,29 @@ func newDirectRecoveryHTTPClient() *http.Client {
 }
 
 // fetchRecoveryAsset performs Apple's 2-step osrecovery handshake to obtain
-// the BaseSystem.dmg download URL, BaseSystem.chunklist URL, and AssetTokens.
+// the BaseSystem.dmg download URL, BaseSystem.chunklist URL, and AssetTokens,
+// retrying transient EOF / connection reset errors.
 func fetchRecoveryAsset(ctx context.Context, client *http.Client, baseURL, boardID, osType string) (*recoveryAsset, error) {
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		asset, err := fetchRecoveryAssetOnce(ctx, client, baseURL, boardID, osType)
+		if err == nil {
+			return asset, nil
+		}
+		lastErr = err
+		select {
+		case <-time.After(time.Duration(250*(attempt+1)) * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return nil, lastErr
+}
+
+func fetchRecoveryAssetOnce(ctx context.Context, client *http.Client, baseURL, boardID, osType string) (*recoveryAsset, error) {
 	if baseURL == "" {
 		baseURL = osRecoveryBaseURL
 	}
@@ -245,12 +267,47 @@ func recoveryHeaders(token string) map[string]string {
 }
 
 func recoveryOSTypeForBoard(slug string) string {
-	switch strings.ToLower(strings.TrimSpace(slug)) {
-	case "high-sierra", "mojave", "catalina", "big-sur":
-		return "default"
-	default:
+	// Matches reims-util: only macOS Tahoe 26 uses os=latest; all earlier
+	// macOS releases use os=default for their pinned board ID.
+	if strings.EqualFold(strings.TrimSpace(slug), "tahoe") {
 		return "latest"
 	}
+	return "default"
+}
+
+// fetchMatchingRecoveryAsset queries osrecovery.apple.com for boardID and
+// verifies that the returned BaseSystem.chunklist matches expectedChunklist
+// byte-for-byte, falling back between default and latest osType if needed.
+func fetchMatchingRecoveryAsset(ctx context.Context, client *http.Client, baseURL, boardID, slug string, expectedChunklist []byte) (*recoveryAsset, string, error) {
+	primary := recoveryOSTypeForBoard(slug)
+	alt := "latest"
+	if primary == "latest" {
+		alt = "default"
+	}
+	var lastErr error
+	for _, osType := range []string{primary, alt} {
+		asset, err := fetchRecoveryAsset(ctx, client, baseURL, boardID, osType)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(expectedChunklist) == 0 || asset.ChunklistURL == "" {
+			return asset, osType, nil
+		}
+		cuBytes, cuErr := fetchRecoveryChunklist(ctx, client, asset)
+		if cuErr != nil {
+			lastErr = cuErr
+			continue
+		}
+		if bytes.Equal(cuBytes, expectedChunklist) {
+			return asset, osType, nil
+		}
+		lastErr = fmt.Errorf("os=%s chunklist mismatch with partition BaseSystem.chunklist", osType)
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no matching recovery asset found")
+	}
+	return nil, "", lastErr
 }
 
 // downloadOnlineAccelerated downloads Apple's online recovery BaseSystem.dmg
@@ -274,9 +331,13 @@ func (c *Client) downloadOnlineAccelerated(ctx context.Context, version string, 
 	onUpdate(Update{Kind: KindStep, Message: step, Step: step, Percent: -1})
 
 	asset, err := fetchRecoveryAsset(ctx, httpClient, osRecoveryBaseURL, rel.BoardID, osType)
-	if err != nil && osType != "default" {
-		asset, err = fetchRecoveryAsset(ctx, httpClient, osRecoveryBaseURL, rel.BoardID, "default")
-		osType = "default"
+	if err != nil {
+		alt := "latest"
+		if osType == "latest" {
+			alt = "default"
+		}
+		asset, err = fetchRecoveryAsset(ctx, httpClient, osRecoveryBaseURL, rel.BoardID, alt)
+		osType = alt
 	}
 	if err != nil {
 		if ctx.Err() != nil {

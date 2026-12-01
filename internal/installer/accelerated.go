@@ -226,12 +226,7 @@ func (c *Client) downloadOfflineAccelerated(ctx context.Context, version string,
 		onlineList := c.listOnlineReleases(ctx)
 		if onRel, found := resolveOnlineRelease(onlineList, rel.Title); found && onRel.BoardID != "" {
 			httpClient := newDirectRecoveryHTTPClient()
-			osType := recoveryOSTypeForBoard(onRel.Slug)
-			asset, aerr := fetchRecoveryAsset(ctx, httpClient, osRecoveryBaseURL, onRel.BoardID, osType)
-			if aerr != nil && osType != "default" {
-				asset, aerr = fetchRecoveryAsset(ctx, httpClient, osRecoveryBaseURL, onRel.BoardID, "default")
-				osType = "default"
-			}
+			asset, osType, aerr := fetchMatchingRecoveryAsset(ctx, httpClient, osRecoveryBaseURL, onRel.BoardID, onRel.Slug, rec.chunklist)
 			if aerr == nil && asset != nil {
 				recStep := fmt.Sprintf("downloading %s recovery (%s)", onRel.Name, prov.ID())
 				onUpdate(Update{Kind: KindStep, Message: recStep, Step: recStep, Percent: -1})

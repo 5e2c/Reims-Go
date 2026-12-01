@@ -168,3 +168,52 @@ func TestOSRecoveryHandshakeAndTokenRefreshParallelDownload(t *testing.T) {
 		t.Fatalf("expected token refresh to run, tokenSeq=%d", tokenSeq.Load())
 	}
 }
+
+func TestFetchMatchingRecoveryAssetMatchesPartitionChunklist(t *testing.T) {
+	if got := recoveryOSTypeForBoard("tahoe"); got != "latest" {
+		t.Fatalf("tahoe osType = %q, want latest", got)
+	}
+	for _, slug := range []string{"sequoia", "sonoma", "ventura", "monterey", "big-sur", "catalina", "mojave", "high-sierra"} {
+		if got := recoveryOSTypeForBoard(slug); got != "default" {
+			t.Fatalf("%s osType = %q, want default", slug, got)
+		}
+	}
+
+	wantCL := buildCNKLBytes([]byte("ventura-default-basesystem-payload"), 16)
+	wrongCL := buildCNKLBytes([]byte("different-latest-basesystem-payload"), 16)
+
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "s1"})
+			w.WriteHeader(http.StatusOK)
+		case "/InstallationPayload/RecoveryImage":
+			buf := new(bytes.Buffer)
+			_, _ = buf.ReadFrom(r.Body)
+			if strings.Contains(buf.String(), "os=default") {
+				fmt.Fprintf(w, "AU: %s/default.dmg\nAT: td\nCU: %s/default.chunklist\nCT: td\n", srvURL, srvURL)
+			} else {
+				fmt.Fprintf(w, "AU: %s/latest.dmg\nAT: tl\nCU: %s/latest.chunklist\nCT: tl\n", srvURL, srvURL)
+			}
+		case "/default.chunklist":
+			_, _ = w.Write(wantCL)
+		case "/latest.chunklist":
+			_, _ = w.Write(wrongCL)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	// Even if queried for tahoe (primary=latest), it must detect the mismatch
+	// against wantCL and fall back to os=default whose chunklist matches.
+	asset, osType, err := fetchMatchingRecoveryAsset(context.Background(), srv.Client(), srv.URL, "Mac-B4831CEBD52A0C4C", "tahoe", wantCL)
+	if err != nil {
+		t.Fatalf("fetchMatchingRecoveryAsset: %v", err)
+	}
+	if osType != "default" || !strings.HasSuffix(asset.AssetURL, "/default.dmg") {
+		t.Fatalf("got osType=%q url=%q, want default /default.dmg", osType, asset.AssetURL)
+	}
+}
