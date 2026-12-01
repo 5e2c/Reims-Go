@@ -17,6 +17,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/fetch"
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -306,6 +307,7 @@ func BuildChildEnv(cfg *config.Config, rt Installed) []string {
 	if envName := rt.runtimeSpec().ControlQemuEnv; envName != "" {
 		overrides[envName] = rt.QemuPath()
 	}
+	host.ConfigureVulkanDrivers()
 	env := os.Environ()
 	out := make([]string, 0, len(env)+len(overrides))
 	seenPath := false

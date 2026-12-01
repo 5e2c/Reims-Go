@@ -3,6 +3,7 @@
   "window.close.description": "Shut down asks macOS to shut down. Suspend saves the session.",
   "window.close.description_no_suspend": "The current runtime does not support suspend. Shut down asks macOS to shut down.",
   "window.close.suspend": "Suspend",
+  "doctor.gpu.probe_failed": "Vulkan probe failed ({detail}). Run vulkaninfo --summary to check the driver.",
   "doctor.title": "Reims-Go Host Environment Check",
   "doctor.os": "Operating System",
   "doctor.cpu": "CPU & Core Topology",

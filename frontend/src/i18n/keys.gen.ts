@@ -900,6 +900,7 @@ export type I18nKey =
   | "viewLogs"
   | "vmDir"
   | "vmName"
+  | "vulkanProbeFailed"
   | "welcomeCheckHost"
   | "welcomeSub"
   | "welcomeTitle"
