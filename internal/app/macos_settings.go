@@ -103,6 +103,11 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 				return err
 			}
 		}
+		if opts.NestedVirt != nil {
+			if err := vmstart.SaveVMNestedVirt(cur.Directory, vmstart.VMNestedVirtConfig{Enabled: *opts.NestedVirt}); err != nil {
+				return err
+			}
+		}
 		if guestLangChanged {
 			prep, err := a.prep(opts.Name)
 			if err == nil {
@@ -137,6 +142,9 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		}
 		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
 			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
+		}
+		if opts.NestedVirt != nil && *opts.NestedVirt != cur.NestedVirt {
+			diffs = append(diffs, PendingChange{Field: "nested_virt", From: fmt.Sprintf("%v", cur.NestedVirt), To: fmt.Sprintf("%v", *opts.NestedVirt)})
 		}
 		if opts.Audio != nil && *opts.Audio != cur.Audio {
 			diffs = append(diffs, PendingChange{Field: "audio", From: fmt.Sprintf("%v", cur.Audio), To: fmt.Sprintf("%v", *opts.Audio)})

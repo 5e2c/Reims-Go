@@ -286,7 +286,9 @@ func (a *App) startVMLegacy(name string) error {
 				c.Env = append(c.Env, env...)
 			}
 		}
-		prep.Prepare(context.Background(), name, rep, &curDetail)
+		if err := prep.Prepare(context.Background(), name, rep, &curDetail); err != nil {
+			return err
+		}
 		if rep.NeedsColdRebootWorkaround {
 			sockPath := qmp.RebootSocketPath(curDetail.Directory, tmpDir, name)
 			_ = os.MkdirAll(filepath.Dir(sockPath), 0o755)

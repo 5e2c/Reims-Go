@@ -1,6 +1,8 @@
 package macosdriver
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 func argKeys(in plugin.StartIntent) []string {
@@ -90,5 +93,63 @@ func TestPrepareWorkaroundsHonourSettingsAndRuntime(t *testing.T) {
 	}
 	if len(in.Args) != 0 || len(in.PostStart) != 0 {
 		t.Fatalf("disabled cold reboot = %+v", in)
+	}
+}
+
+func TestNestedVirtFollowsTheVMSwitch(t *testing.T) {
+	const owner = "test.macos"
+	dir := t.TempDir()
+	d := &ReimsMacOSDriver{opts: Options{OwnerID: owner}}
+	prepare := func() plugin.StartIntent {
+		in := plugin.StartIntent{PluginID: owner}
+		if err := d.prepareNestedVirt(dir, &in); err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	if in := prepare(); !slices.Contains(in.ClearKeys, keyNestedVirt) || len(in.Args) != 0 {
+		t.Fatalf("switched off = %+v", in)
+	}
+	// A switch that cannot be read stops the start instead of leaving VMX out silently.
+	if err := os.WriteFile(filepath.Join(dir, ".reims-go-nested-virt.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	damaged := plugin.StartIntent{PluginID: owner}
+	if err := d.prepareNestedVirt(dir, &damaged); err == nil || len(damaged.Args) != 0 {
+		t.Fatalf("a damaged switch file: err = %v, args = %+v", err, damaged.Args)
+	}
+
+	if err := vmstart.SaveVMNestedVirt(dir, vmstart.VMNestedVirtConfig{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	in := prepare()
+	if !slices.Equal(argKeys(in), []string{keyNestedVirt}) || !in.Args[0].Builtin ||
+		in.Args[0].PluginID != owner || !slices.Equal(in.Args[0].Tokens, reims.NestedVirtTokens) {
+		t.Fatalf("switched on = %+v", in.Args)
+	}
+
+	const user = "-cpu host -machine kernel-irqchip=on"
+	own := strings.Join(reims.NestedVirtTokens, " ")
+	active := map[string]bool{owner: true}
+	ledger := &plugin.ArgLedger{}
+	// An argument written by a start without the ledger must not pass for the VM's own.
+	base := startBaseArgs(user+" "+own, false, active)
+	if base != user {
+		t.Fatalf("startBaseArgs = %q", base)
+	}
+	on := plugin.ReconcileStartIntentsForDriver(base, ledger, active, owner, []plugin.StartIntent{in})
+	if on.ExtraArgs != user+" "+own {
+		t.Fatalf("launch args with the switch on = %q", on.ExtraArgs)
+	}
+	if got := plugin.UserExtraArgs(on.ExtraArgs, ledger); got != user {
+		t.Fatalf("what is left to the VM's own arguments = %q", got)
+	}
+
+	if err := vmstart.SaveVMNestedVirt(dir, vmstart.VMNestedVirtConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	off := plugin.ReconcileStartIntentsForDriver(on.ExtraArgs, ledger, active, owner, []plugin.StartIntent{prepare()})
+	if off.ExtraArgs != user {
+		t.Fatalf("launch args after switching off = %q", off.ExtraArgs)
 	}
 }

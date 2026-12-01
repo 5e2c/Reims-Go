@@ -528,6 +528,8 @@ export type I18nKey =
   | "more"
   | "multiDisplayHint"
   | "navHasIssue"
+  | "nestedVirtDesc"
+  | "nestedVirtLabel"
   | "netOff"
   | "netShared"
   | "networkDesc"

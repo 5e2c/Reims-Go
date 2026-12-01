@@ -86,7 +86,9 @@ type VMDetail struct {
 	GuestToolsDisabled bool   `json:"guest_tools_disabled,omitempty"`
 	SharedDir          string       `json:"shared_dir,omitempty"`
 	GuestLang          string       `json:"guest_lang,omitempty"`
-	SuspendInfo        *SuspendInfo `json:"suspend_info,omitempty"`
+	// NestedVirt is the VM's nested-virtualization switch (vmstart.ReadVMNestedVirt).
+	NestedVirt  bool         `json:"nested_virt"`
+	SuspendInfo *SuspendInfo `json:"suspend_info,omitempty"`
 }
 
 type ValidationIssue struct {
@@ -147,6 +149,8 @@ type SetOpts struct {
 	ExtraArgs      *string  `json:"extra_args,omitempty"`
 	Env            []string `json:"env,omitempty"`
 	GuestLang      string   `json:"guest_lang,omitempty"`
+	// NestedVirt is Reims-Go's own switch (vmstart.SaveVMNestedVirt), not a reims-ctl option.
+	NestedVirt *bool `json:"nested_virt,omitempty"`
 }
 
 var (

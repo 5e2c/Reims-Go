@@ -338,6 +338,8 @@
   "kernelIrqchipAuto": "Auto",
   "kernelIrqchipOn": "On",
   "kernelIrqchipOff": "Off",
+  "nestedVirtLabel": "Nested virtualization",
+  "nestedVirtDesc": "Lets macOS run VMs of its own, such as Docker Desktop; some PCs cannot enable it",
   "diskControllerNvmeHint": "NVMe is faster",
   "diskControllerInstallHint": "Keep SATA while installing; switch to NVMe after ejecting the installer",
   "gpuUnavailableHint": "No GPU available for acceleration; try VMware SVGA",

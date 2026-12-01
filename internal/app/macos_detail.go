@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 func resolveVMDiskPath(d reims.VMDetail) string {
@@ -63,6 +65,9 @@ func (a *App) getVMDetailLegacy(name string, epoch uint64) (reims.VMDetail, erro
 	a.populateGuestToolsDetail(&d, epoch)
 	a.populateGuestLangDetail(&d)
 	populateSuspendDetail(&d)
+	if err := populateNestedVirtDetail(&d); err != nil {
+		return reims.VMDetail{}, err
+	}
 	return d, nil
 }
 
@@ -96,7 +101,21 @@ func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	a.populateGuestToolsDetail(&d, epoch)
 	a.populateGuestLangDetail(&d)
 	populateSuspendDetail(&d)
+	if err := populateNestedVirtDetail(&d); err != nil {
+		return reims.VMDetail{}, err
+	}
 	return d, nil
+}
+
+// populateNestedVirtDetail reads the VM's nested-virtualization switch, which Reims-Go keeps
+// in the VM directory rather than in the configuration reims-ctl manages.
+func populateNestedVirtDetail(d *reims.VMDetail) error {
+	cfg, err := vmstart.ReadVMNestedVirt(d.Directory)
+	if err != nil {
+		return fmt.Errorf("read nested virtualization switch: %w", err)
+	}
+	d.NestedVirt = cfg.Enabled
+	return nil
 }
 
 func populateSuspendDetail(d *reims.VMDetail) {

@@ -338,6 +338,8 @@
   "kernelIrqchipAuto": "自动",
   "kernelIrqchipOn": "开启",
   "kernelIrqchipOff": "关闭",
+  "nestedVirtLabel": "嵌套虚拟化",
+  "nestedVirtDesc": "在 macOS 里再运行虚拟机（如 Docker Desktop），部分电脑不支持，可能无法启用",
   "diskControllerNvmeHint": "NVMe 读写更快",
   "diskControllerInstallHint": "装机时保持 SATA，装完弹出安装盘再改 NVMe",
   "gpuUnavailableHint": "没有找到能加速的显卡，可改用 VMware SVGA",

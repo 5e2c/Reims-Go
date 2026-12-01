@@ -65,6 +65,7 @@ const FIELD_CAT: Record<Field, Cat> = {
   guest_lang: 'general',
   cpus: 'compute',
   memory: 'compute',
+  nested_virt: 'compute',
   graphics: 'display',
   gpu: 'display',
   resolution: 'display',
@@ -119,6 +120,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     name: detail.name,
     cpus: detail.cpus,
     memory: detail.memory,
+    nested_virt: detail.nested_virt,
     graphics: detail.graphics,
     displays: detail.displays || 1,
     disk_controller: detail.disk_controller,
@@ -853,6 +855,12 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
               ]}
             />
           }
+        />
+        <SetRow
+          {...rowProps('nested_virt')}
+          title={tr('nestedVirtLabel')}
+          desc={tr('nestedVirtDesc')}
+          control={<Switch label={tr('nestedVirtLabel')} checked={!!form.nested_virt} onChange={(nested_virt) => set({ nested_virt })} />}
         />
         <SetRow
           title={tr('optSchedTitle')}

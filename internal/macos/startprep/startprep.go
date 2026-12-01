@@ -86,7 +86,10 @@ func (p *Prep) CheckMemory(memory string, rep host.Report) error {
 // the offline-install helper disk, the recovery boot picker, the macOS
 // language preset and the WHPX nested-virtualization fallback. cur is updated
 // to match what was written through `reims-ctl set`.
-func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
+//
+// It fails when the VM's nested-virtualization switch cannot be read or applied; the
+// other steps report what they could not do in the log.
+func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) error {
 	if stripped := reims.StripIncomingDeferArgs(cur.ExtraArgs); stripped != cur.ExtraArgs {
 		if err := p.setExtraArgs(ctx, name, stripped); err == nil {
 			cur.ExtraArgs = stripped
@@ -98,7 +101,11 @@ func (p *Prep) Prepare(ctx context.Context, name string, rep host.Report, cur *r
 	if !p.SkipWHPXFallback {
 		p.applyProbedWHPXCompat(ctx, name, rep, cur)
 	}
+	if err := p.syncNestedVirt(ctx, name, cur); err != nil {
+		return err
+	}
 	p.syncHostMemorySMBIOS(ctx, name, rep, cur)
+	return nil
 }
 
 func (p *Prep) syncHostMemorySMBIOS(ctx context.Context, name string, rep host.Report, cur *reims.VMDetail) {
@@ -197,6 +204,25 @@ func (p *Prep) applyProbedWHPXCompat(ctx context.Context, name string, rep host.
 		code = "unsupported"
 	}
 	p.log(i18n.M(p.cfg.Locale, "vmstart.compat.nested_virt", i18n.Vars{"code": code}))
+}
+
+// syncNestedVirt follows the VM's nested-virtualization switch. These starts have no
+// argument ledger, so the argument goes in as the VM's own; the macOS driver takes it over
+// from there.
+func (p *Prep) syncNestedVirt(ctx context.Context, name string, cur *reims.VMDetail) error {
+	cfg, err := vmstart.ReadVMNestedVirt(cur.Directory)
+	if err != nil {
+		return fmt.Errorf("read the nested virtualization switch: %w", err)
+	}
+	merged := reims.MergeNestedVirtArgs(cur.ExtraArgs, cfg.Enabled)
+	if merged == cur.ExtraArgs {
+		return nil
+	}
+	if err := p.setExtraArgs(ctx, name, merged); err != nil {
+		return fmt.Errorf("apply the nested virtualization switch: %w", err)
+	}
+	cur.ExtraArgs = merged
+	return nil
 }
 
 // RuntimeHasPatch reports whether the active runtime was built with a patch
