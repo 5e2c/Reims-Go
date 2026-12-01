@@ -115,7 +115,7 @@ func startInWindow(ctx context.Context, cfg *config.Config, driverID, name strin
 	w := WindowArgs{StartVM: name, StartDriver: driverID, StartResult: result}
 	if hwnd := findWindow(); hwnd != 0 {
 		fmt.Fprintln(os.Stderr, i18n.M(cfg.Locale, "cli.start.handing_to_window", i18n.Vars{"name": name}))
-		if err := sendToWindow(hwnd, w.Args()); err != nil {
+		if err := sendToWindow(hwnd, w.Args(), 0); err != nil {
 			return err
 		}
 	} else {

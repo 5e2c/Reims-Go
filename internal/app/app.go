@@ -40,6 +40,7 @@ type AppState struct {
 	Optimizations  []host.Optimization        `json:"optimizations"`
 	Runtimes       []rt.Installed             `json:"runtimes"`
 	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
+	CanSuspend     bool                       `json:"can_suspend"`
 	VMs            []driver.VMListItem        `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
@@ -107,6 +108,7 @@ type App struct {
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
 	themeMode      string
+	vmClosePrompts sync.Map
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -317,7 +319,10 @@ func (a *App) pollVMs(ctx context.Context) {
 				}
 			}
 			if tr, ok := a.transitions[key]; ok {
-				if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
+				if (tr == "starting" && vm.State == "running") ||
+					(tr == "stopping" && vm.State == "stopped") ||
+					(tr == "suspending" && (vm.State == "suspended" || vm.State == "stopped")) ||
+					(tr == "resuming" && vm.State == "running") {
 					delete(a.transitions, key)
 					if vm.State == "stopped" {
 						delete(a.pendingChanges, key)
@@ -483,10 +488,14 @@ func (a *App) listVMsInternal(ctx context.Context) ([]driver.VMListItem, error) 
 		return nil, err
 	}
 	vms, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range vms {
 		vms[i].DriverID = driver.BuiltinReimsMacOSDriverID
 	}
-	return vms, err
+	enrichMacOSVMListStates(vms)
+	return vms, nil
 }
 
 // qemuImage is the executable reims-ctl reports as a running VM's PID.
@@ -672,6 +681,7 @@ func (a *App) GetState() AppState {
 		Optimizations:       opts,
 		Runtimes:            runtimes,
 		ActiveRuntime:       active,
+		CanSuspend:          active != nil && active.Manifest.HasCapability("vm-suspend"),
 		VMs:                 vms,
 		Transitions:         trCopy,
 		PendingChanges:      pcCopy,
@@ -777,6 +787,7 @@ func (a *App) startTray() {
 		},
 		GetSnapshot: func() tray.Snapshot {
 			a.mu.Lock()
+			cfgCopy := *a.cfg
 			loc := a.cfg.Locale
 			cached := append([]driver.VMListItem(nil), a.lastVMs...)
 			transitions := make(map[string]string, len(a.transitions))
@@ -784,6 +795,10 @@ func (a *App) startTray() {
 				transitions[k] = v
 			}
 			a.mu.Unlock()
+			canSuspend := false
+			if active, err := rt.ResolveActive(&cfgCopy); err == nil && active != nil {
+				canSuspend = active.Manifest.HasCapability("vm-suspend")
+			}
 			if len(cached) == 0 {
 				if vms, err := a.listVMsInternal(context.Background()); err == nil {
 					cached = vms
@@ -807,9 +822,10 @@ func (a *App) startTray() {
 			}
 			effLoc := i18n.EffectiveLocale(loc)
 			return tray.Snapshot{
-				Locale:   effLoc,
-				LocaleZh: effLoc == i18n.ZhCN,
-				VMs:      items,
+				Locale:     effLoc,
+				LocaleZh:   effLoc == i18n.ZhCN,
+				CanSuspend: canSuspend,
+				VMs:        items,
 			}
 		},
 	})
@@ -837,6 +853,15 @@ func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 	switch act {
 	case tray.ActStart:
 		err, failTitle = a.StartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.start_fail", vars)
+	case tray.ActSuspend:
+		err, failTitle = a.SuspendVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.suspend_fail", vars)
+	case tray.ActResume:
+		err, failTitle = a.ResumeVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.resume_fail", vars)
+	case tray.ActDiscardSuspend:
+		a.ShowMainWindow()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:tray-discard-suspend", name)
+		}
 	case tray.ActStop:
 		err, failTitle = a.StopVMWithDriver(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
@@ -888,7 +913,13 @@ func (a *App) SetDataRoot(dir string) error {
 	curAppUpdateChannel := a.cfg.AppUpdateChannel
 	curMinToTray := a.cfg.MinimizeToTray
 	for _, v := range a.lastVMs {
-		if v.State == "running" || v.State == "starting" || v.State == "stopping" {
+		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
+			a.mu.Unlock()
+			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
+		}
+	}
+	for _, tr := range a.transitions {
+		if tr != "" {
 			a.mu.Unlock()
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
 		}

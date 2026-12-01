@@ -39,6 +39,10 @@ func TestKindRegistryAndCapabilities(t *testing.T) {
 	if got := len(declared.EffectiveCapabilities()); got != 2 {
 		t.Fatalf("capability dedup = %d", got)
 	}
+
+	if !(Manifest{Capabilities: []string{"vm-suspend"}}).HasCapability("vm-suspend") {
+		t.Fatal("explicit vm-suspend capability should be reported")
+	}
 }
 
 func TestMultiKindCoexistenceAndCompatibility(t *testing.T) {

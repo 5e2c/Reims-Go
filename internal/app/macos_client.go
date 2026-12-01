@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
@@ -37,4 +38,12 @@ func (a *App) client() (*reims.Client, error) {
 		return nil, fmt.Errorf("%s", i18n.T(cfg.Locale, "err.runtime_not_installed"))
 	}
 	return reims.NewClient(cfg, *active), nil
+}
+
+func enrichMacOSVMListStates(vms []driver.VMListItem) {
+	for i := range vms {
+		if vms[i].State == "stopped" && reims.HasSuspendState(vms[i].Dir) {
+			vms[i].State = "suspended"
+		}
+	}
 }

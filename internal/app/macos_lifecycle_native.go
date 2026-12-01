@@ -109,7 +109,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		a.mu.Lock()
 		tr := a.transitions[vmKey(name)]
 		a.mu.Unlock()
-		if tr == "stopping" {
+		if tr == "stopping" || tr == "suspending" {
 			return
 		}
 
@@ -187,6 +187,7 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	s := reims.StripGuestToolsArgs(extraArgs)
 	s = reims.StripOfflineHelperArgs(s)
 	s = qmp.StripLegacyWin10RebootArgs(s)
+	s = reims.StripIncomingDeferArgs(s)
 	return strings.TrimSpace(s)
 }
 
@@ -303,6 +304,9 @@ func (a *App) startVMLegacy(name string) error {
 	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
 		host.ShouldUseFixedGuestMode(curDetail.Borderless, curDetail.Resolution, rep.PrimaryDisplay) {
 		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	}
+	if prep.Runtime.Manifest.HasCapability("client-window-close") {
+		c.Env = append(c.Env, vmstart.CloseRequestEnv(name)...)
 	}
 
 	a.mu.Lock()

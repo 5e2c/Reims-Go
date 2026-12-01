@@ -10,6 +10,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -91,6 +92,11 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) error {
 		if err != nil {
 			return err
 		}
+		_, release, err := startprep.LockMutableVM(a.baseCtx(), c, opts.Name)
+		if err != nil {
+			return err
+		}
+		defer release()
 		if reims.HasCtlSetChanges(opts) {
 			if err := c.Set(context.Background(), opts, w, w); err != nil {
 				a.emitVMLog(opts.Name, "Set error: "+err.Error())

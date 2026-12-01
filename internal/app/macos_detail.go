@@ -62,6 +62,7 @@ func (a *App) getVMDetailLegacy(name string) (reims.VMDetail, error) {
 	d.RecoveryMode = isRecoveryModeActive(d)
 	a.populateGuestToolsDetail(&d)
 	a.populateGuestLangDetail(&d)
+	populateSuspendDetail(&d)
 	return d, nil
 }
 
@@ -90,5 +91,15 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	d.RecoveryMode = isRecoveryModeActive(d)
 	a.populateGuestToolsDetail(&d)
 	a.populateGuestLangDetail(&d)
+	populateSuspendDetail(&d)
 	return d, nil
+}
+
+func populateSuspendDetail(d *reims.VMDetail) {
+	if d != nil && d.State == "stopped" && reims.HasSuspendState(d.Directory) {
+		d.State = "suspended"
+		if info, err := reims.ReadSuspendInfo(d.Directory); err == nil {
+			d.SuspendInfo = info
+		}
+	}
 }

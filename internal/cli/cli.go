@@ -133,6 +133,9 @@ func printUsage(loc i18n.Locale) {
 		"cli.usage.cmd_vm_compact",
 		"cli.usage.cmd_vm_start",
 		"cli.usage.cmd_vm_stop",
+		"cli.usage.cmd_vm_suspend",
+		"cli.usage.cmd_vm_resume",
+		"cli.usage.cmd_vm_discard_suspend",
 		"cli.usage.cmd_vm_type",
 		"cli.usage.cmd_inst_list",
 		"cli.usage.cmd_inst_dl",
@@ -369,7 +372,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
+		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|suspend|resume|discard-suspend|eject|type>")
 	}
 	ctx := context.Background()
 
@@ -502,6 +505,36 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return fmt.Errorf("usage: reims-go vm stop [--driver <id>] <name>")
 		}
 		return stopVM(ctx, cfg, *driverID, fs.Arg(0), false)
+	case "suspend":
+		fs := flag.NewFlagSet("vm suspend", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm suspend [--driver <id>] <name>")
+		}
+		return suspendVM(ctx, cfg, *driverID, fs.Arg(0))
+	case "resume":
+		fs := flag.NewFlagSet("vm resume", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm resume [--driver <id>] <name>")
+		}
+		return resumeVM(ctx, cfg, *driverID, fs.Arg(0))
+	case "discard-suspend":
+		fs := flag.NewFlagSet("vm discard-suspend", flag.ContinueOnError)
+		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: reims-go vm discard-suspend [--driver <id>] <name>")
+		}
+		return discardSuspendVM(ctx, cfg, *driverID, fs.Arg(0))
 	case "delete":
 		fs := flag.NewFlagSet("vm delete", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")

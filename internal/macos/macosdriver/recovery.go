@@ -15,10 +15,11 @@ func (d *ReimsMacOSDriver) enterRecovery(ctx context.Context, name string) (map[
 	if err != nil {
 		return nil, err
 	}
-	det, err := c.Show(ctx, name)
+	det, release, err := startprep.LockMutableVM(ctx, c, name)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	running := det.State == "running"
 	if running {
 		scheduled := startprep.ReadRecoveryMarker(det.Directory) != "on"
@@ -42,10 +43,11 @@ func (d *ReimsMacOSDriver) finishInstall(ctx context.Context, name string) (map[
 	if err != nil {
 		return nil, err
 	}
-	det, err := c.Show(ctx, name)
+	det, release, err := startprep.LockMutableVM(ctx, c, name)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	if det.HasInstaller {
 		if err := c.Eject(ctx, name, io.Discard, io.Discard); err != nil {
 			return nil, err

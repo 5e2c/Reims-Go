@@ -118,6 +118,14 @@ export function DisablePlugin(arg1) {
   return window['go']['app']['App']['DisablePlugin'](arg1);
 }
 
+export function DiscardSuspend(arg1) {
+  return window['go']['app']['App']['DiscardSuspend'](arg1);
+}
+
+export function DiscardSuspendWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['DiscardSuspendWithDriver'](arg1, arg2);
+}
+
 export function DismissTask(arg1) {
   return window['go']['app']['App']['DismissTask'](arg1);
 }
@@ -442,6 +450,14 @@ export function RestoreSnapshotWithDriver(arg1, arg2, arg3) {
   return window['go']['app']['App']['RestoreSnapshotWithDriver'](arg1, arg2, arg3);
 }
 
+export function ResumeVM(arg1) {
+  return window['go']['app']['App']['ResumeVM'](arg1);
+}
+
+export function ResumeVMWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['ResumeVMWithDriver'](arg1, arg2);
+}
+
 export function SaveCustomThemeScheme(arg1) {
   return window['go']['app']['App']['SaveCustomThemeScheme'](arg1);
 }
@@ -536,6 +552,14 @@ export function SuggestDataRoots() {
 
 export function SuggestLanguagePack() {
   return window['go']['app']['App']['SuggestLanguagePack']();
+}
+
+export function SuspendVM(arg1) {
+  return window['go']['app']['App']['SuspendVM'](arg1);
+}
+
+export function SuspendVMWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['SuspendVMWithDriver'](arg1, arg2);
 }
 
 export function ToggleBorderless(arg1, arg2) {

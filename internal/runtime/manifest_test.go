@@ -60,6 +60,15 @@ func TestManifestWithoutCapabilitiesKeepsLegacyCapabilities(t *testing.T) {
 			name: "other-kind-must-declare",
 			body: `{"commit":"c","kind":"qemu-ovmf","patches":[{"name":"qemu-whpx-nested-virt-nonfatal.patch"}]}`,
 		},
+		{
+			name: "partial-suspend-patches",
+			body: `{"commit":"c","patches":[{"name":"qemu-win32-mapped-ram-io.patch"},{"name":"qemu-intel-whpx-suspend.patch"}]}`,
+		},
+		{
+			name: "all-suspend-patches",
+			body: `{"commit":"c","patches":[{"name":"qemu-win32-mapped-ram-io.patch"},{"name":"qemu-intel-whpx-suspend.patch"},{"name":"reims-vgpu-snapshot-replay.patch"}]}`,
+			want: []string{"vm-suspend"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "manifest.json")

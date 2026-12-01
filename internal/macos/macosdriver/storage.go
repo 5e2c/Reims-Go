@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -88,12 +90,16 @@ func (d *ReimsMacOSDriver) RunSnapshot(ctx context.Context, name, operation, sna
 	if err != nil {
 		return err
 	}
-	det, err := c.Show(ctx, name)
+	det, release, err := startprep.LockVM(ctx, c, name)
 	if err != nil {
 		return err
 	}
+	defer release()
 	if vmRunning(ctx, c, name, det) {
 		return fmt.Errorf("stop %s before changing restore points", name)
+	}
+	if reims.HasSuspendState(det.Directory) {
+		return i18n.NewCodedError(c.Locale, "E_SNAPSHOT_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
 	}
 	diskPath := resolveVMDiskPath(det)
 	if diskPath == "" {
@@ -111,12 +117,16 @@ func (d *ReimsMacOSDriver) ResizeDisk(ctx context.Context, name, newSize string,
 	if err != nil {
 		return driver.DiskResizeResult{}, err
 	}
-	det, err := c.Show(ctx, name)
+	det, release, err := startprep.LockVM(ctx, c, name)
 	if err != nil {
 		return driver.DiskResizeResult{}, err
 	}
+	defer release()
 	if vmRunning(ctx, c, name, det) {
 		return driver.DiskResizeResult{}, fmt.Errorf("stop %s before resizing its disk", name)
+	}
+	if reims.HasSuspendState(det.Directory) {
+		return driver.DiskResizeResult{}, i18n.NewCodedError(c.Locale, "E_RESIZE_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
 	}
 	diskPath := resolveVMDiskPath(det)
 	if diskPath == "" {
@@ -135,12 +145,16 @@ func (d *ReimsMacOSDriver) CompactDisk(ctx context.Context, name string, stdout,
 	if err != nil {
 		return driver.DiskCompactResult{}, err
 	}
-	det, err := c.Show(ctx, name)
+	det, release, err := startprep.LockVM(ctx, c, name)
 	if err != nil {
 		return driver.DiskCompactResult{}, err
 	}
+	defer release()
 	if vmRunning(ctx, c, name, det) {
 		return driver.DiskCompactResult{}, fmt.Errorf("stop %s before reclaiming disk space", name)
+	}
+	if reims.HasSuspendState(det.Directory) {
+		return driver.DiskCompactResult{}, i18n.NewCodedError(c.Locale, "E_COMPACT_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
 	}
 	diskPath := resolveVMDiskPath(det)
 	if diskPath == "" {

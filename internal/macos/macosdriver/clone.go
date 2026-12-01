@@ -10,6 +10,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
@@ -47,12 +48,16 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if strings.EqualFold(sourceName, cloneName) {
 		return fmt.Errorf("clone name must differ from source")
 	}
-	src, err := c.Show(ctx, sourceName)
+	src, release, err := startprep.LockVM(ctx, c, sourceName)
 	if err != nil {
 		return err
 	}
+	defer release()
 	if vmRunning(ctx, c, sourceName, src) {
 		return fmt.Errorf("stop %s before cloning it", sourceName)
+	}
+	if reims.HasSuspendState(src.Directory) {
+		return i18n.NewCodedError(c.Locale, "E_VM_CLONE_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": sourceName}, nil)
 	}
 	if src.HasInstaller {
 		return fmt.Errorf("exit recovery mode before cloning %s", sourceName)

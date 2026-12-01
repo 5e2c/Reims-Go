@@ -112,6 +112,9 @@ func (a *App) StartVMWithDriver(driverID, name string) error {
 		return err
 	}
 	ref := vm.Ref()
+	if vm.State == "suspended" {
+		return a.ResumeVMWithDriver(ref.DriverID, ref.Name)
+	}
 	key := ref.Key()
 	detail := vm
 	a.mu.Lock()

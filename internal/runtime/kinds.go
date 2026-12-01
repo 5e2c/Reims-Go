@@ -162,14 +162,15 @@ func (m Manifest) EffectiveCapabilities() []string {
 const buggyWin32UnicodeInputPatchSHA256 = "0b34f7c0ebdf3ca537c7f4523af97967a06924aedba7058dbc978870f561b366"
 
 // legacyCapabilities declares capabilities for built-in packages whose
-// manifest.json predates the "capabilities" field. It mirrors the mapping in
-// scripts/pack-runtime.ps1 and runs once when the manifest is read, so callers
-// only ever see declared capabilities. Other kinds must declare their own.
+// manifest.json predates the "capabilities" field. It runs once when the
+// manifest is read, so callers only ever see declared capabilities. Other kinds
+// must declare their own.
 func legacyCapabilities(m Manifest) []string {
 	if m.EffectiveKind() != DefaultKind {
 		return nil
 	}
 	var out []string
+	var hasWin32MappedRAM, hasIntelWHPXSuspend, hasVGPUSnapshotReplay bool
 	for _, p := range m.Patches {
 		low := strings.ToLower(p.Name)
 		var c string
@@ -188,10 +189,19 @@ func legacyCapabilities(m Manifest) []string {
 			}
 		case strings.Contains(low, "display-fixed-mode"):
 			c = "display-fixed-mode"
+		case strings.Contains(low, "win32-mapped-ram-io"):
+			hasWin32MappedRAM = true
+		case strings.Contains(low, "intel-whpx-suspend"):
+			hasIntelWHPXSuspend = true
+		case strings.Contains(low, "reims-vgpu-snapshot-replay"):
+			hasVGPUSnapshotReplay = true
 		}
 		if c != "" && !slices.Contains(out, c) {
 			out = append(out, c)
 		}
+	}
+	if hasWin32MappedRAM && hasIntelWHPXSuspend && hasVGPUSnapshotReplay && !slices.Contains(out, "vm-suspend") {
+		out = append(out, "vm-suspend")
 	}
 	return out
 }

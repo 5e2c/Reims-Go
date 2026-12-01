@@ -53,9 +53,19 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 	if err != nil {
 		return driver.StartResult{}, err
 	}
-	cur, err := c.Show(ctx, ref.Name)
+	cur, release, err := startprep.LockVM(ctx, c, ref.Name)
 	if err != nil {
 		return driver.StartResult{}, err
+	}
+	defer release()
+	if cur.State == "stopped" && reims.HasSuspendState(cur.Directory) {
+		var intentEnv []string
+		for _, in := range req.Intents {
+			for k, v := range in.Env {
+				intentEnv = append(intentEnv, k+"="+v)
+			}
+		}
+		return d.resumeLocked(ctx, c, active, cur, intentEnv, stdout, stderr)
 	}
 	cfg := d.getConfig()
 	if cur.State == "running" {
@@ -95,6 +105,9 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 	c.Env = append(c.Env, reconciled.Env...)
 	if active.Manifest.HasCapability("display-fixed-mode") && host.ShouldUseFixedGuestMode(cur.Borderless, cur.Resolution, rep.PrimaryDisplay) {
 		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	}
+	if active.Manifest.HasCapability("client-window-close") {
+		c.Env = append(c.Env, vmstart.CloseRequestEnv(ref.Name)...)
 	}
 	if reconciled.Changed {
 		if err := c.Set(ctx, reims.SetOpts{Name: ref.Name, ExtraArgs: &reconciled.ExtraArgs}, io.Discard, io.Discard); err != nil {
@@ -221,5 +234,6 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	s := reims.StripGuestToolsArgs(extraArgs)
 	s = reims.StripOfflineHelperArgs(s)
 	s = qmp.StripLegacyWin10RebootArgs(s)
+	s = reims.StripIncomingDeferArgs(s)
 	return strings.TrimSpace(s)
 }

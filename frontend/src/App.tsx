@@ -22,7 +22,7 @@ import { latestVMStatsWithDriver, refreshSubscribedVMStats, refreshVMStatsWithDr
 import { vmRefKey } from './lib/vmRef'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
-import { Modal } from './ui/dialog'
+import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
 import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from './wails'
 
@@ -43,6 +43,9 @@ const errText = (e: unknown) => parseAppError(e).summary
 
 const failKey: Record<VMAction, I18nKey> = {
   start: 'failStart',
+  suspend: 'failSuspend',
+  resume: 'failResume',
+  discardSuspend: 'failDiscardSuspend',
   focus: 'failFocus',
   fullscreen: 'failFullscreen',
   screenshot: 'failScreenshot',
@@ -87,6 +90,7 @@ export const App: React.FC = () => {
   const [affinityTarget, setAffinityTarget] = useState<{ name: string; driverID: string } | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [discardSuspendTarget, setDiscardSuspendTarget] = useState<string | null>(null)
   const [cloneSource, setCloneSource] = useState<{ name: string; driverID: string } | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
@@ -333,6 +337,7 @@ export const App: React.FC = () => {
   const effectiveState = selectedVM ? (state?.transitions[vmRefKey(selectedVM)] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[vmRefKey(selectedVM)] ?? []) : []
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
+  const canSuspend = state?.can_suspend ?? false
 
   onTaskRef.current = (task: Task) => {
     if (task.kind === 'app-update' && task.status === 'failed' && !notifiedTasks.current.has(task.id)) {
@@ -665,6 +670,7 @@ export const App: React.FC = () => {
     const actionVM = vms.find((v) => vmRefKey(v) === name) ?? vms.find((v) => v.name === name)
     const actionDriverID = actionVM?.driver_id ?? ''
     name = actionVM?.name ?? name
+    if (!canSuspend && (action === 'suspend' || action === 'resume')) return
     const activeBusy = activeVMBusy(name)
     if (
       activeBusy
@@ -676,6 +682,9 @@ export const App: React.FC = () => {
     }
     switch (action) {
       case 'start': return runVMAction(name, action, () => api.StartVMWithDriver(actionDriverID, name))
+      case 'suspend': return runVMAction(name, action, () => api.SuspendVMWithDriver(actionDriverID, name), tr('toastSuspended', { name }))
+      case 'resume': return runVMAction(name, action, () => api.ResumeVMWithDriver(actionDriverID, name), tr('toastResumed', { name }))
+      case 'discardSuspend': return setDiscardSuspendTarget(actionVM ? vmRefKey(actionVM) : name)
       case 'focus': return api.FocusVMWindowWithDriver(actionDriverID, name).catch((e) => fail(tr('failFocus'), e))
       case 'fullscreen':
         return runVMAction(name, action, async () => {
@@ -715,23 +724,26 @@ export const App: React.FC = () => {
 
   const onSidebarContextAction = (name: string, action: VMAction | 'settings') => {
     const vm = vms.find((v) => vmRefKey(v) === name) ?? vms.find((v) => v.name === name)
+    const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm?.state ?? 'stopped'
     if (action === 'settings') {
+      if (st === 'suspended' || st === 'suspending' || st === 'resuming') return
       setSelected(name)
       api.GetVMDetail(vm?.name ?? name).then((d) => { setDetail(d); setShowSettings(true) }).catch((e) => fail(tr('failGeneric'), e))
       return
     }
-    const st = state?.transitions[vm ? vmRefKey(vm) : name] ?? vm?.state ?? 'stopped'
     onVMActionFor(name, action, st === 'running')
   }
 
-  // The state's own main action (Start, or Show Window while running), shared by
+  // The state's own main action (Start, Resume while suspended, or Show Window while running), shared by
   // Ctrl+Enter and a double-click in the sidebar.
   const primaryAction = (name: string) => {
     const vm = vms.find((v) => vmRefKey(v) === name) ?? vms.find((v) => v.name === name)
     if (!vm || activeVMBusy(vm.name)) return
-    const st = state?.transitions[vmRefKey(vm)] ?? vm.state
-    if (st === 'stopped') onVMActionFor(vmRefKey(vm), 'start', false)
-    else if (st === 'running') onVMActionFor(vmRefKey(vm), 'focus', true)
+    const key = vmRefKey(vm)
+    const st = state?.transitions[key] ?? vm.state
+    if (st === 'stopped') onVMActionFor(key, 'start', false)
+    else if (st === 'suspended') onVMActionFor(key, 'resume', false)
+    else if (st === 'running') onVMActionFor(key, 'focus', true)
   }
 
   const confirmDelete = (keepFiles: boolean) => {
@@ -741,6 +753,15 @@ export const App: React.FC = () => {
     const name = targetVM?.name ?? target
     const driverID = targetVM?.driver_id ?? ''
     if (name) runVMAction(name, 'delete', () => api.DeleteVMWithDriver(driverID, name, keepFiles), tr('toastDeleted', { name }))
+  }
+
+  const confirmDiscardSuspend = () => {
+    const target = discardSuspendTarget
+    setDiscardSuspendTarget(null)
+    const targetVM = vms.find((v) => vmRefKey(v) === target) ?? vms.find((v) => v.name === target)
+    const name = targetVM?.name ?? target
+    const driverID = targetVM?.driver_id ?? ''
+    if (name) runVMAction(name, 'discardSuspend', () => api.DiscardSuspendWithDriver(driverID, name), tr('toastDiscardSuspend', { name }))
   }
 
   const confirmOnlineRecovery = () => {
@@ -869,13 +890,15 @@ export const App: React.FC = () => {
 
   // Global shortcuts (docs/design-guidelines.md §6). Dialogs own the keyboard while open.
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  const appDialogOpen = showSetup || showReadOnly || showWizard || showSettings || affinityTarget || deleteTarget ||
+    discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
-    if (showSetup || showReadOnly || showWizard || showSettings || affinityTarget || deleteTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate) return
+    if (appDialogOpen) return
     if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
     const k = e.key.toLowerCase()
     if (k === 'n') { e.preventDefault(); openWizard() }
-    else if (k === ',' && detail) { e.preventDefault(); setShowSettings(true) }
+    else if (k === ',' && detail && effectiveState !== 'suspended' && effectiveState !== 'suspending' && effectiveState !== 'resuming') { e.preventDefault(); setShowSettings(true) }
     else if (k === 'l') { e.preventDefault(); toggleLogs() }
     else if (k === 'b' && !showSetup) { e.preventDefault(); toggleSidebar() }
     else if (k === 'enter' && selectedVM && !e.shiftKey) { e.preventDefault(); primaryAction(vmRefKey(selectedVM)) }
@@ -893,7 +916,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     const offSelect = events.onTraySelectVM((name) => { setSelected(name) })
     const offNew = events.onTrayNewVM(() => { openWizardRef.current() })
-    return () => { offSelect(); offNew() }
+    const offDiscard = events.onTrayDiscardSuspend((name) => {
+      setSelected(name)
+      setDiscardSuspendTarget(name)
+    })
+    return () => { offSelect(); offNew(); offDiscard() }
   }, [])
 
   // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
@@ -963,10 +990,11 @@ export const App: React.FC = () => {
                 state: effectiveState,
                 busy: Object.prototype.hasOwnProperty.call(busy, selectedVM.name),
                 graphics: detail?.name === selectedVM.name ? detail.graphics : undefined,
+                canSuspend,
               } : null}
               onNewVM={openWizard}
               onVMAction={onVMAction}
-              onVMSettings={() => { if (detail) setShowSettings(true) }}
+              onVMSettings={() => { if (detail && effectiveState !== 'suspended') setShowSettings(true) }}
               onVMDelete={() => { if (selectedVM) setDeleteTarget(selectedVM.name) }}
               onNavigate={setSelected}
               onOpenURL={(url) => { api.OpenURL(url).catch((e) => fail(tr('failGeneric'), e)) }}
@@ -1040,6 +1068,7 @@ export const App: React.FC = () => {
             busyActions={busy}
             selected={selected}
             hostReady={hostReady}
+            canSuspend={canSuspend}
             onSelect={setSelected}
             displayNames={displayNames}
             macosMajors={macosMajors}
@@ -1099,6 +1128,7 @@ export const App: React.FC = () => {
                   onDisplayNameSaved={(n) => setDisplayNames((m) => ({ ...m, [selectedVM.name]: n }))}
                   macosMajor={macosMajors[selectedVM.name] ?? null}
                   state={effectiveState}
+                  canSuspend={canSuspend}
                   guideActive={state.active_guides?.includes(selectedVM.name) ?? false}
                   installGuideEnabled={!!state.install_guide_enabled}
                   detail={detail}
@@ -1304,6 +1334,21 @@ export const App: React.FC = () => {
         {deleteTarget && (
           <DeleteDialog locale={locale} name={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
         )}
+
+        {discardSuspendTarget && (() => {
+          const targetVM = vms.find((v) => vmRefKey(v) === discardSuspendTarget) ?? vms.find((v) => v.name === discardSuspendTarget)
+          const targetName = targetVM?.name ?? discardSuspendTarget
+          return (
+            <ConfirmDialog
+              title={tr('discardSuspendTitle', { name: displayNames[targetName] || targetName })}
+              description={tr('discardSuspendDesc')}
+              cancelLabel={tr('cancel')}
+              confirmLabel={tr('discardSuspendConfirm')}
+              onCancel={() => setDiscardSuspendTarget(null)}
+              onConfirm={confirmDiscardSuspend}
+            />
+          )
+        })()}
 
         {cloneSource && (
           <CloneDialog

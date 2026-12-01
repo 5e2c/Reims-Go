@@ -41,6 +41,10 @@ func (a *App) onSecondInstance(data options.SecondInstanceData) {
 // (double-click while running in the tray) brings the window forward. A
 // `vm start` handed over from the command line leaves the window as it is.
 func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
+	if w.CloseVM != "" {
+		go a.confirmVMWindowClose(w.CloseVM)
+		return
+	}
 	if w.StartVM == "" {
 		if secondLaunch && !w.Background {
 			a.ShowMainWindow()

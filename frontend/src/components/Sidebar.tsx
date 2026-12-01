@@ -1,5 +1,5 @@
 import * as Ctx from '@radix-ui/react-context-menu'
-import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Maximize2, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
+import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Maximize2, Pause, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, t } from '../i18n'
 import { Locale, VMListItem } from '../types'
@@ -25,6 +25,8 @@ interface Props {
   busyActions?: Record<string, VMAction>
   selected: string
   hostReady: boolean
+  /** Whether the active runtime supports VM suspend/resume. */
+  canSuspend: boolean
   onSelect: (id: string) => void
   /** VM name → display name (its note); empty or missing shows the name. */
   displayNames?: Record<string, string>
@@ -45,7 +47,7 @@ interface Props {
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, busyActions = {}, selected, hostReady, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
+  locale, vms, transitions, busyActions = {}, selected, hostReady, canSuspend, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
@@ -119,7 +121,8 @@ export const Sidebar: React.FC<Props> = ({
             const st = transitions[vmRefKey(vm)] ?? vm.state
             const running = st === 'running'
             const stopped = st === 'stopped'
-            const transitioning = st === 'starting' || st === 'stopping'
+            const suspended = st === 'suspended'
+            const transitioning = st === 'starting' || st === 'stopping' || st === 'suspending' || st === 'resuming'
             const busyAction = Object.prototype.hasOwnProperty.call(busyActions, vm.name) ? busyActions[vm.name] : undefined
             const vmBusy = !!busyAction
             const label = displayNames[vm.name] || vm.name
@@ -160,6 +163,17 @@ export const Sidebar: React.FC<Props> = ({
                         <Play size={14} /> {tr('start')}
                       </Ctx.Item>
                     )}
+                    {suspended && (
+                      <>
+                        <Ctx.Item className="menu-item" disabled={vmBusy || !canSuspend} onSelect={() => onVMContextAction(vmRefKey(vm), 'resume')}>
+                          <Play size={14} /> {tr('resume')}
+                        </Ctx.Item>
+                        {!canSuspend && <Ctx.Label className="menu-group-label">{tr('resumeUnavailable')}</Ctx.Label>}
+                        <Ctx.Item className="menu-item danger" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'discardSuspend')}>
+                          <Power size={14} /> {tr('discardSuspend')}
+                        </Ctx.Item>
+                      </>
+                    )}
                     {running && (
                       <>
                         <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'focus')}>
@@ -171,6 +185,11 @@ export const Sidebar: React.FC<Props> = ({
                         <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'screenshot')}>
                           <Camera size={14} /> {tr('copyScreenshot')}
                         </Ctx.Item>
+                        {canSuspend && (
+                          <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'suspend')}>
+                            <Pause size={14} /> {tr('suspend')}
+                          </Ctx.Item>
+                        )}
                         <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'stop')}>
                           <Square size={14} /> {tr('stop')}
                         </Ctx.Item>
@@ -185,7 +204,7 @@ export const Sidebar: React.FC<Props> = ({
                       </Ctx.Item>
                     )}
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'settings')}>
+                    <Ctx.Item className="menu-item" disabled={suspended || transitioning} onSelect={() => onVMContextAction(vmRefKey(vm), 'settings')}>
                       <Settings size={14} /> {tr('settingsEllipsis')}
                     </Ctx.Item>
                     <Ctx.Item className="menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'openSharedFolder')}>
@@ -200,7 +219,7 @@ export const Sidebar: React.FC<Props> = ({
                       <FolderOpen size={14} /> {tr('openFolder')}
                     </Ctx.Item>
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item danger" disabled={vmBusy || running || transitioning} onSelect={() => onVMContextAction(vmRefKey(vm), 'delete')}>
+                    <Ctx.Item className="menu-item danger" disabled={vmBusy || running || suspended || transitioning} onSelect={() => onVMContextAction(vmRefKey(vm), 'delete')}>
                       <Trash size={14} /> {tr('delete')}
                     </Ctx.Item>
                   </Ctx.Content>

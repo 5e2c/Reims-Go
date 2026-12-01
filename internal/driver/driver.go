@@ -37,6 +37,7 @@ const (
 	CapRecovery   = "recovery"
 	CapCloudInit  = "cloud_init"
 	CapUEFIISO    = "uefi_iso"
+	CapSuspend    = "suspend"
 )
 
 // ValidationIssue reports a field-level validation error before Create/Set.
@@ -153,6 +154,45 @@ type ActionDriver interface {
 // LogDriver exposes driver-owned serial and QEMU logs.
 type LogDriver interface {
 	ReadLogs(context.Context, string, bool) (string, error)
+}
+
+// SuspendProgress reports incremental progress while saving VM execution state.
+type SuspendProgress struct {
+	Status      string
+	Transferred int64
+	Remaining   int64
+	Total       int64
+}
+
+// SuspendRequest carries a VM reference, optional progress callback, and log sinks.
+type SuspendRequest struct {
+	Ref      VMRef
+	Progress func(SuspendProgress)
+	Stdout   io.Writer
+	Stderr   io.Writer
+}
+
+// SuspendResult describes the saved suspend snapshot produced by Suspend.
+type SuspendResult struct {
+	VMStateSize int64
+	SavedAt     string
+}
+
+// ResumeRequest carries a VM reference, host-side process environment overrides,
+// and log sinks for restoring a suspended VM.
+type ResumeRequest struct {
+	Ref      VMRef
+	ExtraEnv []string
+	Stdout   io.Writer
+	Stderr   io.Writer
+}
+
+// SuspendDriver is an optional interface for drivers that support saving and
+// restoring live VM execution state across host restarts.
+type SuspendDriver interface {
+	Suspend(ctx context.Context, req SuspendRequest) (SuspendResult, error)
+	Resume(ctx context.Context, req ResumeRequest) (StartResult, error)
+	DiscardSuspend(ctx context.Context, name string) error
 }
 
 // RenamedDriverIDs maps a driver ID that VM owner markers may still carry

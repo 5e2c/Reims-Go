@@ -151,3 +151,65 @@ func (s *Service) Stop(ctx context.Context, ref driver.VMRef, force bool, stdout
 	}
 	return nil
 }
+
+func (s *Service) Suspend(ctx context.Context, ref driver.VMRef, progress func(driver.SuspendProgress), stdout, stderr io.Writer) (driver.SuspendResult, error) {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return driver.SuspendResult{}, err
+	}
+	sd, ok := d.(driver.SuspendDriver)
+	if !ok {
+		return driver.SuspendResult{}, fmt.Errorf("driver %q does not support suspend", d.ID())
+	}
+	ref = vm.Ref()
+	ev := plugin.VMEventPayload{VMName: ref.Name, VMDir: vm.Directory, DriverID: ref.DriverID}
+	if s.reg != nil {
+		s.reg.Hooks().DispatchObserve(plugin.EventVMBeforeStop, ev)
+	}
+	res, err := sd.Suspend(ctx, driver.SuspendRequest{Ref: ref, Progress: progress, Stdout: stdout, Stderr: stderr})
+	if err != nil {
+		return driver.SuspendResult{}, err
+	}
+	if s.reg != nil {
+		s.reg.Hooks().DispatchObserve(plugin.EventVMAfterStop, ev)
+	}
+	return res, nil
+}
+
+func (s *Service) Resume(ctx context.Context, ref driver.VMRef, extraEnv []string, stdout, stderr io.Writer) (driver.StartResult, error) {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return driver.StartResult{}, err
+	}
+	sd, ok := d.(driver.SuspendDriver)
+	if !ok {
+		return driver.StartResult{}, fmt.Errorf("driver %q does not support resume", d.ID())
+	}
+	ref = vm.Ref()
+	result, err := sd.Resume(ctx, driver.ResumeRequest{Ref: ref, ExtraEnv: extraEnv, Stdout: stdout, Stderr: stderr})
+	if err != nil {
+		return driver.StartResult{}, err
+	}
+	if s.reg != nil {
+		ev := plugin.VMEventPayload{VMName: ref.Name, VMDir: vm.Directory, DriverID: ref.DriverID}
+		for _, action := range result.PostStart {
+			if action.Kind == "qmp.watch_cold_reboot" {
+				ev.QMPAddr, _ = action.Params["qmp_addr"].(string)
+			}
+		}
+		s.reg.Hooks().DispatchObserve(plugin.EventVMAfterStart, ev)
+	}
+	return result, nil
+}
+
+func (s *Service) DiscardSuspend(ctx context.Context, ref driver.VMRef) error {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return err
+	}
+	sd, ok := d.(driver.SuspendDriver)
+	if !ok {
+		return fmt.Errorf("driver %q does not support suspend", d.ID())
+	}
+	return sd.DiscardSuspend(ctx, vm.Name)
+}

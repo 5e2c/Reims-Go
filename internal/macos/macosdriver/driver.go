@@ -93,7 +93,7 @@ func (d *ReimsMacOSDriver) startClient() (*reims.Client, rt.Installed, error) {
 }
 
 func (d *ReimsMacOSDriver) List(ctx context.Context) ([]driver.VMInfo, error) {
-	c, err := d.client()
+	c, active, err := d.startClient()
 	if err != nil {
 		return nil, err
 	}
@@ -101,23 +101,28 @@ func (d *ReimsMacOSDriver) List(ctx context.Context) ([]driver.VMInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	caps := d.vmCapabilities(active, "")
 	out := make([]driver.VMInfo, 0, len(items))
 	for _, it := range items {
+		state := it.State
+		if state == "stopped" && reims.HasSuspendState(it.Dir) {
+			state = "suspended"
+		}
 		out = append(out, driver.VMInfo{
 			Name:         it.Name,
 			DriverID:     d.ID(),
 			Directory:    it.Dir,
 			DriverName:   "macOS (Reims vGPU)",
-			State:        it.State,
+			State:        state,
 			PID:          it.PID,
-			Capabilities: d.Capabilities(),
+			Capabilities: append([]string(nil), caps...),
 		})
 	}
 	return out, nil
 }
 
 func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo, error) {
-	c, err := d.client()
+	c, active, err := d.startClient()
 	if err != nil {
 		return driver.VMInfo{}, err
 	}
@@ -125,6 +130,7 @@ func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo
 	if err != nil {
 		return driver.VMInfo{}, err
 	}
+	enrichSuspendDetail(&det)
 	rawBytes, _ := json.Marshal(det)
 	var data map[string]any
 	_ = json.Unmarshal(rawBytes, &data)
@@ -140,7 +146,7 @@ func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo
 		Directory:    det.Directory,
 		Network:      det.Network,
 		SSHPort:      det.SSHPort,
-		Capabilities: d.Capabilities(),
+		Capabilities: d.vmCapabilities(active, det.Kind),
 		DriverData:   data,
 	}, nil
 }
@@ -227,10 +233,11 @@ func (d *ReimsMacOSDriver) Set(ctx context.Context, req driver.SetRequest, stdou
 		return err
 	}
 	opts.Name = req.Name
-	cur, err := c.Show(ctx, req.Name)
+	cur, release, err := startprep.LockMutableVM(ctx, c, req.Name)
 	if err != nil {
 		return err
 	}
+	defer release()
 	if reims.HasCtlSetChanges(opts) {
 		if err := c.Set(ctx, opts, stdout, stderr); err != nil {
 			return err
@@ -259,6 +266,11 @@ func (d *ReimsMacOSDriver) Stop(ctx context.Context, name string, force bool, st
 	if err != nil {
 		return err
 	}
+	release, err := startprep.LockVMForStop(ctx, c, name, force)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if force {
 		return c.StopForce(ctx, name, stdout, stderr)
 	}
@@ -280,22 +292,33 @@ func (d *ReimsMacOSDriver) InvokeAction(ctx context.Context, vmName, action stri
 	}
 	switch action {
 	case "eject":
+		_, release, err := startprep.LockMutableVM(ctx, c, vmName)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		return nil, c.Eject(ctx, vmName, io.Discard, io.Discard)
 	case "insert":
 		path, _ := params["path"].(string)
 		if path == "" {
 			return nil, fmt.Errorf("insert requires a non-empty path")
 		}
+		_, release, err := startprep.LockMutableVM(ctx, c, vmName)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		return nil, c.Insert(ctx, vmName, path, io.Discard, io.Discard)
 	case "enter_recovery":
 		return d.enterRecovery(ctx, vmName)
 	case "finish_install":
 		return d.finishInstall(ctx, vmName)
 	case "upgrade_nvme":
-		det, err := c.Show(ctx, vmName)
+		det, release, err := startprep.LockMutableVM(ctx, c, vmName)
 		if err != nil {
 			return nil, err
 		}
+		defer release()
 		if det.HasInstaller {
 			return nil, fmt.Errorf("exit recovery mode before switching disk controller")
 		}

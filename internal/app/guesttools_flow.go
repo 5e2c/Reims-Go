@@ -14,6 +14,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -239,13 +240,11 @@ func (a *App) AttachGuestTools(name string) error {
 	if err != nil {
 		return err
 	}
-	d, err := a.GetVMDetail(name)
+	d, release, err := startprep.LockMutableVM(a.baseCtx(), c, name)
 	if err != nil {
 		return err
 	}
-	if d.Directory == "" {
-		return fmt.Errorf("VM %s has no directory", name)
-	}
+	defer release()
 	srv, port, err := a.ensureGuestToolsBridge()
 	if err != nil {
 		return err
@@ -295,10 +294,11 @@ func (a *App) DetachGuestTools(name string) error {
 	if err != nil {
 		return err
 	}
-	d, err := a.GetVMDetail(name)
+	d, release, err := startprep.LockMutableVM(a.baseCtx(), c, name)
 	if err != nil {
 		return err
 	}
+	defer release()
 	stripped := reims.StripGuestToolsArgs(d.ExtraArgs)
 	ctx := context.Background()
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })

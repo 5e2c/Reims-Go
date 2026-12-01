@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -107,4 +108,17 @@ func (w LineWriter) Write(b []byte) (int, error) {
 		}
 	}
 	return len(b), nil
+}
+
+// CloseRequestEnv returns the environment variables that let a VM display
+// window delegate close confirmation back to this desktop client executable.
+func CloseRequestEnv(name string) []string {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	return []string{
+		"REIMS_GO_VM_CLOSE_EXE=" + executable,
+		"REIMS_GO_VM_CLOSE_NAME=" + name,
+	}
 }

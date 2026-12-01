@@ -7,16 +7,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/plugin"
 )
 
 type testDriver struct {
-	id                  string
-	vms                 []driver.VMInfo
-	starts, stops, sets int
-	storageCalls        []string
+	id                                     string
+	vms                                    []driver.VMInfo
+	starts, stops, sets                    int
+	suspends, resumes, discardSuspends     int
+	lastResumeEnv                          []string
+	storageCalls                           []string
 }
 
 func (d *testDriver) ID() string                                    { return d.id }
@@ -57,6 +60,30 @@ func (d *testDriver) Stop(context.Context, string, bool, io.Writer, io.Writer) e
 	return nil
 }
 func (d *testDriver) Delete(context.Context, string, bool, io.Writer, io.Writer) error { return nil }
+
+func (d *testDriver) Suspend(_ context.Context, req driver.SuspendRequest) (driver.SuspendResult, error) {
+	d.suspends++
+	if req.Progress != nil {
+		req.Progress(driver.SuspendProgress{Status: "completed", Total: 100})
+	}
+	return driver.SuspendResult{VMStateSize: 1024}, nil
+}
+
+func (d *testDriver) Resume(_ context.Context, req driver.ResumeRequest) (driver.StartResult, error) {
+	d.resumes++
+	d.lastResumeEnv = append([]string(nil), req.ExtraEnv...)
+	return driver.StartResult{
+		PostStart: []plugin.PostStartAction{{
+			Kind:   "qmp.watch_cold_reboot",
+			Params: map[string]any{"qmp_addr": "unix:/tmp/reboot.sock"},
+		}},
+	}, nil
+}
+
+func (d *testDriver) DiscardSuspend(_ context.Context, _ string) error {
+	d.discardSuspends++
+	return nil
+}
 
 func (d *testDriver) InvokeAction(_ context.Context, _ string, action string, _ map[string]any) (any, error) {
 	return action, nil
@@ -153,5 +180,76 @@ func TestVetoLeavesVMFilesUntouched(t *testing.T) {
 		if string(got) != string(before[name]) {
 			t.Fatalf("%s changed after veto", name)
 		}
+	}
+}
+
+func TestSuspendResumeDiscardRouting(t *testing.T) {
+	reg := plugin.NewRegistry(nil)
+	drv := &testDriver{id: "test.driver.macos", vms: []driver.VMInfo{{Name: "mac", DriverID: "test.driver.macos", Directory: t.TempDir(), State: "running"}}}
+	registerTestDriver(t, reg, drv)
+	type obs struct {
+		ev  string
+		qmp string
+	}
+	obsCh := make(chan obs, 4)
+	if err := reg.Register(plugin.PluginDef{
+		Manifest: plugin.Manifest{ID: "vendor.observer", Version: "1.0.0"}, Desired: true,
+		Activate: func(_ context.Context, sc *plugin.Scope) error {
+			for _, ev := range []string{plugin.EventVMBeforeStop, plugin.EventVMAfterStop, plugin.EventVMAfterStart} {
+				evName := ev
+				sc.Registry().Hooks().Subscribe(sc, plugin.HookRegistration{Event: evName, Handler: func(_ context.Context, payload any) (any, error) {
+					var qmpAddr string
+					if p, ok := payload.(plugin.VMEventPayload); ok {
+						qmpAddr = p.QMPAddr
+					}
+					obsCh <- obs{ev: evName, qmp: qmpAddr}
+					return nil, nil
+				}})
+			}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reg.Reconcile(context.Background())
+
+	svc := New(reg, driver.NewRouter(reg, nil), nil)
+	ref := driver.NewVMRef(drv.id, "mac")
+
+	gotProgress := false
+	res, err := svc.Suspend(context.Background(), ref, func(p driver.SuspendProgress) {
+		if p.Status == "completed" {
+			gotProgress = true
+		}
+	}, io.Discard, io.Discard)
+	if err != nil || res.VMStateSize != 1024 || !gotProgress || drv.suspends != 1 {
+		t.Fatalf("Suspend = %+v, err=%v, progress=%t, count=%d", res, err, gotProgress, drv.suspends)
+	}
+
+	startRes, err := svc.Resume(context.Background(), ref, []string{"K=V"}, io.Discard, io.Discard)
+	if err != nil || len(startRes.PostStart) != 1 || drv.resumes != 1 || len(drv.lastResumeEnv) != 1 || drv.lastResumeEnv[0] != "K=V" {
+		t.Fatalf("Resume = %+v, err=%v, count=%d, env=%v", startRes, err, drv.resumes, drv.lastResumeEnv)
+	}
+
+	if err := svc.DiscardSuspend(context.Background(), ref); err != nil || drv.discardSuspends != 1 {
+		t.Fatalf("DiscardSuspend err=%v, count=%d", err, drv.discardSuspends)
+	}
+
+	seen := map[string]bool{}
+	var seenQMP string
+	deadline := time.After(2 * time.Second)
+	for len(seen) < 3 {
+		select {
+		case o := <-obsCh:
+			seen[o.ev] = true
+			if o.qmp != "" {
+				seenQMP = o.qmp
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for observe events: got %v", seen)
+		}
+	}
+	if !seen[plugin.EventVMBeforeStop] || !seen[plugin.EventVMAfterStop] || !seen[plugin.EventVMAfterStart] || seenQMP != "unix:/tmp/reboot.sock" {
+		t.Fatalf("events=%v qmp=%q", seen, seenQMP)
 	}
 }

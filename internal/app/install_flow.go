@@ -113,10 +113,11 @@ func (a *App) enterRecoveryLegacy(name string) error {
 	if err != nil {
 		return err
 	}
-	d, err := a.GetVMDetail(name)
+	d, release, err := startprep.LockMutableVM(a.baseCtx(), c, name)
 	if err != nil {
 		return err
 	}
+	defer release()
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 
@@ -159,9 +160,22 @@ func (a *App) AttachInstaller(name, installerPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, err := a.GetVMDetail(name)
-	if err != nil {
-		return "", err
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	var d reims.VMDetail
+	if svc == nil {
+		var release func()
+		d, release, err = startprep.LockMutableVM(a.baseCtx(), c, name)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+	} else {
+		d, err = c.Show(a.baseCtx(), name)
+		if err != nil {
+			return "", err
+		}
 	}
 	path := strings.TrimSpace(installerPath)
 	if path == "" {
@@ -178,9 +192,6 @@ func (a *App) AttachInstaller(name, installerPath string) (string, error) {
 
 	base := filepath.Base(path)
 	a.emitVMLog(name, "Attaching installer image to "+name+": "+base)
-	a.mu.Lock()
-	svc := a.lifecycleSvc
-	a.mu.Unlock()
 	if svc != nil {
 		_, err = svc.InvokeAction(ctx, driver.NewVMRef("", name), "insert", map[string]any{"path": path})
 	} else {
@@ -318,10 +329,11 @@ func (a *App) finishInstallLegacy(name string) error {
 	if err != nil {
 		return err
 	}
-	d, err := a.GetVMDetail(name)
+	d, release, err := startprep.LockMutableVM(a.baseCtx(), c, name)
 	if err != nil {
 		return err
 	}
+	defer release()
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 
@@ -411,9 +423,22 @@ func (a *App) UpgradeDiskToNVMe(name string) error {
 	if err != nil {
 		return err
 	}
-	d, err := a.GetVMDetail(name)
-	if err != nil {
-		return err
+	a.mu.Lock()
+	svc := a.lifecycleSvc
+	a.mu.Unlock()
+	var d reims.VMDetail
+	if svc == nil {
+		var release func()
+		d, release, err = startprep.LockMutableVM(a.baseCtx(), c, name)
+		if err != nil {
+			return err
+		}
+		defer release()
+	} else {
+		d, err = c.Show(a.baseCtx(), name)
+		if err != nil {
+			return err
+		}
 	}
 	if d.HasInstaller {
 		return errors.New("exit recovery mode (eject installer) before switching disk controller")
@@ -424,9 +449,6 @@ func (a *App) UpgradeDiskToNVMe(name string) error {
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	ctx := context.Background()
 	a.emitVMLog(name, "Upgrading disk controller for "+name+" to NVMe...")
-	a.mu.Lock()
-	svc := a.lifecycleSvc
-	a.mu.Unlock()
 	if svc != nil {
 		_, err = svc.InvokeAction(ctx, driver.NewVMRef("", name), "upgrade_nvme", nil)
 	} else {
