@@ -3,8 +3,12 @@ import { registerBuiltinDomain } from '../runtime'
 
 export const settingsZh: Record<string, string> = {
   "aboutCommunity": "社区与支持",
+  "aboutCopyDiscord": "复制邀请链接",
   "aboutCopyQQGroup": "复制群号",
+  "aboutDiscord": "Discord 社区",
+  "aboutDiscordSub": "交流使用体验、硬件兼容反馈、Alpha 测试与插件开发",
   "aboutIssueSub": "遇到问题或有功能建议，在 GitHub 提交 Issue",
+  "aboutJoinDiscord": "加入服务器",
   "aboutJoinQQGroup": "加入群聊",
   "aboutLicensesOpenGitHub": "在 GitHub 查看",
   "aboutLicensesSub": "Apache-2.0 协议与第三方开源组件声明（离线可查）",
@@ -320,8 +324,12 @@ export const settingsZh: Record<string, string> = {
 
 export const settingsEn: Record<string, string> = {
   "aboutCommunity": "Community \u0026 support",
+  "aboutCopyDiscord": "Copy invite link",
   "aboutCopyQQGroup": "Copy group ID",
+  "aboutDiscord": "Discord community",
+  "aboutDiscordSub": "Chat with users, share hardware compatibility, test alphas and build plugins",
   "aboutIssueSub": "Report a problem or suggest a feature on GitHub",
+  "aboutJoinDiscord": "Join server",
   "aboutJoinQQGroup": "Join group",
   "aboutLicensesOpenGitHub": "View on GitHub",
   "aboutLicensesSub": "Apache-2.0 license and third-party notices (available offline)",

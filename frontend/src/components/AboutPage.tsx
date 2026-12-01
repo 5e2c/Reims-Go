@@ -11,6 +11,7 @@ import { api } from '../wails'
 import { REPO_URL } from './TitleMenus'
 import type { UpdatePhase } from './UpdateCapsule'
 
+const DISCORD_INVITE_URL = 'https://discord.gg/Tj682rW5rS'
 const QQ_GROUP_ID = '1136042744'
 
 export type AppUpdateChannel = 'stable' | 'alpha' | 'dev'
@@ -34,7 +35,7 @@ interface Props {
   onError: (title: string, e: unknown) => void
 }
 
-/** About page: version and updates, project links and the community group. */
+/** About page: version and updates, project links and community channels. */
 export const AboutPage: React.FC<Props> = ({
   locale, appVersion, appUpdateChannel, onAppUpdateChannel, appUpdate, onAppUpdate, updatePhase, updateTask, installing,
   onDownloadUpdate, onCancelUpdate, onInstallUpdate, onCopy, onError,
@@ -249,6 +250,25 @@ export const AboutPage: React.FC<Props> = ({
               </Button>
               <Button variant="ghost" icon={<ExternalLink size={14} aria-hidden="true" />} onClick={() => openURL(`${REPO_URL}/blob/main/NOTICE.md`)}>
                 {tr('openShort')}
+              </Button>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('aboutDiscord')}</div>
+              <div className="row-sub">{tr('aboutDiscordSub')}</div>
+            </div>
+            <div className="row-right">
+              {onCopy && (
+                <IconButton
+                  small
+                  label={tr('aboutCopyDiscord')}
+                  icon={<Copy size={14} aria-hidden="true" />}
+                  onClick={() => onCopy(DISCORD_INVITE_URL)}
+                />
+              )}
+              <Button icon={<ExternalLink size={14} aria-hidden="true" />} onClick={() => openURL(DISCORD_INVITE_URL)}>
+                {tr('aboutJoinDiscord')}
               </Button>
             </div>
           </div>
