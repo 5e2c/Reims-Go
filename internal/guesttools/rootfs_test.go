@@ -280,8 +280,8 @@ func TestListSharedFilesSkipsUnavailableEntries(t *testing.T) {
 			}
 		}
 		return statDAVEntry(root, name)
-	})
-	if err != nil || len(list) != 1 || list[0].rel != "visible.txt" || list[0].size != int64(len("contents")) {
+	}, false)
+	if err != nil || len(list) != 1 || list[0].name != "visible.txt" || list[0].info.Size() != int64(len("contents")) {
 		t.Fatalf("list = %+v, err = %v", list, err)
 	}
 }
