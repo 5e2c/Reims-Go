@@ -7,6 +7,7 @@ import {
   Archive,
   Camera,
   Check,
+  ChevronDown,
   ChevronRight,
   Code2,
   Copy,
@@ -125,6 +126,40 @@ interface Props {
 type Tone = '' | ' warn' | ' high'
 const meterTone = (pct: number, warn = 75, high = 90): Tone => (pct >= high ? ' high' : pct >= warn ? ' warn' : '')
 const clampPct = (v: number) => Math.min(100, Math.max(0, v))
+
+function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' | 'busyAction' | 'onAction'>) {
+  const [mode, setMode] = useState<'stop' | 'forceStop'>('stop')
+  const forced = mode === 'forceStop'
+  const variant = forced ? 'danger' : 'secondary'
+  const label = t(locale, 'shutdownMode')
+  const Icon = forced ? Power : Square
+
+  return (
+    <div className="shutdown-button" role="group" aria-label={label}>
+      <Button variant={variant} icon={<Icon size={13} aria-hidden="true" />} busy={busyAction === mode}
+        disabled={!!busyAction} onClick={() => onAction(mode)}>{t(locale, mode)}</Button>
+      <Menu.Root>
+        <Menu.Trigger asChild>
+          <Button variant={variant} disabled={!!busyAction} aria-label={label} title={label}>
+            <ChevronDown size={13} aria-hidden="true" />
+          </Button>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content className="menu" align="end" sideOffset={4} collisionPadding={8}>
+            <Menu.RadioGroup value={mode} onValueChange={(v) => setMode(v === 'forceStop' ? 'forceStop' : 'stop')}>
+              {(['stop', 'forceStop'] as const).map((action) => (
+                <Menu.RadioItem key={action} value={action} className={`menu-item menu-item-check${action === 'forceStop' ? ' danger' : ''}`}>
+                  <Menu.ItemIndicator className="menu-check"><Check size={13} /></Menu.ItemIndicator>
+                  {t(locale, action)}
+                </Menu.RadioItem>
+              ))}
+            </Menu.RadioGroup>
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
+  )
+}
 
 interface Spec {
   key: string
@@ -378,7 +413,7 @@ export const VMPage: React.FC<Props> = ({
             {tr('suspend')}
           </Button>
         )}
-        <Button icon={<Square size={12} aria-hidden="true" />} busy={busyAction === 'stop'} disabled={busy} onClick={() => onAction('stop')}>{tr('stop')}</Button>
+        <ShutdownButton key={name} locale={locale} busyAction={busyAction} onAction={onAction} />
       </>
     )
   } else if (state === 'broken') {

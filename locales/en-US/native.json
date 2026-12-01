@@ -1028,6 +1028,8 @@
     ]
   },
   "err.dataroot.busy_vms": "Stop all running virtual machines before switching the data folder",
+  "err.quit.stop_failed": "Could not shut down “{name}”. Quit canceled.",
+  "err.quit.timeout": "Shutdown timed out for “{name}”. Quit canceled.",
   "err.dataroot.busy_tasks": "Wait for active download or creation tasks to finish before switching the data folder",
   "font.script.zh_hant": "Traditional Chinese (繁體中文)",
   "font.script.zh_hans": "Simplified Chinese (简体中文)",

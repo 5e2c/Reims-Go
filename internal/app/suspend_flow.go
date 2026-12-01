@@ -89,6 +89,10 @@ func (a *App) SuspendVM(name string) error {
 
 // ResumeVM restores a suspended VM with its original media and devices.
 func (a *App) ResumeVM(name string) error {
+	if err := a.beginVMStart(); err != nil {
+		return err
+	}
+	defer a.vmStarts.Done()
 	prep, err := a.prep(name)
 	if err != nil {
 		return err
