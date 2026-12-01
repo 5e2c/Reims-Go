@@ -892,6 +892,31 @@ export namespace installer {
 
 }
 
+export namespace opencore {
+	
+	export class SMBIOSIdentity {
+	    model: string;
+	    serial: string;
+	    mlb: string;
+	    uuid: string;
+	    rom?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SMBIOSIdentity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.model = source["model"];
+	        this.serial = source["serial"];
+	        this.mlb = source["mlb"];
+	        this.uuid = source["uuid"];
+	        this.rom = source["rom"];
+	    }
+	}
+
+}
+
 export namespace plugin {
 	
 	export class CustomThemeScheme {
@@ -2437,7 +2462,7 @@ export namespace reims {
 	        this.guest_lang = source["guest_lang"];
 	        this.suspend_info = this.convertValues(source["suspend_info"], SuspendInfo);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
