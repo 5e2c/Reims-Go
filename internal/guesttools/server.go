@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/host"
 )
 
 const (
@@ -81,6 +82,7 @@ type VMConfig struct {
 	SharedDrives        []string             `json:"shared_drives,omitempty"`
 	DriveVolumes        map[string]string    `json:"drive_volumes,omitempty"`
 	SharedFolders       []SharedFolderConfig `json:"shared_folders,omitempty"`
+	GuestTimezone       string               `json:"guest_timezone,omitempty"`
 	// DriveRoots is a runtime-only test/platform override keyed by NormalizeDriveLetter.
 	// Persisted configuration stores drive letters only, never arbitrary host roots.
 	DriveRoots       map[string]string                          `json:"-"`
@@ -91,13 +93,16 @@ type VMConfig struct {
 
 // GuestStatus summarizes live Guest Tools connection and capability state.
 type GuestStatus struct {
-	KeymapActive bool      `json:"keymap_active"`
-	Connected    bool      `json:"connected"`
-	MountMode    string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
-	PreventSleep bool      `json:"prevent_sleep"`
-	SleepActive  bool      `json:"sleep_active"`
-	AgentVersion int       `json:"agent_version,omitempty"`
-	LastSeen     time.Time `json:"last_seen,omitempty"`
+	KeymapActive        bool      `json:"keymap_active"`
+	Connected           bool      `json:"connected"`
+	MountMode           string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
+	PreventSleep        bool      `json:"prevent_sleep"`
+	SleepActive         bool      `json:"sleep_active"`
+	AgentVersion        int       `json:"agent_version,omitempty"`
+	LastSeen            time.Time `json:"last_seen,omitempty"`
+	TimezoneApplied     string    `json:"timezone_applied,omitempty"`
+	TimezoneHelperReady bool      `json:"timezone_helper_ready,omitempty"`
+	TimezoneError       string    `json:"timezone_error,omitempty"`
 }
 
 // LoadOrCreateVMConfig loads an existing per-VM Guest Tools config or generates
@@ -215,6 +220,10 @@ type registeredVM struct {
 	sharedDir            string
 	sharedRoot           sharedRoot
 	preventSleep         bool
+	guestTimezone        string
+	timezoneApplied      string
+	timezoneHelperReady  bool
+	timezoneError        string
 	driveSharingEnabled  bool
 	sharedDriveRoots     map[string]string
 	driveVolumeGUIDs     map[string]string
@@ -508,6 +517,7 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	cur.sharedDir = cfg.SharedDir
 	cur.sharedRoot = root
 	cur.preventSleep = cfg.PreventSleep
+	cur.guestTimezone = cfg.GuestTimezone
 	cur.driveSharingEnabled = cfg.DriveSharingEnabled
 	cur.sharedDriveRoots = driveRoots
 	cur.driveVolumeGUIDs = cloneStringMap(cfg.DriveVolumes)
@@ -704,14 +714,22 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 		return GuestStatus{}
 	}
 	connected := !vm.lastSeen.IsZero() && time.Since(vm.lastSeen) <= maxAge
+	freshStatus := connected && time.Since(vm.lastStatus) <= maxAge
+	timezoneError := ""
+	if freshStatus {
+		timezoneError = vm.timezoneError
+	}
 	return GuestStatus{
-		KeymapActive: connected && vm.keymapCarrierEnabled && vm.keymapActive && time.Since(vm.lastStatus) <= maxAge,
-		Connected:    connected,
-		MountMode:    vm.mountMode,
-		PreventSleep: vm.preventSleep,
-		SleepActive:  connected && vm.sleepActive,
-		AgentVersion: vm.agentVersion,
-		LastSeen:     vm.lastSeen,
+		KeymapActive:        freshStatus && vm.keymapCarrierEnabled && vm.keymapActive,
+		Connected:           connected,
+		MountMode:           vm.mountMode,
+		PreventSleep:        vm.preventSleep,
+		SleepActive:         connected && vm.sleepActive,
+		AgentVersion:        vm.agentVersion,
+		LastSeen:            vm.lastSeen,
+		TimezoneApplied:     vm.timezoneApplied,
+		TimezoneHelperReady: freshStatus && vm.timezoneHelperReady,
+		TimezoneError:       timezoneError,
 	}
 }
 
@@ -767,6 +785,7 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 				sharedDir:            vm.sharedDir,
 				sharedRoot:           vm.sharedRoot,
 				preventSleep:         vm.preventSleep,
+				guestTimezone:        vm.guestTimezone,
 				driveSharingEnabled:  vm.driveSharingEnabled,
 				sharedDriveRoots:     cloneStringMap(vm.sharedDriveRoots),
 				driveVolumeGUIDs:     cloneStringMap(vm.driveVolumeGUIDs),
@@ -840,6 +859,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"vm":                     vm.name,
 		"keymap_carrier_enabled": vm.keymapCarrierEnabled,
 		"prevent_sleep":          vm.preventSleep,
+		"timezone":               effectiveTimezone(vm.guestTimezone),
 		"webdav_path":            "/dav/" + vm.name + "/",
 		"shared_drives":          enabledDriveLetters(vm),
 		"shared_folders_count":   len(vm.resolvedFolders),
@@ -861,10 +881,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		KeymapActive bool   `json:"keymap_active"`
-		MountMode    string `json:"mount_mode"`
-		SleepActive  bool   `json:"sleep_active"`
-		AgentVersion int    `json:"agent_version"`
+		KeymapActive        bool   `json:"keymap_active"`
+		MountMode           string `json:"mount_mode"`
+		SleepActive         bool   `json:"sleep_active"`
+		AgentVersion        int    `json:"agent_version"`
+		TimezoneApplied     string `json:"timezone_applied"`
+		TimezoneHelperReady bool   `json:"timezone_helper_ready"`
+		TimezoneError       string `json:"timezone_error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
@@ -873,6 +896,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	mode := strings.ToLower(strings.TrimSpace(req.MountMode))
 	if mode != "webdav" && mode != "sync" {
 		mode = ""
+	}
+	if !host.ValidateIANATimezone(req.TimezoneApplied) {
+		req.TimezoneApplied = ""
 	}
 	s.mu.Lock()
 	var notify func(string)
@@ -888,6 +914,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			cur.mountMode = mode
 		}
 		cur.sleepActive = req.SleepActive
+		cur.timezoneApplied = req.TimezoneApplied
+		cur.timezoneHelperReady = req.TimezoneHelperReady
+		cur.timezoneError = req.TimezoneError
 		if req.AgentVersion > 0 {
 			cur.agentVersion = req.AgentVersion
 		}
