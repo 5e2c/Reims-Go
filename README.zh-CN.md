@@ -28,7 +28,7 @@
   <a href="https://github.com/Nwflower/Reims-Go/releases/latest"><strong>下载</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#常见问题">常见问题</a> ·
-  <a href="./docs/roadmap.md">路线图</a> ·
+  <a href="./CHANGELOG.md">更新日志</a> ·
   <a href="#社区">社区</a>
 </p>
 
@@ -88,14 +88,14 @@ macOS 的 Metal 图形经 Vulkan 交给 Windows 独显执行。
 
 ## 快速开始
 
-**环境要求**：Windows 10 / 11（64 位）并在 BIOS 开启虚拟化，支持 Vulkan 的独显（推荐 NVIDIA RTX），16 GB 以上内存，150 GB 以上磁盘空间（最好不放在系统盘）。
+运行环境需要 64 位 Windows 10 或 11（在 BIOS 中开启虚拟化）、支持 Vulkan 的独立显卡（推荐 NVIDIA RTX）、16 GB 以上内存以及 150 GB 以上非系统盘可用空间。
 
-从 [Releases](https://github.com/Nwflower/Reims-Go/releases/latest) 下载 exe，双击运行：
+从 [Releases](https://github.com/Nwflower/Reims-Go/releases/latest) 下载可执行文件并双击运行。
 
-1. **初始化**：按引导选数据目录、检查电脑、安装运行时；虚拟化没开的话可以一键开启，之后重启 Windows。
-2. **新建虚拟机**：点侧边栏的 **+**，安装来源选「离线安装包」。
-3. **安装 macOS**：启动虚拟机，在恢复终端里点键盘图标开始安装，看到「设置助理」后点「退出恢复模式」。
-4. **安装 Guest Tools**：在虚拟机页 Guest Tools 一行点「安装…」，再到 macOS 终端运行页面给出的命令。
+1. 首次启动按引导选择数据目录、检查电脑环境并安装运行时；若未开启系统虚拟化，可一键开启后重启 Windows。
+2. 点击侧边栏的新建按钮，安装来源选择「离线安装包」。
+3. 启动虚拟机，在恢复终端点击键盘图标自动开始安装，看到「设置助理」后点击「退出恢复模式」。
+4. 在虚拟机页 Guest Tools 一行点击「安装…」，再到 macOS 终端运行页面给出的命令。
 
 <details>
 <summary>命令行</summary>
@@ -141,7 +141,7 @@ macOS 许可协议只允许在 Apple 硬件上虚拟化，请勿用于学习与�
 <summary><b>exe 被 Windows 拦截怎么办？</b></summary>
 <br>
 
-程序暂未签名，点「更多信息」→「仍要运行」即可。
+程序暂未代码签名，点击「更多信息」再点「仍要运行」即可，也可对照发布页的 `SHA256SUMS.txt` 校验文件。
 
 </details>
 
@@ -167,19 +167,19 @@ macOS 许可协议只允许在 Apple 硬件上虚拟化，请勿用于学习与�
 
 ## 社区
 
-- **Discord**：[加入服务器](https://discord.gg/Tj682rW5rS)，中英双语交流、排障与硬件实测
-- **QQ 交流群**：[1136042744](https://qm.qq.com/q/TBmRJlVbSo)
-- **GitHub 项目组**：[`reims-go`](https://github.com/reims-go)，维护官方插件市场
+- 欢迎加入 [Discord 服务器](https://discord.gg/Tj682rW5rS) 参与中英双语交流、排障与硬件实测。
+- 中文用户可加入 QQ 交流群 [1136042744](https://qm.qq.com/q/TBmRJlVbSo)。
+- 官方插件市场由 [`reims-go`](https://github.com/reims-go) GitHub 组织维护。
 
 问题反馈请提交到 [Issues](https://github.com/Nwflower/Reims-Go/issues)，附上 `reims-go doctor` 的输出。
 
 ## 许可与致谢
 
-Reims-Go 采用 [Apache-2.0](./LICENSE) 协议。
+Reims-Go 采用 [Apache-2.0](./LICENSE) 协议，按「现状」提供。运行时组件的许可证声明见 [`NOTICE.md`](./NOTICE.md)。
 
 感谢 [reims-vgpu](https://github.com/steelbrain/reims-vgpu)、[QEMU](https://www.qemu.org/)、[OpenCore](https://github.com/acidanthera/OpenCorePkg) 和 [Wails](https://wails.io/) 等项目。
 
-友情链接：[LINUX DO](https://linux.do/)，新的理想型社区。
+欢迎访问社区友链 [LINUX DO](https://linux.do/)。
 
 ## Star History
 
@@ -193,4 +193,4 @@ Reims-Go 采用 [Apache-2.0](./LICENSE) 协议。
 
 <br />
 
-<p align="center"><sub>Reims-Go 与 Apple Inc. 无隶属关系。macOS 是 Apple Inc. 的注册商标。</sub></p>
+<p align="center"><sub>Reims-Go 与 Apple Inc. 及上游 reims-vgpu 项目均无隶属关系。macOS 是 Apple Inc. 的注册商标。</sub></p>

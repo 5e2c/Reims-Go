@@ -28,7 +28,7 @@
   <a href="https://github.com/Nwflower/Reims-Go/releases/latest"><strong>Download</strong></a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#faq">FAQ</a> ·
-  <a href="./docs/roadmap.md">Roadmap</a> ·
+  <a href="./CHANGELOG.md">Changelog</a> ·
   <a href="#community">Community</a>
 </p>
 
@@ -88,14 +88,14 @@ There are also one-click restore points, instant VM clones, a tray mode and a co
 
 ## Quick Start
 
-**Requirements**: Windows 10 / 11 (64-bit) with virtualization enabled in BIOS, a Vulkan-capable discrete GPU (NVIDIA RTX recommended), 16 GB of RAM or more, and 150 GB of free disk space (ideally not on the system drive).
+Reims-Go requires 64-bit Windows 10 or 11 with virtualization enabled in BIOS, a Vulkan-capable discrete GPU (NVIDIA RTX recommended), at least 16 GB of RAM, and at least 150 GB of free disk space outside the system drive.
 
-Download the exe from [Releases](https://github.com/Nwflower/Reims-Go/releases/latest) and double-click it:
+Download the executable from [Releases](https://github.com/Nwflower/Reims-Go/releases/latest) and double-click it.
 
-1. **First launch**: pick a data folder, check your PC and install the runtime; if virtualization is off, turn it on in one click and restart Windows.
-2. **Create a VM**: click **+** in the sidebar and choose **Offline installer**.
-3. **Install macOS**: start the VM, click the keyboard icon in Recovery Terminal to start installing, and click **Exit recovery mode** once Setup Assistant appears.
-4. **Install Guest Tools**: click **Install…** on the Guest Tools row of the VM page, then run the command it shows in macOS Terminal.
+1. Pick a data folder, check your PC, and install the runtime on first launch; if Windows virtualization is off, turn it on in one click and restart Windows.
+2. Click **+** in the sidebar and choose **Offline installer** as the source.
+3. Start the VM, click the keyboard icon in Recovery Terminal to start installing, and click **Exit recovery mode** once Setup Assistant appears.
+4. Click **Install…** on the Guest Tools row of the VM page, then run the displayed command in macOS Terminal.
 
 <details>
 <summary>Command line</summary>
@@ -125,7 +125,7 @@ With Go 1.26+, Node.js 22, pnpm 10 and the [Wails CLI](https://wails.io/docs/get
 <summary><b>Is it legal to run macOS on a non-Apple PC?</b></summary>
 <br>
 
-The macOS license only permits virtualization on Apple hardware, so assess it yourself. Reims-Go distributes no Apple files; installers are downloaded from Apple by your own machine.
+The macOS license only permits virtualization on Apple hardware; do not use it beyond personal study and research. Reims-Go distributes no Apple files, and installers are downloaded directly from Apple by your own machine.
 
 </details>
 
@@ -133,7 +133,7 @@ The macOS license only permits virtualization on Apple hardware, so assess it yo
 <summary><b>Does it work with AMD GPUs or integrated graphics?</b></summary>
 <br>
 
-Not yet verified. If acceleration doesn't work, switch graphics to VMware SVGA in the VM settings: it works, just without acceleration.
+Not yet verified. If acceleration fails, switch graphics to VMware SVGA in the VM settings to boot without GPU acceleration.
 
 </details>
 
@@ -167,17 +167,17 @@ Install themes, language packs, VM templates and more from the app's **Plugins**
 
 ## Community
 
-- **Discord**: [join the server](https://discord.gg/Tj682rW5rS) for English and Chinese chat, troubleshooting and hardware reports
-- **QQ Group**: [1136042744](https://qm.qq.com/q/TBmRJlVbSo)
-- **GitHub organization**: [`reims-go`](https://github.com/reims-go), home of the official plugin market
+- Join the [Discord server](https://discord.gg/Tj682rW5rS) for English and Chinese discussion, troubleshooting, and hardware reports.
+- Join QQ Group [1136042744](https://qm.qq.com/q/TBmRJlVbSo) for Chinese community chat.
+- Browse the [`reims-go`](https://github.com/reims-go) GitHub organization for the official plugin market.
 
 Report bugs in [Issues](https://github.com/Nwflower/Reims-Go/issues) with the output of `reims-go doctor`.
 
 ## License and Acknowledgements
 
-Reims-Go is licensed under [Apache-2.0](./LICENSE) and provided "as is". Runtime component licenses are in [`NOTICE.md`](./NOTICE.md). Thanks to [reims-vgpu](https://github.com/steelbrain/reims-vgpu), [QEMU](https://www.qemu.org/), [OpenCore](https://github.com/acidanthera/OpenCorePkg) and [Wails](https://wails.io/).
+Reims-Go is licensed under [Apache-2.0](./LICENSE) and provided "as is". Runtime component licenses are listed in [`NOTICE.md`](./NOTICE.md). Thanks to [reims-vgpu](https://github.com/steelbrain/reims-vgpu), [QEMU](https://www.qemu.org/), [OpenCore](https://github.com/acidanthera/OpenCorePkg), and [Wails](https://wails.io/).
 
-Links: [LINUX DO](https://linux.do/), a community forum.
+Community link to [LINUX DO](https://linux.do/).
 
 ## Star History
 
