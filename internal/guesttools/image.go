@@ -25,9 +25,18 @@ const (
 //go:embed file_sync.sh
 var guestFileSync string
 
+//go:embed dns-proxy.pl
+var guestDNSProxy []byte
+
+//go:embed Apply-Host-DNS.command
+var guestApplyHostDNS []byte
+
+//go:embed Disable-Host-DNS.command
+var guestDisableHostDNS []byte
+
 // BuildToolsDiskImage creates a read-only HFS+ disk image ("REIMSTOOLS")
 // containing the per-VM Bearer token config, the POSIX guest agent script, and
-// installation, pmset, and timezone helper scripts.
+// installation, pmset, DNS, and timezone scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
@@ -82,6 +91,23 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 			Size: int64(len(guestApplyTimezone)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(guestApplyTimezone)), nil },
 		},
+	}
+	for _, script := range []struct {
+		name string
+		data []byte
+	}{
+		{"dns-proxy.pl", guestDNSProxy},
+		{"Apply-Host-DNS.command", guestApplyHostDNS},
+		{"Disable-Host-DNS.command", guestDisableHostDNS},
+	} {
+		// The Windows checkout may have CRLF line endings.
+		data := bytes.ReplaceAll(script.data, []byte("\r\n"), []byte("\n"))
+		files = append(files, installer.HFSFile{
+			Name: script.name,
+			Mode: 0o100755,
+			Size: int64(len(data)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil },
+		})
 	}
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
@@ -449,11 +475,25 @@ apply_host_config() {
 
 report_status() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
+    host_dns_active=false
+    host_dns_config_stale=false
+    dns_plist=/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist
+    if [ -f "$dns_plist" ]; then
+        if launchctl print system/com.reimsgo.dns-proxy 2>/dev/null | grep -q 'state = running'; then
+            host_dns_active=true
+        fi
+        dns_port=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:REIMS_HOST_PORT' "$dns_plist" 2>/dev/null || true)
+        dns_token_sha=$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:REIMS_TOKEN_SHA256' "$dns_plist" 2>/dev/null || true)
+        cur_token_sha=$(printf '%s' "$REIMS_TOKEN" | /usr/bin/shasum -a 256 2>/dev/null | awk '{print $1}' || true)
+        if [ "$host_dns_active" != true ] || [ "$dns_port" != "$REIMS_HOST_PORT" ] || [ "$dns_token_sha" != "$cur_token_sha" ]; then
+            host_dns_config_stale=true
+        fi
+    fi
     timezone_applied=$(current_timezone)
     curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"keymap_active\":$keymap_active,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\"}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"keymap_active\":$keymap_active,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -804,7 +844,7 @@ fi
 `)
 }
 
-// GuestUninstallScript cleanly removes the LaunchAgent while preserving user files.
+// GuestUninstallScript removes Guest Tools and restores DNS while preserving user files.
 func GuestUninstallScript() []byte {
 	return []byte(`#!/bin/sh
 set -e
@@ -820,6 +860,18 @@ DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 FOLDER_MOUNT_ROOT="$HOME/ReimsSharedFolders"
 FOLDER_MODE_DIR="$APP_DIR/folder_modes"
 FOLDER_DESKTOP_LINK="$HOME/Desktop/ReimsSharedFolders"
+DNS_PLIST=/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist
+DNS_DIR=/private/etc/reims-host-dns
+if [ -f "$DNS_PLIST" ] || [ -f "$DNS_DIR/dns-proxy.previous-dns" ]; then
+    DNS_DISABLE="$DNS_DIR/Disable-Host-DNS.command"
+    if [ ! -x "$DNS_DISABLE" ]; then
+        DNS_DISABLE=/Volumes/REIMSTOOLS/Disable-Host-DNS.command
+    fi
+    if [ ! -x "$DNS_DISABLE" ] || ! "$DNS_DISABLE"; then
+        echo "Could not disable Host DNS. If needed, attach REIMSTOOLS, then retry uninstalling and approve the administrator prompt." >&2
+        exit 1
+    fi
+fi
 [ ! -f "$CONF" ] || . "$CONF"
 ` + guestURLencode + folderMountHelpers + shareUnmountScript + `
 uid=$(id -u)

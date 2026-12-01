@@ -617,7 +617,7 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 	defer f.Close()
 	for _, file := range []struct{ name, content string }{
 		{"config", "REIMS_VM='macos-tahoe'\n"},
-		{"guest-tools.sh", `\"agent_version\":11,`},
+		{"guest-tools.sh", fmt.Sprintf(`\"agent_version\":%d,`, CurrentAgentVersion)},
 		{"Install-Reims-Tools.command", "Apply-Timezone.command"},
 		{"Uninstall-Reims-Tools.command", guestTimezoneSudoers},
 		{"Apply-Prevent-Sleep-pmset.command", ""},
@@ -634,6 +634,23 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 		}
 		if file.name == "config" && strings.Contains(string(data), "REIMS_TIMEZONE=") {
 			t.Error("tools image config contains a build-time timezone")
+		}
+	}
+	for name, script := range map[string][]byte{
+		"dns-proxy.pl":             guestDNSProxy,
+		"Apply-Host-DNS.command":   guestApplyHostDNS,
+		"Disable-Host-DNS.command": guestDisableHostDNS,
+	} {
+		offset, size, err := installer.FindFileInHFSPlusImage(f, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, size)
+		if _, err := f.ReadAt(got, offset); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, bytes.ReplaceAll(script, []byte("\r\n"), []byte("\n"))) {
+			t.Fatalf("unexpected content in %s on REIMSTOOLS", name)
 		}
 	}
 
@@ -662,6 +679,8 @@ func TestBuildToolsDiskImageAndScriptSyntax(t *testing.T) {
 		"Install-Reims-Tools.command":       GuestInstallScript(),
 		"Uninstall-Reims-Tools.command":     GuestUninstallScript(),
 		"Apply-Prevent-Sleep-pmset.command": GuestPmsetScript(),
+		"Apply-Host-DNS.command":            guestApplyHostDNS,
+		"Disable-Host-DNS.command":          guestDisableHostDNS,
 		"set-timezone.sh":                   []byte(guestTimezoneHelper),
 		"Apply-Timezone.command":            []byte(guestApplyTimezone),
 		"apply-timezone-root.sh":            []byte(rootScript),

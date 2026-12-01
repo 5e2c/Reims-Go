@@ -10,6 +10,7 @@ import {installer} from '../models';
 import {http} from '../models';
 import {dataroot} from '../models';
 import {opencore} from '../models';
+import {guesttools} from '../models';
 
 export function AddVMSharedFolder(arg1:string,arg2:string):Promise<app.SharedFolderSettings>;
 
@@ -120,6 +121,10 @@ export function ForceQuitApp():Promise<void>;
 export function GenerateVMSMBIOS(arg1:string):Promise<opencore.SMBIOSIdentity>;
 
 export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
+
+export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSStatus>;
+
+export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;
 
@@ -283,6 +288,10 @@ export function SetDataRoot(arg1:string):Promise<void>;
 
 export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 
+export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetHostDNSConfig(arg1:guesttools.HostDNSConfig):Promise<void>;
+
 export function SetLocale(arg1:string):Promise<void>;
 
 export function SetMinimizeToTray(arg1:boolean):Promise<void>;
@@ -332,6 +341,8 @@ export function SuggestLanguagePack():Promise<plugin.MarketCatalogItem>;
 export function SuspendVM(arg1:string):Promise<void>;
 
 export function SuspendVMWithDriver(arg1:string,arg2:string):Promise<void>;
+
+export function TestHostDNS(arg1:guesttools.HostDNSConfig):Promise<guesttools.HostDNSTestResult>;
 
 export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 

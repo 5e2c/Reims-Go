@@ -141,14 +141,16 @@ func TestNestedVirtFollowsTheVMSwitch(t *testing.T) {
 	if on.ExtraArgs != user+" "+owned {
 		t.Fatalf("launch args with the switch on = %q", on.ExtraArgs)
 	}
-	if got := plugin.UserExtraArgs(on.ExtraArgs, ledger); got != user {
+	// reims-ctl 3731afd-p3 quotes the property when returning extra args.
+	readback := user + " -global 'driver=x86_64-cpu,property=vmx,value=on'"
+	if got := plugin.UserExtraArgs(readback, ledger); got != user {
 		t.Fatalf("what is left to the VM's own arguments = %q", got)
 	}
 
 	if err := vmstart.SaveVMNestedVirt(dir, vmstart.VMNestedVirtConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	off := plugin.ReconcileStartIntentsForDriver(on.ExtraArgs, ledger, active, owner, []plugin.StartIntent{prepare("", rep)})
+	off := plugin.ReconcileStartIntentsForDriver(readback, ledger, active, owner, []plugin.StartIntent{prepare("", rep)})
 	if off.ExtraArgs != user {
 		t.Fatalf("launch args after switching off = %q", off.ExtraArgs)
 	}

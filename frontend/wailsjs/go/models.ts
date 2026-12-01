@@ -246,6 +246,25 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class GuestToolsHostDNSStatus {
+	    host_dns_enabled: boolean;
+	    host_dns_active: boolean;
+	    host_dns_reported: boolean;
+	    host_dns_config_stale: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new GuestToolsHostDNSStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host_dns_enabled = source["host_dns_enabled"];
+	        this.host_dns_active = source["host_dns_active"];
+	        this.host_dns_reported = source["host_dns_reported"];
+	        this.host_dns_config_stale = source["host_dns_config_stale"];
+	    }
+	}
+
 	export class LicenseTexts {
 	    license: string;
 	    notice: string;
@@ -654,6 +673,8 @@ export namespace config {
 	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
 	    sync_host_memory_smbios?: boolean;
+	    host_dns_mode?: string;
+	    host_dns_doh_url?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -670,6 +691,8 @@ export namespace config {
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
+	        this.host_dns_mode = source["host_dns_mode"];
+	        this.host_dns_doh_url = source["host_dns_doh_url"];
 	    }
 	}
 
@@ -888,6 +911,38 @@ export namespace driver {
 }
 
 export namespace guesttools {
+	export class HostDNSConfig {
+	    mode: string;
+	    doh_url: string;
+
+	    static createFrom(source: any = {}) {
+	        return new HostDNSConfig(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.doh_url = source["doh_url"];
+	    }
+	}
+
+	export class HostDNSTestResult {
+	    domain: string;
+	    addresses: string[];
+	    elapsed_ms: number;
+
+	    static createFrom(source: any = {}) {
+	        return new HostDNSTestResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.domain = source["domain"];
+	        this.addresses = source["addresses"];
+	        this.elapsed_ms = source["elapsed_ms"];
+	    }
+	}
+
 	export class GuestStatus {
 		keymap_active: boolean;
 		connected: boolean;
@@ -899,6 +954,10 @@ export namespace guesttools {
 		timezone_applied?: string;
 		timezone_helper_ready?: boolean;
 		timezone_error?: string;
+		host_dns_enabled: boolean;
+		host_dns_active: boolean;
+		host_dns_reported: boolean;
+		host_dns_config_stale: boolean;
 
 		static createFrom(source: any = {}) {
 			return new GuestStatus(source);
@@ -916,6 +975,10 @@ export namespace guesttools {
 			this.timezone_applied = source?.timezone_applied;
 			this.timezone_helper_ready = source?.timezone_helper_ready;
 			this.timezone_error = source?.timezone_error;
+			this.host_dns_enabled = source?.host_dns_enabled;
+			this.host_dns_active = source?.host_dns_active;
+			this.host_dns_reported = source?.host_dns_reported;
+			this.host_dns_config_stale = source?.host_dns_config_stale;
 		}
 	}
 }
