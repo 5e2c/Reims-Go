@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/macos/installer"
@@ -35,7 +36,7 @@ var guestDisableHostDNS []byte
 
 // BuildToolsDiskImage creates a read-only HFS+ disk image ("REIMSTOOLS")
 // containing the per-VM Bearer token config, the POSIX guest agent script, and
-// install/uninstall/pmset/DNS helper scripts.
+// installation, pmset, DNS, and timezone scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
@@ -78,6 +79,18 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 			Size: int64(len(pmsetBytes)),
 			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(pmsetBytes)), nil },
 		},
+		{
+			Name: "set-timezone.sh",
+			Mode: 0o100755,
+			Size: int64(len(guestTimezoneHelper)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(guestTimezoneHelper)), nil },
+		},
+		{
+			Name: "Apply-Timezone.command",
+			Mode: 0o100755,
+			Size: int64(len(guestApplyTimezone)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(guestApplyTimezone)), nil },
+		},
 	}
 	for _, script := range []struct {
 		name string
@@ -101,10 +114,10 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 
 // GuestAgentScript returns the stock-macOS POSIX shell daemon handling
 // clipboard sync, WebDAV and fallback folder shares, read-only host drive
-// mounts, and caffeinate prevent-sleep.
+// mounts, caffeinate prevent-sleep, and timezone sync.
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools agent: clipboard, WebDAV shares, read-only Windows drives, prevent-sleep.
+# Reims Guest Tools agent: clipboard, WebDAV shares, read-only Windows drives, prevent-sleep, timezone sync.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -132,7 +145,7 @@ CAFFEINATE_PID=""
 TEXT_INPUT_PID=""
 keymap_active="false"
 keymap_applied="false"
-` + guestKeymapCarrier + `
+` + guestKeymapCarrier + guestTimezoneAgent + guestTimezoneConfig + `
 
 cleanup() {
     if [ "$keymap_applied" = "true" ]; then
@@ -433,6 +446,7 @@ apply_host_config() {
     folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
     sync_folder_mounts "${folders_count:-0}"
     sync_keymap_carrier "$cfg_json"
+    sync_timezone "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"clipboard_enabled"[[:space:]]*:[[:space:]]*false'; then
         clip_enabled="0"
     else
@@ -475,10 +489,11 @@ report_status() {
             host_dns_config_stale=true
         fi
     fi
+    timezone_applied=$(current_timezone)
     curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":10,\"keymap_active\":$keymap_active,\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale}" \
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"keymap_active\":$keymap_active,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale}" \
         "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
 }
 
@@ -811,6 +826,21 @@ if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/pi
 else
     echo "Reims Guest Tools installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
+` + guestTimezoneSelection + `
+if [ -t 0 ]; then
+    if tz=$(requested_timezone) && [ -n "$tz" ]; then
+        printf 'Apply timezone %s and enable future sync with sudo? [y/N] ' "$tz"
+        if read -r answer; then
+            case "$answer" in
+                y|Y|yes|YES)
+                    if ! /bin/sh "$SRC/Apply-Timezone.command" "$tz"; then
+                        echo "Timezone setup failed. You can retry with $SRC/Apply-Timezone.command." >&2
+                    fi
+                    ;;
+            esac
+        fi
+    fi
+fi
 `)
 }
 
@@ -818,6 +848,10 @@ fi
 func GuestUninstallScript() []byte {
 	return []byte(`#!/bin/sh
 set -e
+case "$#:$*" in
+    0:|1:--user-only) ;;
+    *) echo "Usage: Uninstall-Reims-Tools.command [--user-only]" >&2; exit 1 ;;
+esac
 APP_DIR="$HOME/Library/Application Support/ReimsGuestTools"
 CONF="$APP_DIR/config"
 PLIST="$HOME/Library/LaunchAgents/com.reimsgo.guest-tools.plist"
@@ -853,6 +887,7 @@ if owns_folder_link; then
 fi
 rm -f "$PLIST"
 rm -rf "$APP_DIR"
+` + guestTimezoneUninstall + `
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
 `)
 }

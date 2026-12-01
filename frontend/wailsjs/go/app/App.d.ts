@@ -174,6 +174,10 @@ export function GetVMThumbnail(arg1:string):Promise<app.VMThumbnail>;
 
 export function GetVMThumbnailWithDriver(arg1:string,arg2:string):Promise<app.VMThumbnail>;
 
+export function GetVMTimezone(arg1:string):Promise<app.VMTimezoneStatus>;
+
+export function GetVMTimezoneWithDriver(arg1:string,arg2:string):Promise<app.VMTimezoneStatus>;
+
 export function InspectPluginArchive(arg1:string):Promise<plugin.ScanReport>;
 
 export function InstallAppUpdate():Promise<void>;
@@ -315,6 +319,10 @@ export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
 export function SetVMSSHUserWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SetVMSharedFolderMode(arg1:string,arg2:string,arg3:string):Promise<app.SharedFolderSettings>;
+
+export function SetVMTimezone(arg1:string,arg2:string):Promise<app.VMTimezoneStatus>;
+
+export function SetVMTimezoneWithDriver(arg1:string,arg2:string,arg3:string):Promise<app.VMTimezoneStatus>;
 
 export function ShowMainWindow():Promise<void>;
 

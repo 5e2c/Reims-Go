@@ -1,5 +1,38 @@
 export namespace app {
 
+	export class VMTimezoneStatus {
+		mode: string;
+		timezone: string;
+		host_timezone: string;
+		effective_timezone: string;
+		guest_applied: string;
+		timezone_error: string;
+		helper_ready: boolean;
+		guest_connected: boolean;
+		guest_agent_version: number;
+		required_agent_version: number;
+		running: boolean;
+
+		static createFrom(source: any = {}) {
+			return new VMTimezoneStatus(source);
+		}
+
+		constructor(source: any = {}) {
+			if (typeof source === "string") source = JSON.parse(source);
+			this.mode = source?.mode;
+			this.timezone = source?.timezone;
+			this.host_timezone = source?.host_timezone;
+			this.effective_timezone = source?.effective_timezone;
+			this.guest_applied = source?.guest_applied;
+			this.timezone_error = source?.timezone_error;
+			this.helper_ready = source?.helper_ready;
+			this.guest_connected = source?.guest_connected;
+			this.guest_agent_version = source?.guest_agent_version;
+			this.required_agent_version = source?.required_agent_version;
+			this.running = source?.running;
+		}
+	}
+
 	export class VMKeymapUpdate {
 		preset: string;
 		bindings: Record<string, string>;
@@ -909,6 +942,45 @@ export namespace guesttools {
 	        this.elapsed_ms = source["elapsed_ms"];
 	    }
 	}
+
+	export class GuestStatus {
+		keymap_active: boolean;
+		connected: boolean;
+		mount_mode?: string;
+		prevent_sleep: boolean;
+		sleep_active: boolean;
+		agent_version?: number;
+		last_seen?: string;
+		timezone_applied?: string;
+		timezone_helper_ready?: boolean;
+		timezone_error?: string;
+		host_dns_enabled: boolean;
+		host_dns_active: boolean;
+		host_dns_reported: boolean;
+		host_dns_config_stale: boolean;
+
+		static createFrom(source: any = {}) {
+			return new GuestStatus(source);
+		}
+
+		constructor(source: any = {}) {
+			if (typeof source === "string") source = JSON.parse(source);
+			this.keymap_active = source?.keymap_active;
+			this.connected = source?.connected;
+			this.mount_mode = source?.mount_mode;
+			this.prevent_sleep = source?.prevent_sleep;
+			this.sleep_active = source?.sleep_active;
+			this.agent_version = source?.agent_version;
+			this.last_seen = source?.last_seen;
+			this.timezone_applied = source?.timezone_applied;
+			this.timezone_helper_ready = source?.timezone_helper_ready;
+			this.timezone_error = source?.timezone_error;
+			this.host_dns_enabled = source?.host_dns_enabled;
+			this.host_dns_active = source?.host_dns_active;
+			this.host_dns_reported = source?.host_dns_reported;
+			this.host_dns_config_stale = source?.host_dns_config_stale;
+		}
+	}
 }
 
 export namespace host {
@@ -1104,6 +1176,7 @@ export namespace host {
 	export class Report {
 	    os: string;
 	    arch: string;
+	    timezone?: string;
 	    logical_cpus: number;
 	    physical_cores: number;
 	    has_hybrid_cores: boolean;
@@ -1153,6 +1226,7 @@ export namespace host {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.os = source["os"];
 	        this.arch = source["arch"];
+	        this.timezone = source["timezone"];
 	        this.logical_cpus = source["logical_cpus"];
 	        this.physical_cores = source["physical_cores"];
 	        this.has_hybrid_cores = source["has_hybrid_cores"];

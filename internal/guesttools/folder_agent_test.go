@@ -43,14 +43,15 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 		"/Volumes/REIMSTOOLS/Disable-Host-DNS.command", "$PWD/media/Disable-Host-DNS.command",
 	)
 	uninstall = dnsPaths.Replace(uninstall)
-	if CurrentAgentVersion != KeymapAgentVersion {
-		t.Fatalf("CurrentAgentVersion = %d, want keymap version %d", CurrentAgentVersion, KeymapAgentVersion)
+	if CurrentAgentVersion != HostDNSAgentVersion {
+		t.Fatalf("CurrentAgentVersion = %d, want Host DNS version %d", CurrentAgentVersion, HostDNSAgentVersion)
 	}
 	versionMarker := `"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,`
 	if !strings.Contains(agent, versionMarker) || !strings.Contains(install, "Reims Guest Tools installed") {
 		t.Fatal("Guest Tools scripts do not advertise the current agent version")
 	}
-	mounts := scriptSection(t, agent, "urlencode() {", "\nhash_file() {") +
+	mounts := guestTimezoneAgent + guestTimezoneConfig +
+		scriptSection(t, agent, "urlencode() {", "\nhash_file() {") +
 		scriptSection(t, agent, "\ndrive_mount_failures=", "\nreport_status() {")
 	t.Run("reconcile", func(t *testing.T) {
 		run(t, folderShellFixture+mounts+folderReconcileChecks, "-s")
@@ -64,7 +65,7 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 	for _, name := range []string{"owned", "user_file", "user_link"} {
 		t.Run("uninstall_"+name, func(t *testing.T) {
 			run(t, folderShellFixture+folderUninstallSetup+
-				"\nrun_uninstall() {\n"+uninstall+"\n}\nrun_uninstall\n"+folderUninstallChecks, "-s", "--", name)
+				"\nrun_uninstall() {\n"+uninstall+"\n}\nrun_uninstall --user-only\n"+folderUninstallChecks, "-s", "--", name)
 		})
 	}
 	t.Run("uninstall_busy", func(t *testing.T) {
@@ -140,7 +141,7 @@ curl() {
         shift
     done
     case "$1" in
-        */v1/config) printf '{"shared_folders_count":%s,"shared_drives":[]}\n' "$count" ;;
+        */v1/config) printf '{"shared_folders_count":%s,"shared_drives":[],"timezone":""}\n' "$count" ;;
         */v1/folders)
             printf 'folders\n' >> calls
             [ "$format" = '\n%{http_code}' ] || return 1
@@ -299,7 +300,7 @@ esac
 
 const folderUninstallBusyChecks = `
 busy=1
-if (run_uninstall) > uninstall_stdout 2> uninstall_stderr; then
+if (run_uninstall --user-only) > uninstall_stdout 2> uninstall_stderr; then
     echo "busy uninstall succeeded" >&2
     exit 1
 fi
@@ -310,7 +311,7 @@ expect "$(grep -c 'uninstalled' uninstall_stdout || true)" 0
 expect "$(readlink "$FOLDER_DESKTOP_LINK")" "$FOLDER_MOUNT_ROOT"
 grep -Fq "on $FOLDER_MOUNT_ROOT/work (" mounts
 busy=0
-run_uninstall
+run_uninstall --user-only
 `
 
 const folderUninstallDNSChecks = `

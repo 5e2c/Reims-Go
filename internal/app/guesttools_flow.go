@@ -86,7 +86,9 @@ func (a *App) buildGuestToolsImage(vmName, vmDir string) error {
 	if err != nil {
 		return err
 	}
+	unlock := a.lockGuestToolsVM(vmName)
 	cfg, err := guesttools.LoadOrCreateVMConfig(vmDir, vmName, a.vmSharedDir(vmName), port)
+	unlock()
 	if err != nil {
 		return err
 	}
