@@ -32,7 +32,7 @@ jobs:
           if ($env:PREVIOUS_SHA -notmatch '^0+$') {
             git fetch --depth=1 origin $env:PREVIOUS_SHA
             if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the previous main commit' }
-            $changed = git diff --name-only $env:PREVIOUS_SHA HEAD -- . ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)README.en.md' ':(exclude)AGENTS.md' ':(exclude).github/ISSUE_TEMPLATE/**' ':(exclude).github/readme/**'
+            $changed = git diff --name-only $env:PREVIOUS_SHA HEAD -- . ':(exclude)docs/**' ':(exclude)README.md' ':(exclude,glob)README.*.md' ':(exclude)AGENTS.md' ':(exclude).github/ISSUE_TEMPLATE/**' ':(exclude).github/readme/**'
             if ($LASTEXITCODE -ne 0) { throw 'Could not compare the pushed commits' }
             $publish = [bool]$changed
           }

@@ -32,7 +32,7 @@
    - 用户显式要求工单，或任务需要跨会话恢复、多人/多 Agent 交接、持续积累验收证据时，再通过 `work.mjs` 建立或复用工单。
    - 一次性产物用 `node scripts/debug/tmp.mjs new <label>` 或 `run <label> -- <command>`（向子进程注入 `REIMS_TMP_DIR`）：正常结束（退出码 0）自动删除目录，失败保留证据供排查；超期（24 小时）且属主进程已退出的残留由 `gc --yes` 回收，存活进程与符号链接/Junction 受保护。
    - 工单按 `draft → active → review → close` 流转；`close` 校验通过后删除整个工单目录。
-   - **持久文档零引用**：`README.md`、`README.en.md`、`CHANGELOG.md`、`AGENTS.md` 与 `docs/` 严禁引用具体工单 ID 或 `.debug/tmp/` 会话实例路径。
+   - **持久文档零引用**：`README.md`、`README.zh-CN.md`、`CHANGELOG.md`、`AGENTS.md` 与 `docs/` 严禁引用具体工单 ID 或 `.debug/tmp/` 会话实例路径。
 
 | 命令 | 用途 |
 | :--- | :--- |
@@ -65,7 +65,7 @@
 
 ## 文档导航
 
-- [`README.md`](README.md) / [`README.en.md`](README.en.md) — 项目总览、核心特性与快速开始（中英双语）
+- [`README.md`](README.md) / [`README.zh-CN.md`](README.zh-CN.md) — 项目总览、核心特性与快速开始，默认英文
 - [`CHANGELOG.md`](CHANGELOG.md) — 应用版本更新日志
 - [`docs/roadmap.md`](docs/roadmap.md) — 公开路线图与近期重点
 - [`docs/architecture.md`](docs/architecture.md) — 系统架构、模块职责与安全边界
