@@ -269,6 +269,8 @@ export function SetPluginSettings(arg1:string,arg2:string,arg3:Record<string, an
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 
+export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
+
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
 export function SetVMAffinityWithDriver(arg1:string,arg2:string,arg3:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;

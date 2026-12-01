@@ -745,6 +745,13 @@ func (a *App) SetMinimizeToTray(enabled bool) error {
 	return err
 }
 
+func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.SyncHostMemorySMBIOS = enabled
+	return a.saveConfigLocked()
+}
+
 // ShowMainWindow restores and focuses the Wails window from the system tray.
 func (a *App) ShowMainWindow() {
 	if a.ctx == nil {
@@ -904,6 +911,7 @@ func (a *App) SetDataRoot(dir string) error {
 	curRuntimeChannel := a.cfg.RuntimeChannel
 	curAppUpdateChannel := a.cfg.AppUpdateChannel
 	curMinToTray := a.cfg.MinimizeToTray
+	curSyncHostMemSMBIOS := a.cfg.SyncHostMemorySMBIOS
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
 			a.mu.Unlock()
@@ -948,6 +956,7 @@ func (a *App) SetDataRoot(dir string) error {
 		nextCfg.RuntimeChannel = curRuntimeChannel
 		nextCfg.AppUpdateChannel = curAppUpdateChannel
 		nextCfg.MinimizeToTray = curMinToTray
+		nextCfg.SyncHostMemorySMBIOS = curSyncHostMemSMBIOS
 	}
 	if err := nextCfg.EnsureDirs(); err != nil {
 		return err

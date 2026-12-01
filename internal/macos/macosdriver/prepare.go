@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	keyOfflineHelper   = "reimshelp"
-	keyKernelIrqchip   = "kernel-irqchip"
-	keyWin10ColdReboot = "win10-cold-reboot"
+	keyOfflineHelper    = "reimshelp"
+	keyKernelIrqchip    = "kernel-irqchip"
+	keyWin10ColdReboot  = "win10-cold-reboot"
+	keyHostMemorySMBIOS = "host-memory-smbios"
 )
 
 func optionEnabled(fn func() bool) bool { return fn == nil || fn() }
@@ -84,10 +85,6 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		return driver.StartResult{}, err
 	}
 
-	ownerIntent, err := d.prepareStart(ctx, cfg, c, active, ref.Name, cur, rep, stdout)
-	if err != nil {
-		return driver.StartResult{}, err
-	}
 	ledger, err := plugin.LoadArgLedger(cur.Directory)
 	if err != nil {
 		return driver.StartResult{}, fmt.Errorf("read start argument ledger: %w", err)
@@ -96,6 +93,11 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		d.opts.MigrateLedger(ledger)
 	}
 	baseArgs := stripLegacyManagedExtraArgs(cur.ExtraArgs)
+	userExtraArgs := plugin.UserExtraArgs(baseArgs, ledger)
+	ownerIntent, err := d.prepareStart(ctx, cfg, c, active, ref.Name, cur, rep, userExtraArgs, stdout)
+	if err != nil {
+		return driver.StartResult{}, err
+	}
 	intents := append(append([]plugin.StartIntent(nil), req.Intents...), ownerIntent)
 	reconciled := plugin.ReconcileStartIntentsForDriver(baseArgs, ledger, req.ActivePlugins, d.opts.OwnerID, intents)
 	reconciled.Changed = strings.TrimSpace(cur.ExtraArgs) != reconciled.ExtraArgs
@@ -123,7 +125,7 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 	return driver.StartResult{PostStart: reconciled.PostStart}, nil
 }
 
-func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, c *reims.Client, active rt.Installed, name string, cur reims.VMDetail, rep host.Report, log io.Writer) (plugin.StartIntent, error) {
+func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, c *reims.Client, active rt.Installed, name string, cur reims.VMDetail, rep host.Report, userExtraArgs string, log io.Writer) (plugin.StartIntent, error) {
 	in := plugin.StartIntent{PluginID: d.opts.OwnerID}
 	if err := d.prepareOfflineHelper(cfg, cur, &in); err != nil {
 		return in, err
@@ -143,6 +145,9 @@ func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, 
 	if err := d.prepareColdReboot(cfg, name, cur.Directory, rep, &in); err != nil {
 		return in, err
 	}
+	d.prepareHostMemorySMBIOS(cfg, rep, userExtraArgs, func() bool {
+		return reims.ProbeQEMUSupportsSMBIOSMemoryType(active.QemuPath(), c.Env)
+	}, &in)
 	return in, nil
 }
 
@@ -228,6 +233,33 @@ func (d *ReimsMacOSDriver) prepareColdReboot(cfg config.Config, name, vmDir stri
 	in.PostStart = append(in.PostStart, plugin.PostStartAction{PluginID: d.opts.OwnerID,
 		Kind: "qmp.watch_cold_reboot", Params: map[string]any{"qmp_addr": "unix:" + sockPath}})
 	return nil
+}
+
+// prepareHostMemorySMBIOS appends `-smbios type=17,speed=...,memory_type=...`
+// when SyncHostMemorySMBIOS is enabled in app config, overriding reims-ctl's
+// hardcoded 2666 MHz DDR4 default with the host's probed RAM spec.
+func (d *ReimsMacOSDriver) prepareHostMemorySMBIOS(cfg config.Config, rep host.Report, userExtraArgs string, supportsMemType func() bool, in *plugin.StartIntent) {
+	if !cfg.SyncHostMemorySMBIOS || rep.MemorySpec == nil || rep.MemorySpec.SpeedMHz <= 0 {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	if reims.HasSMBIOSType17Arg(userExtraArgs) {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	incType := supportsMemType != nil && supportsMemType()
+	val := reims.BuildSMBIOSType17Value(rep.MemorySpec.SpeedMHz, rep.MemorySpec.MemoryType, incType)
+	if val == "" {
+		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
+		return
+	}
+	in.Args = append(in.Args, plugin.ArgFragment{
+		PluginID: d.opts.OwnerID,
+		Key:      keyHostMemorySMBIOS,
+		Tokens:   []string{"-smbios", val},
+		Builtin:  true,
+		Priority: 75,
+	})
 }
 
 func stripLegacyManagedExtraArgs(extraArgs string) string {
