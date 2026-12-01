@@ -31,6 +31,9 @@ func (a *App) ResizeVMDisk(name, newSize string) (reims.DiskResizeResult, error)
 	if a.isVMRunning(ctx, c, name, d) {
 		return reims.DiskResizeResult{}, fmt.Errorf("stop %s before resizing its disk", name)
 	}
+	if a.isVMSuspended(d) {
+		return reims.DiskResizeResult{}, fmt.Errorf("resume or discard suspend state for %s before resizing its disk", name)
+	}
 	diskPath := resolveVMDiskPath(d)
 	if diskPath == "" {
 		return reims.DiskResizeResult{}, fmt.Errorf("VM %s has no disk path", name)
@@ -76,6 +79,9 @@ func (a *App) CompactVMDisk(name string) (reims.DiskCompactResult, error) {
 	}
 	if a.isVMRunning(ctx, c, name, d) {
 		return reims.DiskCompactResult{}, fmt.Errorf("stop %s before reclaiming disk space", name)
+	}
+	if a.isVMSuspended(d) {
+		return reims.DiskCompactResult{}, fmt.Errorf("resume or discard suspend state for %s before reclaiming disk space", name)
 	}
 	diskPath := resolveVMDiskPath(d)
 	if diskPath == "" {

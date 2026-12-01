@@ -88,8 +88,9 @@ type VMDetail struct {
 	GuestToolsAgentVersion int    `json:"guest_tools_agent_version,omitempty"`
 	// GuestToolsDisabled is set when the Guest Tools plugin is switched off.
 	GuestToolsDisabled bool   `json:"guest_tools_disabled,omitempty"`
-	SharedDir          string `json:"shared_dir,omitempty"`
-	GuestLang          string `json:"guest_lang,omitempty"`
+	SharedDir          string       `json:"shared_dir,omitempty"`
+	GuestLang          string       `json:"guest_lang,omitempty"`
+	SuspendInfo        *SuspendInfo `json:"suspend_info,omitempty"`
 }
 
 type ValidationIssue struct {
@@ -257,6 +258,10 @@ func ValidateSetLocalized(o SetOpts, current VMDetail, rep host.Report, loc i18n
 	var issues []ValidationIssue
 	if strings.TrimSpace(o.Name) == "" {
 		issues = append(issues, ValidationIssue{Field: "name", Code: "missing_name", Message: i18n.T(loc, "validate.missing_name")})
+	}
+	if current.State == "suspended" {
+		issues = append(issues, ValidationIssue{Field: "state", Code: "vm_suspended", Message: i18n.T(loc, "validate.vm_suspended")})
+		return issues
 	}
 	if o.CPUs != 0 && (o.CPUs < 1 || (rep.LogicalCPUs > 0 && o.CPUs > rep.LogicalCPUs)) {
 		issues = append(issues, ValidationIssue{Field: "cpus", Code: "invalid_cpus", Message: i18n.T(loc, "validate.invalid_cpus", max(rep.LogicalCPUs, 1))})

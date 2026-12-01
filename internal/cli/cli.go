@@ -134,6 +134,9 @@ func printUsage(loc i18n.Locale) {
 		"cli.usage.cmd_vm_compact",
 		"cli.usage.cmd_vm_start",
 		"cli.usage.cmd_vm_stop",
+		"cli.usage.cmd_vm_suspend",
+		"cli.usage.cmd_vm_resume",
+		"cli.usage.cmd_vm_discard_suspend",
 		"cli.usage.cmd_vm_type",
 		"cli.usage.cmd_inst_list",
 		"cli.usage.cmd_inst_dl",
@@ -370,7 +373,7 @@ func cmdRuntime(cfg *config.Config, loc i18n.Locale, args []string) error {
 
 func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|eject|type>")
+		return fmt.Errorf("usage: reims-go vm <list|create|set|start|stop|suspend|resume|discard-suspend|eject|type>")
 	}
 	prep, err := vmstart.New(*cfg, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	if err != nil {
@@ -388,6 +391,13 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if len(vms) == 0 {
 			fmt.Println(i18n.T(loc, "vm.empty"))
 			return nil
+		}
+		for i := range vms {
+			if st, _ := vms[i]["state"].(string); st == "stopped" {
+				if dir, _ := vms[i]["dir"].(string); reims.HasSuspendState(dir) {
+					vms[i]["state"] = "suspended"
+				}
+			}
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -519,6 +529,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			AudioBackend: strings.TrimSpace(*audioBackend),
 			GuestLang:    strings.TrimSpace(*guestLang),
 		}
+		if d, serr := client.Show(ctx, setOpts.Name); serr == nil && d.State == "stopped" && reims.HasSuspendState(d.Directory) {
+			return i18n.NewCodedError(loc, "E_SET_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": setOpts.Name}, nil)
+		}
 		if reims.HasCtlSetChanges(setOpts) {
 			if err := client.Set(ctx, setOpts, os.Stdout, os.Stderr); err != nil {
 				return err
@@ -544,6 +557,21 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 			return fmt.Errorf("usage: reims-go vm stop <name>")
 		}
 		return client.Stop(ctx, args[1], os.Stdout, os.Stderr)
+	case "suspend":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm suspend <name>")
+		}
+		return suspendVM(ctx, cfg, prep, args[1])
+	case "resume":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm resume <name>")
+		}
+		return resumeVM(ctx, cfg, prep, args[1])
+	case "discard-suspend":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: reims-go vm discard-suspend <name>")
+		}
+		return discardSuspendVM(ctx, cfg, prep, args[1])
 	case "eject":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm eject <name>")
@@ -583,6 +611,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if d.State == "running" {
 			return fmt.Errorf("%s", i18n.T(loc, "vm.resize.stop_first", args[1]))
 		}
+		if reims.HasSuspendState(d.Directory) {
+			return i18n.NewCodedError(loc, "E_RESIZE_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": args[1]}, nil)
+		}
 		diskPath := resolveCLIDiskPath(d)
 		res, err := reims.ResizeDisk(ctx, active.QemuImgPath(), client.Env, diskPath, args[2], os.Stdout, os.Stderr)
 		if err != nil {
@@ -601,6 +632,9 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		}
 		if d.State == "running" {
 			return fmt.Errorf("%s", i18n.T(loc, "vm.compact.stop_first", args[1]))
+		}
+		if reims.HasSuspendState(d.Directory) {
+			return i18n.NewCodedError(loc, "E_COMPACT_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": args[1]}, nil)
 		}
 		diskPath := resolveCLIDiskPath(d)
 		res, err := reims.CompactDisk(ctx, active.QemuImgPath(), client.Env, diskPath, os.Stdout, os.Stderr)

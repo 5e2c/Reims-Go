@@ -265,6 +265,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		enrichVMListStates(vms)
 		watchExits(ctx, vms, exitWatched, a.wakePoll)
 		type pinCandidate struct {
 			name string
@@ -291,7 +292,10 @@ func (a *App) pollVMs(ctx context.Context) {
 				}
 			}
 			if tr, ok := a.transitions[vm.Name]; ok {
-				if (tr == "starting" && vm.State == "running") || (tr == "stopping" && vm.State == "stopped") {
+				if (tr == "starting" && vm.State == "running") ||
+					(tr == "stopping" && vm.State == "stopped") ||
+					(tr == "suspending" && (vm.State == "suspended" || vm.State == "stopped")) ||
+					(tr == "resuming" && vm.State == "running") {
 					delete(a.transitions, vm.Name)
 					if vm.State == "stopped" {
 						delete(a.pendingChanges, vm.Name)
@@ -454,7 +458,12 @@ func (a *App) listVMsInternal(ctx context.Context) ([]reims.VMListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.List(ctx)
+	vms, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	enrichVMListStates(vms)
+	return vms, nil
 }
 
 // qemuImage is the executable reims-ctl reports as a running VM's PID.
@@ -676,6 +685,7 @@ func (a *App) GetVMDetail(name string) (reims.VMDetail, error) {
 	d.RecoveryMode = isRecoveryModeActive(d)
 	a.populateGuestToolsDetail(&d)
 	a.populateGuestLangDetail(&d)
+	a.populateSuspendDetail(&d)
 	return d, nil
 }
 
@@ -767,6 +777,7 @@ func (a *App) startTray() {
 		},
 		GetSnapshot: func() tray.Snapshot {
 			a.mu.Lock()
+			cfgCopy := *a.cfg
 			loc := a.cfg.Locale
 			cached := append([]reims.VMListItem(nil), a.lastVMs...)
 			transitions := make(map[string]string, len(a.transitions))
@@ -774,6 +785,10 @@ func (a *App) startTray() {
 				transitions[k] = v
 			}
 			a.mu.Unlock()
+			canSuspend := false
+			if active, err := rt.ResolveActive(&cfgCopy); err == nil && active != nil {
+				canSuspend = active.Manifest.HasCapability("vm-suspend")
+			}
 			if len(cached) == 0 {
 				if vms, err := a.listVMsInternal(context.Background()); err == nil {
 					cached = vms
@@ -797,9 +812,10 @@ func (a *App) startTray() {
 			}
 			effLoc := i18n.EffectiveLocale(loc)
 			return tray.Snapshot{
-				Locale:   effLoc,
-				LocaleZh: effLoc == i18n.ZhCN,
-				VMs:      items,
+				Locale:     effLoc,
+				LocaleZh:   effLoc == i18n.ZhCN,
+				CanSuspend: canSuspend,
+				VMs:        items,
 			}
 		},
 	})
@@ -827,6 +843,12 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 	switch act {
 	case tray.ActStart:
 		err, failTitle = a.StartVM(name), i18n.M(loc, "tray.notify.start_fail", vars)
+	case tray.ActSuspend:
+		err, failTitle = a.SuspendVM(name), i18n.M(loc, "tray.notify.suspend_fail", vars)
+	case tray.ActResume:
+		err, failTitle = a.ResumeVM(name), i18n.M(loc, "tray.notify.resume_fail", vars)
+	case tray.ActDiscardSuspend:
+		err, failTitle = a.DiscardSuspend(name), i18n.M(loc, "tray.notify.discard_suspend_fail", vars)
 	case tray.ActStop:
 		err, failTitle = a.StopVM(name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
@@ -878,7 +900,13 @@ func (a *App) SetDataRoot(dir string) error {
 	curAppUpdateChannel := a.cfg.AppUpdateChannel
 	curMinToTray := a.cfg.MinimizeToTray
 	for _, v := range a.lastVMs {
-		if v.State == "running" || v.State == "starting" || v.State == "stopping" {
+		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
+			a.mu.Unlock()
+			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
+		}
+	}
+	for _, tr := range a.transitions {
+		if tr != "" {
 			a.mu.Unlock()
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
 		}
@@ -1235,7 +1263,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		a.mu.Lock()
 		tr := a.transitions[name]
 		a.mu.Unlock()
-		if tr == "stopping" {
+		if tr == "stopping" || tr == "suspending" {
 			return
 		}
 
@@ -1313,6 +1341,7 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	s := reims.StripGuestToolsArgs(extraArgs)
 	s = reims.StripOfflineHelperArgs(s)
 	s = qmp.StripLegacyWin10RebootArgs(s)
+	s = reims.StripIncomingDeferArgs(s)
 	return strings.TrimSpace(s)
 }
 
@@ -1322,6 +1351,10 @@ func (a *App) StartVM(name string) error {
 		return err
 	}
 	c := prep.Client
+	curDetail, _ := c.Show(context.Background(), name)
+	if curDetail.State == "stopped" && reims.HasSuspendState(curDetail.Directory) {
+		return a.ResumeVM(name)
+	}
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	tmpDir := a.cfg.TempDir()
@@ -1331,7 +1364,6 @@ func (a *App) StartVM(name string) error {
 		a.emitLog(name, "Start refused: "+err.Error())
 		return err
 	}
-	curDetail, _ := c.Show(context.Background(), name)
 	if err := prep.CheckMemory(curDetail.Memory, rep); err != nil {
 		a.emitLog(name, "Start refused: "+err.Error())
 		return err

@@ -292,6 +292,10 @@ h1, h2, h3, p { margin: 0; }
 .status { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
 .status-running { background: var(--status-running); }
 .status-stopped { border: 1.5px solid var(--status-idle); }
+.status-suspended {
+  width: 7px; height: 8px; border-radius: 0;
+  background: linear-gradient(90deg, var(--status-busy) 0 2.5px, transparent 2.5px 4.5px, var(--status-busy) 4.5px 7px);
+}
 .status-busy { background: conic-gradient(var(--status-busy) 0 50%, transparent 50% 100%); border: 1.5px solid var(--status-busy); animation: pulse 1.4s ease-in-out infinite; }
 .status-warn { background: var(--status-busy); }
 .status-broken { background: var(--status-error); border-radius: 1.5px; transform: rotate(45deg); width: 7px; height: 7px; }
@@ -366,6 +370,7 @@ h1, h2, h3, p { margin: 0; }
 .vm-hero-pill.is-running {
   background: var(--ok-soft); border-color: transparent; color: var(--ok-text);
 }
+.vm-hero-pill.is-suspended,
 .vm-hero-pill.is-busy {
   background: var(--warn-soft); border-color: transparent; color: var(--warn-text);
 }

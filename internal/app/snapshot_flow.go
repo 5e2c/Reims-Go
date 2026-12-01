@@ -85,6 +85,9 @@ func (a *App) runSnapshotOp(name, flag, snapName, verb string) error {
 	if a.isVMRunning(ctx, c, name, d) {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_VM_RUNNING", "err.snapshot.vm_running", i18n.Vars{"name": name}, nil)
 	}
+	if a.isVMSuspended(d) {
+		return i18n.NewCodedError(loc, "E_SNAPSHOT_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
+	}
 	diskPath := resolveVMDiskPath(d)
 	if diskPath == "" {
 		return i18n.NewCodedError(loc, "E_SNAPSHOT_NO_DISK", "err.clone.no_disk", i18n.Vars{"name": name}, nil)

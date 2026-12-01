@@ -2296,6 +2296,52 @@ export namespace reims {
 	        this.guest_lang = source["guest_lang"];
 	    }
 	}
+	export class SuspendInfo {
+	    schema_version: number;
+	    vm_name: string;
+	    cpus: number;
+	    memory: string;
+	    graphics: string;
+	    displays: number;
+	    resolution: string;
+	    disk_controller: string;
+	    cpu_model?: string;
+	    audio: boolean;
+	    audio_backend?: string;
+	    network: boolean;
+	    ssh_port: number;
+	    extra_args?: string;
+	    runtime_commit: string;
+	    vendor_qemu_commit?: string;
+	    created_at: string;
+	    vmstate_size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SuspendInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.schema_version = source["schema_version"];
+	        this.vm_name = source["vm_name"];
+	        this.cpus = source["cpus"];
+	        this.memory = source["memory"];
+	        this.graphics = source["graphics"];
+	        this.displays = source["displays"];
+	        this.resolution = source["resolution"];
+	        this.disk_controller = source["disk_controller"];
+	        this.cpu_model = source["cpu_model"];
+	        this.audio = source["audio"];
+	        this.audio_backend = source["audio_backend"];
+	        this.network = source["network"];
+	        this.ssh_port = source["ssh_port"];
+	        this.extra_args = source["extra_args"];
+	        this.runtime_commit = source["runtime_commit"];
+	        this.vendor_qemu_commit = source["vendor_qemu_commit"];
+	        this.created_at = source["created_at"];
+	        this.vmstate_size = source["vmstate_size"];
+	    }
+	}
 	export class VMDetail {
 	    name: string;
 	    state: string;
@@ -2337,6 +2383,7 @@ export namespace reims {
 	    guest_tools_disabled?: boolean;
 	    shared_dir?: string;
 	    guest_lang?: string;
+	    suspend_info?: SuspendInfo;
 	
 	    static createFrom(source: any = {}) {
 	        return new VMDetail(source);
@@ -2384,7 +2431,26 @@ export namespace reims {
 	        this.guest_tools_disabled = source["guest_tools_disabled"];
 	        this.shared_dir = source["shared_dir"];
 	        this.guest_lang = source["guest_lang"];
+	        this.suspend_info = this.convertValues(source["suspend_info"], SuspendInfo);
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class VMListItem {
 	    name: string;

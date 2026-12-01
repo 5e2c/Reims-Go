@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
+	"github.com/Nwflower/reims-go/internal/driver/reims"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -48,6 +49,9 @@ func startVM(ctx context.Context, cfg *config.Config, prep *vmstart.Prep, name s
 	}
 	if viaWindow && windowHandoffWorks {
 		return startInWindow(ctx, cfg, name)
+	}
+	if d.State == "stopped" && reims.HasSuspendState(d.Directory) {
+		return resumeVM(ctx, cfg, prep, name)
 	}
 
 	// Honour the core plugin's WHPX setting, as the window does.
