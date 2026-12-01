@@ -1341,6 +1341,7 @@ export const App: React.FC = () => {
             onOpenAffinity={() => setAffinityTarget({ name: detail.name, driverID: selectedVM?.driver_id ?? '' })}
             affinityVersion={affinityVersion}
             onHostChanged={refresh}
+            onToast={toasts.push}
             onClose={() => setShowSettings(false)}
             onSaved={() => {
               setShowSettings(false)
