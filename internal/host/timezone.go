@@ -19,7 +19,7 @@ func ValidateIANATimezone(tz string) bool {
 }
 
 // CLDR 48 windowsZones.xml, territory 001 (global defaults).
-// Copyright © 1991-2013 Unicode, Inc. https://www.unicode.org/copyright.html
+// Copyright © 2004-2025 Unicode, Inc. See NOTICE.md for the Unicode license.
 // https://github.com/unicode-org/cldr/blob/release-48/common/supplemental/windowsZones.xml
 var windowsIANATimezones = map[string]string{
 	"Dateline Standard Time":          "Etc/GMT+12",

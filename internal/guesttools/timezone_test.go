@@ -15,8 +15,9 @@ import (
 func testTimezoneScripts(t *testing.T, sh, rootInstall string) {
 	t.Helper()
 	rewrite := strings.NewReplacer(
-		"/Library", "system/Library",
-		"/etc/sudoers.d", "system/sudoers.d",
+		"/private/etc/sudoers.d", "system/sudoers.d",
+		"/private/etc", "system/etc",
+		"/private", "system",
 		"/Volumes/REIMSTOOLS", "tools",
 		"/var/db/timezone/zoneinfo", "zones",
 		"/usr/share/zoneinfo", "missing-zones",
@@ -109,7 +110,7 @@ expect_timezone_error ""
 		{"rollback_reinstall", "seed_old; fail_visudo=1", "[ \"$result\" -ne 0 ] && [ \"$(cat \"$helper\")\" = old-helper ] && [ \"$(cat \"$rule\")\" = old-rule ]"},
 		{"rollback_failed_rule_replace", "seed_old; fail_rule_replace=1", "[ \"$result\" -ne 0 ] && [ \"$(cat \"$helper\")\" = old-helper ] && [ \"$(cat \"$rule\")\" = old-rule ]"},
 		{"rollback_first_install", "fail_visudo=1", "[ \"$result\" -ne 0 ] && [ ! -e \"$helper\" ] && [ ! -e \"$rule\" ]"},
-		{"reject_world_writable_parent", "parent_mode=0777", "[ \"$result\" -ne 0 ] && [ ! -e \"$helper\" ] && [ ! -e \"$rule\" ]"},
+		{"reject_group_writable_parent", "parent_mode=0775", "[ \"$result\" -ne 0 ] && [ ! -e \"$helper\" ] && [ ! -e \"$rule\" ]"},
 		{"reject_group_writable_helper", "seed_old; helper_mode=0775", "[ \"$result\" -ne 0 ] && [ \"$(cat \"$helper\")\" = old-helper ] && [ \"$(cat \"$rule\")\" = old-rule ]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,7 +167,7 @@ expect_timezone_error ""
 	t.Run("uninstall_failure", func(t *testing.T) {
 		script := "seed_old\nuid=501\nfail_rm=$helper\n" + guestTimezoneUninstall + "\necho 'Uninstalled'\n"
 		out, err := run(t, script)
-		if err == nil || !strings.Contains(out, "Remaining Reims timezone file: system/Library/Application Support/ReimsGuestTools/set-timezone.sh") ||
+		if err == nil || !strings.Contains(out, "Remaining Reims timezone file: system/etc/reims-timezone/set-timezone.sh") ||
 			!strings.Contains(out, "retry") || strings.Contains(out, "Uninstalled") {
 			t.Fatalf("timezone uninstall failure: %v\n%s", err, out)
 		}
@@ -175,9 +176,9 @@ expect_timezone_error ""
 
 const timezoneShellFixture = `
 set -eu
-parent_mode=0775
+parent_mode=0755
 helper_mode=0755
-helper='system/Library/Application Support/ReimsGuestTools/set-timezone.sh'
+helper=system/etc/reims-timezone/set-timezone.sh
 rule=system/sudoers.d/reims-timezone-501
 mkdir -p "${helper%/*}" system/sudoers.d tools zones/Asia
 printf new-helper > tools/set-timezone.sh
@@ -192,7 +193,7 @@ mock_stat() {
         echo 0
     else
         case "$3" in
-            system/Library|'system/Library/Application Support') echo "$parent_mode" ;;
+            system|system/etc) echo "$parent_mode" ;;
             "$helper") echo "$helper_mode" ;;
             *) echo 0755 ;;
         esac

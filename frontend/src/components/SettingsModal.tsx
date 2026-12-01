@@ -698,13 +698,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   // ── Pages ────────────────────────────────────────────────
 
   const detectedHostTZ = tzStatus?.host_timezone || host.timezone || ''
-  const tzSelectedValue = tzStatus
-    ? tzStatus.mode === 'off'
-      ? 'off'
-      : tzStatus.mode === 'custom' && tzStatus.timezone
-        ? tzStatus.timezone
-        : 'host'
-    : undefined
+  const tzSelectedValue = tzStatus?.mode === 'custom' ? tzStatus.timezone : tzStatus?.mode
   const tzOptions = [
     { value: 'host', label: tr('guestTimezoneHost'), detail: detectedHostTZ || undefined },
     ...GUEST_TIMEZONE_PRESETS.map((p) => ({
@@ -717,37 +711,30 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
       : []),
     { value: 'off', label: tr('guestTimezoneOff') },
   ]
-  const tzRequiredVer = tzStatus?.required_agent_version || 11
-  const tzAgentVer = tzStatus?.guest_agent_version ?? 0
-  const tzRunning = tzStatus?.running ?? running
-  const tzConnected = tzStatus?.guest_connected ?? false
-  const tzHelperReady = tzStatus?.helper_ready ?? false
-  const tzEffective = tzStatus?.effective_timezone || ''
-  const tzApplied = tzStatus?.guest_applied || ''
-
   let tzDesc: React.ReactNode = tr('guestTimezoneDesc')
   let tzCommand = ''
   if (tzStatus) {
+    const tzEffective = tzStatus.effective_timezone
     if (tzStatus.mode === 'off') {
       tzDesc = tr('guestTimezoneOffDesc')
     } else if (detail.guest_tools_disabled) {
       tzDesc = <span className="warn-text">{tr('gtStatusOffTip')}</span>
     } else if (!tzEffective) {
       tzDesc = <span className="warn-text">{tr('guestTimezoneHostUnknown')}</span>
-    } else if (tzRunning && tzConnected) {
+    } else if (tzStatus.running && tzStatus.guest_connected) {
       const tzFailure = tzStatus.timezone_error
         ? <span className="warn-text">{tr('guestTimezoneApplyFailed', { tz: tzEffective })}</span>
         : null
-      if (tzAgentVer < tzRequiredVer) {
-        tzDesc = <span className="warn-text">{tr(detail.guest_tools_attached ? 'guestTimezoneUpgradeHint' : 'guestTimezoneUpgradeAttachHint', { version: tzRequiredVer })}</span>
+      if (tzStatus.guest_agent_version < tzStatus.required_agent_version) {
+        tzDesc = <span className="warn-text">{tr(detail.guest_tools_attached ? 'guestTimezoneUpgradeHint' : 'guestTimezoneUpgradeAttachHint', { version: tzStatus.required_agent_version })}</span>
         if (detail.guest_tools_attached) tzCommand = GUEST_TOOLS_INSTALL_CMD
-      } else if (!tzHelperReady) {
+      } else if (!tzStatus.helper_ready) {
         const hint = tr(detail.guest_tools_attached ? 'guestTimezoneApplyHint' : 'guestTimezoneApplyAttachHint')
         tzDesc = tzFailure ? <div className="stack-1">{tzFailure}<span>{hint}</span></div> : hint
         if (detail.guest_tools_attached) tzCommand = GUEST_TIMEZONE_APPLY_CMD
       } else if (tzFailure) {
         tzDesc = tzFailure
-      } else if (tzApplied === tzEffective) {
+      } else if (tzStatus.guest_applied === tzEffective) {
         tzDesc = <span className="ok-text"><Check size={12} aria-hidden="true" />{tr('guestTimezoneSynced', { tz: tzEffective })}</span>
       } else {
         tzDesc = tr('guestTimezoneSyncing', { tz: tzEffective })

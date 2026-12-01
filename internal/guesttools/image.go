@@ -450,10 +450,6 @@ apply_host_config() {
 report_status() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
     timezone_applied=$(current_timezone)
-    timezone_helper_ready=false
-    if [ -x "$TIMEZONE_HELPER" ] && /usr/bin/sudo -n -l -- "$TIMEZONE_HELPER" >/dev/null 2>&1; then
-        timezone_helper_ready=true
-    fi
     curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \

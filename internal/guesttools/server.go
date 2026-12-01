@@ -715,8 +715,9 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 	}
 	connected := !vm.lastSeen.IsZero() && time.Since(vm.lastSeen) <= maxAge
 	freshStatus := connected && time.Since(vm.lastStatus) <= maxAge
-	timezoneError := ""
+	var timezone, timezoneError string
 	if freshStatus {
+		timezone = vm.timezoneApplied
 		timezoneError = vm.timezoneError
 	}
 	return GuestStatus{
@@ -727,7 +728,7 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 		SleepActive:         connected && vm.sleepActive,
 		AgentVersion:        vm.agentVersion,
 		LastSeen:            vm.lastSeen,
-		TimezoneApplied:     vm.timezoneApplied,
+		TimezoneApplied:     timezone,
 		TimezoneHelperReady: freshStatus && vm.timezoneHelperReady,
 		TimezoneError:       timezoneError,
 	}

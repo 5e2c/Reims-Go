@@ -32,8 +32,8 @@ func (s *Server) SetTimezone(vmKey, token, setting string) {
 	}
 }
 
-const guestTimezonePath = "/Library/Application Support/ReimsGuestTools/set-timezone.sh"
-const guestTimezoneSudoers = "/etc/sudoers.d/reims-timezone-"
+const guestTimezonePath = "/private/etc/reims-timezone/set-timezone.sh"
+const guestTimezoneSudoers = "/private/etc/sudoers.d/reims-timezone-"
 
 const guestTimezoneValidation = `
 valid_timezone() {
@@ -47,6 +47,8 @@ valid_timezone() {
 const guestTimezoneAgent = `
 TIMEZONE_HELPER="` + guestTimezonePath + `"
 timezone_error=""
+timezone_helper_ready=false
+timezone_check_at=0
 ` + guestTimezoneValidation + `
 current_timezone() (
     link=$(/usr/bin/readlink /etc/localtime) || return 0
@@ -62,10 +64,23 @@ current_timezone() (
 sync_timezone() {
     desired_timezone=$(config_timezone "$1") || desired_timezone=""
     timezone_error=""
-    if [ -n "$desired_timezone" ] && [ -x "$TIMEZONE_HELPER" ] &&
-        [ "$desired_timezone" != "$(current_timezone)" ] &&
-        ! /usr/bin/sudo -n -- "$TIMEZONE_HELPER" "$desired_timezone" >/dev/null 2>&1; then
-        timezone_error=apply_failed
+    if [ -z "$desired_timezone" ] || [ ! -x "$TIMEZONE_HELPER" ]; then
+        timezone_helper_ready=false
+        timezone_check_at=0
+        return 0
+    fi
+    timezone_now=$(/bin/date +%s)
+    if [ "$timezone_now" -ge "$timezone_check_at" ]; then
+        timezone_helper_ready=false
+        if /usr/bin/sudo -n -l -- "$TIMEZONE_HELPER" >/dev/null 2>&1; then
+            timezone_helper_ready=true
+        fi
+        timezone_check_at=$((timezone_now + 30))
+    fi
+    if [ "$timezone_helper_ready" = true ] && [ "$desired_timezone" != "$(current_timezone)" ]; then
+        if ! /usr/bin/sudo -n -- "$TIMEZONE_HELPER" "$desired_timezone" >/dev/null 2>&1; then
+            timezone_error=apply_failed
+        fi
     fi
 }
 `
@@ -216,8 +231,8 @@ fi
 set -eu
 export LC_ALL=C
 ` + guestTimezoneSystemPaths + `
-secure_path /Library -d 002
-secure_path "${helper_dir%/*}" -d 002
+secure_path /private -d 022
+secure_path /private/etc -d 022
 if [ ! -e "$sudoers_dir" ] && [ ! -L "$sudoers_dir" ]; then
     /usr/bin/install -d -o root -g wheel -m 0755 "$sudoers_dir"
 fi
@@ -283,7 +298,7 @@ trap cleanup_timezone_install EXIT
 
 rule_tmp=$(/usr/bin/mktemp "$sudoers_dir/.reims-timezone.XXXXXX")
 # A numeric sudoers user ID avoids interpreting special characters in a username.
-printf '#%s ALL=(root) NOPASSWD: /Library/Application\\ Support/ReimsGuestTools/set-timezone.sh\n' "$1" >"$rule_tmp"
+printf '#%s ALL=(root) NOPASSWD: %s\n' "$1" "$helper" >"$rule_tmp"
 /usr/sbin/chown root:wheel "$rule_tmp"
 /bin/chmod 0440 "$rule_tmp"
 /usr/sbin/visudo -cf "$rule_tmp"
@@ -314,6 +329,8 @@ if [ "$#" -eq 0 ]; then
 set -eu
 export LC_ALL=C
 ` + guestTimezoneSystemPaths + `
+secure_path /private -d 022
+secure_path /private/etc -d 022
 if [ -e "$sudoers_dir" ] || [ -L "$sudoers_dir" ]; then
     secure_path "$sudoers_dir" -d 022
 else
@@ -328,8 +345,6 @@ for rule in "$rule_prefix"*; do
     fi
 done
 if [ -e "$helper" ] || [ -L "$helper" ]; then
-    secure_path /Library -d 002
-    secure_path "${helper_dir%/*}" -d 002
     secure_path "$helper_dir" -d 022
     /bin/rm -f "$helper"
 fi
