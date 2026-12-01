@@ -126,7 +126,7 @@ func TestRenamedDriverKeepsMarkedVMsVisible(t *testing.T) {
 // but not removed (inUse=true); a VM in any other state makes it busy.
 func TestPluginBusyAndInUseCheckers(t *testing.T) {
 	const pluginID, driverID = "test.guest", "test.driver"
-	drv := &fakeDriver{id: driverID, vms: []VMInfo{{Name: "a", State: "stopped"}, {Name: "b", State: "broken"}}}
+	drv := &fakeDriver{id: driverID, vms: []VMInfo{{Name: "a", State: "stopped"}, {Name: "b", State: "broken"}, {Name: "c", State: "suspended"}}}
 	reg := plugin.NewRegistry(nil)
 	if err := reg.Register(plugin.PluginDef{
 		Manifest: plugin.Manifest{ID: pluginID, Version: "1.0.0",
@@ -144,7 +144,7 @@ func TestPluginBusyAndInUseCheckers(t *testing.T) {
 	busy, inUse := router.PluginBusyChecker(), router.PluginInUseChecker()
 
 	if hit, _, err := busy(pluginID); err != nil || hit {
-		t.Fatalf("stopped/broken VMs: busy=%v err=%v", hit, err)
+		t.Fatalf("stopped/broken/suspended VMs: busy=%v err=%v", hit, err)
 	}
 	if hit, _, err := inUse(pluginID); err != nil || !hit {
 		t.Fatalf("owned VMs: inUse=%v err=%v", hit, err)

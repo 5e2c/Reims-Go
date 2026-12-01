@@ -529,11 +529,12 @@ func (rt *Router) pluginChecker(check func(context.Context, string) (bool, strin
 }
 
 // vmIdle reports states in which a driver can go away without orphaning a
-// live VM process. Anything else (running, starting, stopping, paused or an
-// unknown state) counts as live.
+// live VM process. A suspended VM has no process: its saved state stays in
+// the VM folder and resumes once the driver is back. Anything else (running,
+// starting, stopping, paused or an unknown state) counts as live.
 func vmIdle(state string) bool {
 	switch strings.ToLower(strings.TrimSpace(state)) {
-	case "stopped", "broken", "driver_unavailable":
+	case "stopped", "suspended", "broken", "driver_unavailable":
 		return true
 	}
 	return false
