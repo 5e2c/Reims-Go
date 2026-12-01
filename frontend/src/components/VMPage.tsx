@@ -103,7 +103,7 @@ interface Props {
   canSuspend: boolean
   /** Whether the native VM-window installation guide is currently active for this boot. */
   guideActive: boolean
-  /** Whether the builtin.install-guide plugin is enabled. */
+  /** Whether the VM-window install guide setting on builtin.guest.macos is enabled. */
   installGuideEnabled: boolean
   detail: VMDetail | null
   host: HostReport
@@ -366,7 +366,7 @@ export const VMPage: React.FC<Props> = ({
     }
   }
 
-  // One primary action per state (docs/design-guidelines.md §4): Start while
+  // One primary action per state (see docs/design-guidelines.md): Start while
   // stopped, Resume while suspended, Show Window while running. Ctrl+Enter triggers it (App.tsx).
   let primary: React.ReactNode = null
   let secondary: React.ReactNode = null
@@ -424,7 +424,7 @@ export const VMPage: React.FC<Props> = ({
     primary = <Button variant="primary" icon={<Terminal size={14} aria-hidden="true" />} onClick={onViewLogs}>{tr('viewLogs')}</Button>
   }
 
-  // "More" menu, grouped by purpose; destructive items last (docs/design-guidelines.md §5.2).
+  // "More" menu, grouped by purpose with destructive items last (see docs/design-guidelines.md).
   const menu = (
     <Menu.Root
       dir={localeDir(locale)}
@@ -572,8 +572,7 @@ export const VMPage: React.FC<Props> = ({
     </Menu.Root>
   )
 
-  // Summary: each fact once, in the user's words (docs/design-guidelines.md §5.2).
-  // Row 1 carries live usage bars; raw upstream values stay in "Technical details".
+  // Summary presents each fact once in user-facing words; raw upstream values stay in "Technical details".
   const specs: Spec[] = []
   if (detail) {
     const live = running && !!stats

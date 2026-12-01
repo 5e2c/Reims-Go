@@ -24,10 +24,9 @@ const (
 //go:embed file_sync.sh
 var guestFileSync string
 
-// BuildToolsDiskImage creates a small read-only HFS+ disk image ("REIMSTOOLS")
-// containing the per-VM Bearer token config, Guest Tools 8 POSIX agent script
-// (text + PNG image clipboard with long-poll, WebDAV live mount with fallback
-// sync, and caffeinate prevent-sleep daemon), plus install/uninstall/pmset scripts.
+// BuildToolsDiskImage creates a read-only HFS+ disk image ("REIMSTOOLS")
+// containing the per-VM Bearer token config, the POSIX guest agent script, and
+// install/uninstall/pmset helper scripts.
 func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
@@ -74,16 +73,12 @@ func BuildToolsDiskImage(outPath string, cfg VMConfig) error {
 	return installer.BuildHFSPlusDiskImage(outPath, ToolsVolumeName, files)
 }
 
-// GuestAgentScript returns the Guest Tools 8 stock-macOS POSIX shell daemon
-// (no Xcode or Python required):
-//   - Two-way UTF-8 text + PNG screenshot clipboard with server long-polling
-//   - Zero-duplication WebDAV shared folder mount (~/Desktop/ReimsShare) with automatic sync fallback
-//   - Host-controlled read-only Windows fixed-drive mounts with automatic unmount
-//   - Host-controlled custom shared folder mounts
-//   - Live host-controlled prevent-sleep guard via `caffeinate -dims` (no sudo required)
+// GuestAgentScript returns the stock-macOS POSIX shell daemon handling
+// clipboard sync, WebDAV and fallback folder shares, read-only host drive
+// mounts, and caffeinate prevent-sleep.
 func GuestAgentScript() []byte {
 	return []byte(`#!/bin/sh
-# Reims Guest Tools 8: clipboard, WebDAV shares, read-only Windows drives, prevent-sleep.
+# Reims Guest Tools agent: clipboard, WebDAV shares, read-only Windows drives, prevent-sleep.
 set -u
 
 # Force UTF-8 for macOS pbpaste/pbcopy under launchd (otherwise Simplified
@@ -609,7 +604,7 @@ sync_clipboard() {
             fi
             ;;
         503)
-            # Feature disabled on host: back off instead of busy-looping osascript + curl (M11).
+            # Feature disabled on host: back off instead of busy-looping osascript + curl.
             sleep 5
             ;;
         000)
@@ -769,12 +764,12 @@ launchctl bootstrap "gui/$uid" "$PLIST" 2>/dev/null || launchctl load -w "$PLIST
 # Verify host bridge connectivity immediately.
 . "$APP_DIR/config"
 if curl -fsS -m 5 -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/ping" >/dev/null 2>&1; then
-    echo "Reims Guest Tools 8 installed and connected!"
+    echo "Reims Guest Tools installed and connected!"
     echo "Clipboard: UTF-8 text + PNG screenshots (two-way)"
     echo "Shared folder: ~/Desktop/ReimsShare (WebDAV live mount, auto-fallback to sync)"
     echo "Prevent-sleep: controlled live from Reims-Go host UI"
 else
-    echo "Reims Guest Tools 8 installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
+    echo "Reims Guest Tools installed (waiting for Windows host bridge at $REIMS_HOST_URL)..."
 fi
 `)
 }

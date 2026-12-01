@@ -18,6 +18,7 @@ func TestGuestAgentDriveMount(t *testing.T) {
 			t.Skip("POSIX shell is unavailable")
 		}
 	}
+	lockShellFixture(t)
 
 	dir := t.TempDir()
 	helper := `#!/usr/bin/perl

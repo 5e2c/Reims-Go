@@ -31,6 +31,7 @@ import {
 } from '../lib/format'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
+import { createKeymapRequests, keymapPresetUpdate, type KeymapState } from '../lib/vmKeymap'
 import { DiskCompactResult, DiskResizeResult, DisplayInfo, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Modal } from '../ui/dialog'
@@ -39,11 +40,11 @@ import type { ToastInput } from '../ui/toast'
 import { api } from '../wails'
 import type { app as WailsApp } from '../../wailsjs/go/models'
 import { formatAffinitySummary } from './AffinityDialog'
-import type { VMKeymapPreset, VMKeymapHostModifier, VMKeymapGuestModifier, VMKeymapStatus, VMKeymapUpdate } from '../types'
+import type { VMKeymapPreset, VMKeymapHostModifier, VMKeymapGuestModifier } from '../types'
 
 const SchemaForm = lazy(() => import('./SchemaForm').then((m) => ({ default: m.SchemaForm })))
 
-// VM settings (docs/design-guidelines.md §2–3): edits are staged here and written in
+// VM settings (see docs/design-guidelines.md): edits are staged here and written in
 // one `reims-ctl set` on Save, because upstream applies every change on the
 // next start. Each row marks itself when it differs from the VM's current
 // value and can be put back on its own.
@@ -195,11 +196,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const [displayErr, setDisplayErr] = useState('')
   const displayBusyRef = useRef(false)
   const displayReqSeqRef = useRef(0)
-  const [keymap, setKeymap] = useState<VMKeymapStatus | null>(null)
-  const [keymapErr, setKeymapErr] = useState('')
-  const [keymapBusy, setKeymapBusy] = useState(false)
-  const keymapWrite = useRef(new Set<string>())
-  const keymapRevision = useRef(new Map<string, number>())
+  const [{ keymap, error: keymapErr, busy: keymapBusy }, setKeymapState] = useState<KeymapState>({ keymap: null, error: '', busy: false })
+  const [keymapRequests] = useState(() => createKeymapRequests(api, () => activeVMNameRef.current,
+    (patch) => setKeymapState((state) => ({ ...state, ...patch }))))
   const [vmPlugins, setVmPlugins] = useState<PluginInfo[]>([])
   const [vmPluginVals, setVmPluginVals] = useState<Record<string, Record<string, unknown>>>({})
   const vmSettingsKey = `${driverID}:${detail.name}`
@@ -449,51 +448,16 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   }
 
   useEffect(() => {
-    setKeymap(null)
-    setKeymapBusy(keymapWrite.current.has(detail.name))
-    setKeymapErr('')
-  }, [detail.name])
+    setKeymapState(keymapRequests.initial(detail.name))
+  }, [detail.name, keymapRequests])
 
   useEffect(() => {
     if (cat !== 'input') return
-    let active = true
-    let pending = false
-    const refresh = async () => {
-      if (pending || keymapWrite.current.has(detail.name)) return
-      const revision = keymapRevision.current.get(detail.name)
-      pending = true
-      try {
-        const next = await api.GetVMKeymap(detail.name)
-        if (active && revision === keymapRevision.current.get(detail.name)) {
-          setKeymap(next)
-          setKeymapErr('')
-        }
-      } catch (e) {
-        if (active && revision === keymapRevision.current.get(detail.name)) setKeymapErr(parseAppError(e).summary)
-      } finally {
-        pending = false
-      }
-    }
+    const { refresh, stop } = keymapRequests.watch(detail.name)
     void refresh()
     const timer = window.setInterval(refresh, 3000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [cat, detail.name, running])
-
-  const updateKeymap = (req: VMKeymapUpdate) => {
-    const name = detail.name
-    if (keymapWrite.current.has(name)) return
-    keymapRevision.current.set(name, (keymapRevision.current.get(name) ?? 0) + 1)
-    keymapWrite.current.add(name)
-    setKeymapBusy(true)
-    setKeymapErr('')
-    void api.SetVMKeymap(name, req)
-      .then((next) => { if (activeVMNameRef.current === name) setKeymap(next) })
-      .catch((e) => { if (activeVMNameRef.current === name) setKeymapErr(parseAppError(e).summary) })
-      .finally(() => {
-        keymapWrite.current.delete(name)
-        if (activeVMNameRef.current === name) setKeymapBusy(false)
-      })
-  }
+    return () => { stop(); window.clearInterval(timer) }
+  }, [cat, detail.name, running, keymapRequests])
 
   const updateDriveShares = async (enabled: boolean, selected: string[]) => {
     if (driveBusyRef.current || !driveSettings) return
@@ -1535,8 +1499,8 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
             control={<Segmented<VMKeymapPreset> label={tr('keymapPresetTitle')} value={keymap.preset}
               options={[{ value: 'off', label: tr('keymapPresetOff') }, { value: 'win_to_cmd', label: tr('keymapPresetWinToCmd') }, { value: 'swap_alt_win', label: tr('keymapPresetSwapAltWin') }, { value: 'custom', label: tr('keymapPresetCustom') }]}
               onChange={(preset) => {
-                if (preset === keymap.preset) return
-                updateKeymap({ preset, bindings: preset === 'custom' && keymap.preset !== 'off' ? keymap.bindings : {} })
+                const request = keymapPresetUpdate(keymap, preset)
+                if (request) void keymapRequests.write(detail.name, request)
               }} />}
           />
           {keymap.preset === 'custom' && ([
@@ -1561,7 +1525,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                   { value: 'esc', label: tr('keymapGuestEsc') },
                   { value: 'disabled', label: tr('keymapGuestDisabled') },
                 ]}
-                onChange={(target) => updateKeymap({ preset: 'custom', bindings: { ...keymap.bindings, [modifier]: target } })} />}
+                onChange={(target) => { void keymapRequests.write(detail.name, { preset: 'custom', bindings: { ...keymap.bindings, [modifier]: target } }) }} />}
             />
           ))}
         </>}

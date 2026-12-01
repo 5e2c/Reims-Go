@@ -1,6 +1,6 @@
 /* Layer order: host-guard first so its !important usability invariants beat all
    normal and !important rules in base/theme/user (CSS Cascade 5); normal rules
-   follow base -> theme -> user (§5.1, B7/M15). */
+   follow base -> theme -> user. */
 @layer host-guard, base, theme, user;
 @import "./tokens.css";
 
@@ -1349,7 +1349,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .meter-fill.warn { background: var(--status-busy); }
 .meter-fill.high { background: var(--status-error); }
 
-/* ── Motion (emil-design-eng & apple-design) ───────────── */
+/* Motion keyframes */
 @keyframes rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
@@ -1533,7 +1533,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
   }
 }
 
-/* ── v0.2.6 Enhancements: Screenshot, Note, Dropzone, Snapshots, Log Filter, Welcome ── */
+/* Screen screenshot button, notes, dropzone, snapshots, log filter, welcome */
 .vm-screen.is-live { cursor: pointer; }
 .vm-screen-shot {
   position: absolute; right: 8px; bottom: 8px; z-index: 3;
@@ -1662,7 +1662,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .welcome-card h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .welcome-card p { font-size: var(--fs-13); color: var(--text-2); max-width: 380px; }
 
-/* Plugin system & UI Contract v1 (docs/plugin-architecture.md §5.1, §7.3, §9) */
+/* Plugin slots, safe-mode banner & UI Contract v2 (see docs/plugin-architecture.md) */
 .safe-mode-banner {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
   padding: 6px var(--sp-4); font-size: var(--fs-12);
@@ -1679,13 +1679,9 @@ button.status-issue + .status-metric { margin-left: 6px; }
 }
 .nav-item-trailing { display: inline-flex; align-items: center; flex-shrink: 0; }
 
-/* uiApi 2.0 full-window layers (ui-contract.ts): fixed to the window, never
-   take pointer input or focus, and freeze animations under reduced motion.
-   The shell is its own stacking context: the background layer (z -1) paints
-   over the shell's own background and under all of its content (themes make
-   the shell surfaces translucent to reveal it); the overlay layer (z 30) sits
-   above the titlebar and status bar (z 10). Dialogs, menus and tooltips are
-   portaled to body and the toaster sits outside the shell, so they stay on top. */
+/* uiApi 2.0 full-window layers (ui-contract.ts): `.app-shell` forms an isolated
+   stacking context so background (z -1) sits under content and overlay (z 30)
+   sits above chrome while portaled dialogs/menus/toasts stay on top. */
 .app-shell { position: relative; isolation: isolate; }
 .rg-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .rg-layer:empty { display: none; }
@@ -2034,7 +2030,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 }
 
 /* Host usability invariants locked with !important in earliest layer so themes
-   cannot override them even with !important (§5.1, B7/M15). */
+   cannot override them even with !important. */
 @layer host-guard {
   .rg-p-titlebar { --wails-draggable: drag !important; }
   :focus-visible:not(.dialog):not(.menu) { box-shadow: var(--focus-ring) !important; }

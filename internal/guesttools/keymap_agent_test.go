@@ -27,6 +27,8 @@ func TestGuestAgentKeymapScript(t *testing.T) {
 	}
 	for _, input := range []string{"(null)", "(\n)", "({ HIDKeyboardModifierMappingSrc = 30064771184; HIDKeyboardModifierMappingDst = 30064771299; })"} {
 		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+			lockShellFixture(t)
 			dir := t.TempDir()
 			fixture := keymapShellFixture + strings.ReplaceAll(agent[start:end], "/usr/bin/hidutil", "hidutil")
 			fixture += "\nprintf '%s\\n' \"$1\" > state\nsync_keymap_carrier '{}'\n"
@@ -52,6 +54,8 @@ func TestGuestAgentKeymapScript(t *testing.T) {
 	}
 	for _, teardown := range []string{"disable", "exit", "uninstall"} {
 		t.Run(teardown, func(t *testing.T) {
+			t.Parallel()
+			lockShellFixture(t)
 			dir := t.TempDir()
 			fixture := keymapShellFixture + strings.ReplaceAll(agent[start:end], "/usr/bin/hidutil", "hidutil") + keymapShellExercise
 			if teardown == "uninstall" {

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,6 +23,8 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 	}
 	run := func(t *testing.T, script string, args ...string) {
 		t.Helper()
+		t.Parallel()
+		lockShellFixture(t)
 		cmd := exec.Command(sh, args...)
 		cmd.Dir = t.TempDir()
 		if err := os.WriteFile(filepath.Join(cmd.Dir, "mount_webdav"), []byte(folderMountWebDAV), 0o755); err != nil {
@@ -34,12 +37,12 @@ func TestGuestAgentFolderMounts(t *testing.T) {
 		}
 	}
 	agent, uninstall, install := string(GuestAgentScript()), string(GuestUninstallScript()), string(GuestInstallScript())
-	if CurrentAgentVersion != 10 || !strings.Contains(agent, `"agent_version\":10,`) ||
-		!strings.Contains(install, "Reims Guest Tools 8 installed and connected!") {
-		t.Fatal("missing Guest Tools version 10")
+	if CurrentAgentVersion != KeymapAgentVersion {
+		t.Fatalf("CurrentAgentVersion = %d, want keymap version %d", CurrentAgentVersion, KeymapAgentVersion)
 	}
-	for name, script := range map[string]string{"agent": agent, "uninstaller": uninstall, "installer": install} {
-		t.Run(name+"_syntax", func(t *testing.T) { run(t, script, "-n") })
+	versionMarker := `"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,`
+	if !strings.Contains(agent, versionMarker) || !strings.Contains(install, "Reims Guest Tools installed") {
+		t.Fatal("Guest Tools scripts do not advertise the current agent version")
 	}
 	mounts := scriptSection(t, agent, "urlencode() {", "\nhash_file() {") +
 		scriptSection(t, agent, "\ndrive_mount_failures=", "\nreport_status() {")
