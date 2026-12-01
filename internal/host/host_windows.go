@@ -69,6 +69,7 @@ type staticHostSnapshot struct {
 	recGPU          *GPUInfo
 	topo            hybridTopology
 	topoOK          bool
+	memSpec         *HostMemorySpec
 }
 
 var (
@@ -90,6 +91,7 @@ func getStaticHostSnapshot() staticHostSnapshot {
 			recGPU:          PickRecommendedGPU(gpus),
 			topo:            topo,
 			topoOK:          ok,
+			memSpec:         probeHostMemorySpec(),
 		}
 	})
 	return staticHostData
@@ -114,6 +116,11 @@ func Inspect(dataRoot string) Report {
 		cp := *st.recGPU
 		recGPUCopy = &cp
 	}
+	var memSpecCopy *HostMemorySpec
+	if st.memSpec != nil {
+		cp := *st.memSpec
+		memSpecCopy = &cp
+	}
 	rep := Report{
 		OS:                        "windows",
 		Arch:                      runtime.GOARCH,
@@ -123,6 +130,7 @@ func Inspect(dataRoot string) Report {
 		NeedsColdRebootWorkaround: st.needsColdReboot,
 		GPUs:                      gpusCopy,
 		RecommendedGPU:            recGPUCopy,
+		MemorySpec:                memSpecCopy,
 	}
 	if rep.WHPX == WHPXReady {
 		rep.WHPXCaps = getCachedWHPXCapabilities()

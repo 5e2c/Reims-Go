@@ -47,8 +47,6 @@ export function DeleteSnapshot(arg1:string,arg2:string):Promise<void>;
 
 export function DeleteVM(arg1:string,arg2:boolean):Promise<void>;
 
-export function DiscardSuspend(arg1:string):Promise<void>;
-
 export function DeliverFileToGuest(arg1:string):Promise<string>;
 
 export function DeliverPathsToGuest(arg1:string,arg2:Array<string>):Promise<Array<string>>;
@@ -56,6 +54,8 @@ export function DeliverPathsToGuest(arg1:string,arg2:Array<string>):Promise<Arra
 export function DetachGuestTools(arg1:string):Promise<void>;
 
 export function DisablePlugin(arg1:string):Promise<void>;
+
+export function DiscardSuspend(arg1:string):Promise<void>;
 
 export function DismissTask(arg1:string):Promise<void>;
 
@@ -185,9 +185,9 @@ export function ResizeVMDisk(arg1:string,arg2:string):Promise<reims.DiskResizeRe
 
 export function RestartVM(arg1:string):Promise<void>;
 
-export function ResumeVM(arg1:string):Promise<void>;
-
 export function RestoreSnapshot(arg1:string,arg2:string):Promise<void>;
+
+export function ResumeVM(arg1:string):Promise<void>;
 
 export function SaveCustomThemeScheme(arg1:plugin.CustomThemeScheme):Promise<void>;
 
@@ -210,6 +210,8 @@ export function SetMinimizeToTray(arg1:boolean):Promise<void>;
 export function SetPluginSettings(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
+
+export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
 
 export function SetVMAffinity(arg1:string,arg2:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
