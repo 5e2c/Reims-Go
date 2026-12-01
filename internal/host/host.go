@@ -1,6 +1,8 @@
 package host
 
-import "strings"
+import (
+	"strings"
+)
 
 type GPUKind string
 
@@ -62,6 +64,7 @@ type Report struct {
 	DefenderRealtimeActive bool             `json:"defender_realtime_active,omitempty"`
 	OS                     string           `json:"os"`
 	Arch                   string           `json:"arch"`
+	Timezone               string           `json:"timezone,omitempty"`
 	LogicalCPUs            int              `json:"logical_cpus"`
 	PhysicalCores          int              `json:"physical_cores"`
 	HasHybridCores         bool             `json:"has_hybrid_cores"`
