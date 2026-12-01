@@ -186,6 +186,10 @@ export function FocusVMWindowWithDriver(arg1, arg2) {
   return window['go']['app']['App']['FocusVMWindowWithDriver'](arg1, arg2);
 }
 
+export function ForceQuitApp() {
+  return window['go']['app']['App']['ForceQuitApp']();
+}
+
 export function GetActiveTheme() {
   return window['go']['app']['App']['GetActiveTheme']();
 }

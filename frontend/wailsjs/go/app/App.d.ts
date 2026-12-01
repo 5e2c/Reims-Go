@@ -102,6 +102,8 @@ export function FocusVMWindow(arg1:string):Promise<void>;
 
 export function FocusVMWindowWithDriver(arg1:string,arg2:string):Promise<void>;
 
+export function ForceQuitApp():Promise<void>;
+
 export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 
 export function GetLicenseTexts():Promise<app.LicenseTexts>;

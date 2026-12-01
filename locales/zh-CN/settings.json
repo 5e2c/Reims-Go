@@ -282,6 +282,10 @@
   "gpuUnavailableHint": "没有找到能加速的显卡，可改用 VMware SVGA",
   "minimizeToTray": "关闭窗口时最小化到系统托盘",
   "minimizeToTraySub": "关闭窗口后剪贴板和共享文件夹继续工作，可从托盘启停虚拟机",
+  "forceQuitAppTitle": "强制退出 Reims-Go",
+  "forceQuitAppSub": "对所有运行中的虚拟机执行硬关机，未保存的数据可能丢失。",
+  "forceQuitAppButton": "强制退出",
+  "forceQuitInProgress": "正在强制退出…",
   "hostDisplays": "物理显示器",
   "hostDisplayPrimary": "主屏",
   "multiDisplayHint": {

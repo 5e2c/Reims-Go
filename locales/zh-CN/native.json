@@ -1034,6 +1034,8 @@
     ]
   },
   "err.dataroot.busy_vms": "仍有虚拟机正在运行，请先全部关机后再切换数据目录",
+  "err.quit.stop_failed": "无法关闭虚拟机「{name}」，已取消退出。",
+  "err.quit.timeout": "虚拟机「{name}」关机超时，已取消退出。",
   "err.dataroot.busy_tasks": "仍有后台下载或创建任务进行中，请等待任务结束或取消后再切换数据目录",
   "font.script.zh_hant": "繁体中文（繁體中文）",
   "font.script.zh_hans": "简体中文",

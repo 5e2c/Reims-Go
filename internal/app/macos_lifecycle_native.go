@@ -347,6 +347,10 @@ func (a *App) startVMLegacy(name string) error {
 }
 
 func (a *App) stopVMLegacy(name string, force bool) error {
+	return a.stopVMLegacyCtx(context.Background(), name, force)
+}
+
+func (a *App) stopVMLegacyCtx(ctx context.Context, name string, force bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -368,9 +372,9 @@ func (a *App) stopVMLegacy(name string, force bool) error {
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
 	if force {
-		err = c.StopForce(context.Background(), name, w, w)
+		err = c.StopForce(ctx, name, w, w)
 	} else {
-		err = c.Stop(context.Background(), name, w, w)
+		err = c.Stop(ctx, name, w, w)
 	}
 	if err != nil {
 		a.mu.Lock()

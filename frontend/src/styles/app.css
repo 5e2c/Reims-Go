@@ -534,6 +534,11 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 1px 3px rgba(255, 59, 48, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 .btn-danger:hover:not(:disabled) { filter: brightness(1.06); background: var(--danger); }
+.shutdown-button { display: inline-flex; }
+.shutdown-button > .btn:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.shutdown-button > .btn:last-child {
+  padding-inline: 6px; border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 0;
+}
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: none; }
 .btn-ghost:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 

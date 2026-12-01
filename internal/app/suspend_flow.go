@@ -72,6 +72,10 @@ func (a *App) ResumeVM(name string) error {
 }
 
 func (a *App) ResumeVMWithDriver(driverID, name string) error {
+	if err := a.beginVMStart(); err != nil {
+		return err
+	}
+	defer a.vmStarts.Done()
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}

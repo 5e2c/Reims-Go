@@ -282,6 +282,10 @@
   "gpuUnavailableHint": "No GPU available for acceleration; try VMware SVGA",
   "minimizeToTray": "Minimize to system tray on close",
   "minimizeToTraySub": "Clipboard and shared folders keep working; start and stop VMs from the tray",
+  "forceQuitAppTitle": "Force quit Reims-Go",
+  "forceQuitAppSub": "Cuts power to running virtual machines. Unsaved data may be lost.",
+  "forceQuitAppButton": "Force quit",
+  "forceQuitInProgress": "Force quitting…",
   "hostDisplays": "Physical displays",
   "hostDisplayPrimary": "Primary",
   "multiDisplayHint": {

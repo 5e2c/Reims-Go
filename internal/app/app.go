@@ -35,6 +35,7 @@ type PendingChange struct {
 }
 
 type AppState struct {
+	QuitMode       string                     `json:"quit_mode,omitempty"`
 	Config         *config.Config             `json:"config"`
 	Host           host.Report                `json:"host"`
 	Optimizations  []host.Optimization        `json:"optimizations"`
@@ -90,6 +91,8 @@ type App struct {
 	imeBridge      *host.IMEBridge
 	trayMgr        *tray.Manager
 	allowQuit      bool
+	quitMode       string
+	vmStarts       sync.WaitGroup
 	lastVMs        []driver.VMListItem
 	lastVMsAt      time.Time     // when pollVMs last refreshed lastVMs; zero = stale
 	pollWake       chan struct{} // wakePoll: run pollVMs now instead of at its next tick
@@ -199,10 +202,17 @@ func (a *App) startIMEBridge() {
 func (a *App) beforeClose(ctx context.Context) bool {
 	a.mu.Lock()
 	allow := a.allowQuit
+	quitting := a.quitMode != ""
 	toTray := a.cfg.ShouldMinimizeToTray()
 	hasTray := a.trayMgr != nil
 	a.mu.Unlock()
-	if !allow && toTray && hasTray {
+	if allow {
+		return false
+	}
+	if quitting {
+		return true
+	}
+	if toTray && hasTray {
 		a.setWindowHidden(true)
 		wailsRuntime.WindowHide(ctx)
 		return true
@@ -675,7 +685,11 @@ func (a *App) GetState() AppState {
 		activeGuides = guideMgr.ActiveNames()
 	}
 
+	a.mu.Lock()
+	quitMode := a.quitMode
+	a.mu.Unlock()
 	return AppState{
+		QuitMode:            quitMode,
 		Config:              &cfgCopy,
 		Host:                rep,
 		Optimizations:       opts,
@@ -745,28 +759,8 @@ func (a *App) ShowMainWindow() {
 // RequestClose handles the custom titlebar close button: hides to system tray
 // when MinimizeToTray is enabled, or quits the application otherwise.
 func (a *App) RequestClose() {
-	if a.ctx == nil {
-		return
-	}
-	a.mu.Lock()
-	toTray := a.cfg.ShouldMinimizeToTray()
-	hasTray := a.trayMgr != nil
-	a.mu.Unlock()
-	if toTray && hasTray {
-		a.setWindowHidden(true)
-		wailsRuntime.WindowHide(a.ctx)
-		return
-	}
-	a.QuitApp()
-}
-
-// QuitApp exits Reims-Go completely (bypassing minimize-to-tray).
-func (a *App) QuitApp() {
-	a.mu.Lock()
-	a.allowQuit = true
-	a.mu.Unlock()
 	if a.ctx != nil {
-		wailsRuntime.Quit(a.ctx)
+		wailsRuntime.Quit(a.ctx) // beforeClose applies the window-close preference.
 	}
 }
 
@@ -782,9 +776,7 @@ func (a *App) startTray() {
 			}
 		},
 		OnVMAction: a.trayVMAction,
-		OnQuit: func() {
-			a.QuitApp()
-		},
+		OnQuit:     a.QuitApp,
 		GetSnapshot: func() tray.Snapshot {
 			a.mu.Lock()
 			cfgCopy := *a.cfg

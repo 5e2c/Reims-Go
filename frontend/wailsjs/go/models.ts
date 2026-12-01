@@ -1,6 +1,7 @@
 export namespace app {
 	
 	export class AppState {
+	    quit_mode?: string;
 	    config?: config.Config;
 	    host: host.Report;
 	    optimizations: host.Optimization[];
@@ -28,6 +29,7 @@ export namespace app {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.quit_mode = source["quit_mode"];
 	        this.config = this.convertValues(source["config"], config.Config);
 	        this.host = this.convertValues(source["host"], host.Report);
 	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
