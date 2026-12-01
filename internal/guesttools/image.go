@@ -198,64 +198,67 @@ ensure_webdav_mount() {
 }
 
 sleep_active="false"
+drive_mount_failures=""
+previous_desired_drives=""
 
-is_drive_mounted() {
-    mount 2>/dev/null | grep -F "on $1 (" >/dev/null 2>&1
-}
+` + guestDriveCleanup + `
 
-update_drive_link() {
-    letter="$1"
-    mount_point="$DRIVE_MOUNT_ROOT/$letter"
-    link="$HOME/Desktop/Windows $letter"
-    if [ -L "$link" ]; then
-        [ "$(readlink "$link" 2>/dev/null || true)" = "$mount_point" ] && return 0
-        rm -f "$link" 2>/dev/null || true
-    elif [ -e "$link" ]; then
-        return 0
+mount_drive_readonly() (
+    drive="$1"
+    target="$2"
+    if [ -L "$target" ]; then
+        printf 'Mount point is a symbolic link: %s\n' "$target" >&2
+        return 1
     fi
-    ln -s "$mount_point" "$link" 2>/dev/null || true
-}
+    mkdir -p "$target" || return 1
+    token_length=${#REIMS_TOKEN}
+    if [ "$token_length" -eq 0 ] || [ "$token_length" -gt 255 ]; then
+        printf 'Invalid WebDAV credential length\n' >&2
+        return 1
+    fi
+    dav_url="${REIMS_HOST_URL%/}/dav/$(urlencode "$REIMS_VM")/drives/$drive/"
 
-remove_drive_link() {
-    letter="$1"
-    mount_point="$DRIVE_MOUNT_ROOT/$letter"
-    link="$HOME/Desktop/Windows $letter"
-    if [ -L "$link" ] && [ "$(readlink "$link" 2>/dev/null || true)" = "$mount_point" ]; then
-        rm -f "$link" 2>/dev/null || true
-    fi
-}
-
-unmount_drive() {
-    letter="$1"
-    mount_point="$DRIVE_MOUNT_ROOT/$letter"
-    if is_drive_mounted "$mount_point"; then
-        umount "$mount_point" >/dev/null 2>&1 || true
-    fi
-    remove_drive_link "$letter"
-    if ! is_drive_mounted "$mount_point"; then
-        rmdir "$mount_point" 2>/dev/null || true
-    fi
-}
+    # Use the credential descriptor accepted by Apple's WebDAV NetFS helper.
+    # Each field has a 32-bit big-endian length: user, password, proxy
+    # user, proxy password, then TLS properties. The descriptor must be seekable.
+    auth_file=$(mktemp "$TMP_DIR/drive-auth.XXXXXX") || return 1
+    trap 'rm -f "$auth_file"' EXIT
+    {
+        rm -f "$auth_file" || return 1
+        printf '\000\000\000\005reims' >&3 || return 1
+        printf '\000\000\000%b%s' "\\0$(printf '%03o' "$token_length")" "$REIMS_TOKEN" >&3 || return 1
+        printf '\000\000\000\000\000\000\000\000\000\000\000\000' >&3 || return 1
+        exec mount_webdav -a 3 -S -o rdonly -v "Windows $drive" "$dav_url" "$target"
+    } 3<>"$auth_file"
+)
 
 mount_drive() {
     letter="$1"
     mount_point="$DRIVE_MOUNT_ROOT/$letter"
-    if is_drive_mounted "$mount_point"; then
-        update_drive_link "$letter"
-        return 0
-    fi
-    command -v mount_webdav >/dev/null 2>&1 || return 0
-    host_addr=${REIMS_HOST_URL#http://}
-    host_addr=${host_addr#https://}
-    host_addr=${host_addr%/}
-    dav_url="http://reims:${REIMS_TOKEN}@${host_addr}/dav/${REIMS_VM}/drives/${letter}/"
-    mkdir -p "$mount_point"
-    # Prefer a client read-only mount where supported; the host remains the authority.
-    if mount_webdav -o ro -v "Windows $letter" "$dav_url" "$mount_point" >/dev/null 2>&1 || \
-       mount_webdav -o ro "$dav_url" "$mount_point" >/dev/null 2>&1 || \
-       mount_webdav -v "Windows $letter" "$dav_url" "$mount_point" >/dev/null 2>&1 || \
-       mount_webdav "$dav_url" "$mount_point" >/dev/null 2>&1; then
-        update_drive_link "$letter"
+    case "$(drive_mount_type "$mount_point")" in
+        webdav) ;;
+        "")
+            mount_output=$(mount_drive_readonly "$letter" "$mount_point" 2>&1) || {
+                mount_status=$?
+                case "$drive_mount_failures" in
+                    *"$letter"*) ;;
+                    *)
+                        printf 'Windows drive %s: mount failed (exit %s)\n' "$letter" "$mount_status" >&2
+                        [ -z "$mount_output" ] || printf '%s\n' "$mount_output" >&2
+                        drive_mount_failures="$drive_mount_failures$letter"
+                        ;;
+                esac
+                return 0
+            }
+            ;;
+        *) return 0 ;;
+    esac
+    case "$drive_mount_failures" in
+        *"$letter"*) drive_mount_failures=$(printf '%s' "$drive_mount_failures" | tr -d "$letter") ;;
+    esac
+    link="$HOME/Desktop/Windows $letter"
+    if [ ! -L "$link" ] && [ ! -e "$link" ]; then
+        ln -s "$mount_point" "$link" 2>/dev/null || true
     fi
 }
 
@@ -264,14 +267,11 @@ sync_drive_mounts() {
     desired=$(printf '%s\n' "$cfg_json" | \
         sed -n 's/.*"shared_drives"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' | \
         tr ',' '\n' | sed -n 's/^[[:space:]]*"\([A-Z]\)"[[:space:]]*$/\1/p' | tr '\n' ' ')
-    for mount_point in "$DRIVE_MOUNT_ROOT"/*; do
-        [ -d "$mount_point" ] || continue
-        letter=${mount_point##*/}
-        case " $desired " in
-            *" $letter "*) ;;
-            *) unmount_drive "$letter" ;;
-        esac
-    done
+    if [ "$desired" != "$previous_desired_drives" ]; then
+        previous_desired_drives="$desired"
+        drive_mount_failures=""
+    fi
+    unmount_unused_drives "$desired"
     for letter in $desired; do
         mount_drive "$letter"
     done
@@ -638,18 +638,45 @@ DRIVE_MOUNT_ROOT="$HOME/ReimsWindowsDrives"
 uid=$(id -u)
 launchctl bootout "gui/$uid" "$PLIST" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
 umount "$SHARE_MOUNT" 2>/dev/null || true
-for mount_point in "$DRIVE_MOUNT_ROOT"/*; do
-    [ -d "$mount_point" ] || continue
-    letter=${mount_point##*/}
-    umount "$mount_point" 2>/dev/null || true
-    link="$HOME/Desktop/Windows $letter"
-    [ -L "$link" ] && rm -f "$link" 2>/dev/null || true
-done
+` + guestDriveCleanup + `
+unmount_unused_drives ""
 rm -f "$PLIST"
 rm -rf "$APP_DIR"
 echo "Reims Guest Tools uninstalled. Your ~/ReimsShare files were kept."
 `)
 }
+
+const guestDriveCleanup = `
+drive_mount_type() {
+    [ ! -L "$1" ] || return 0
+    mount 2>/dev/null | awk -v target=" on $1 (" '
+        pos = index($0, target) {
+            split(substr($0, pos + length(target)), options, /[,)]/)
+            print options[1]
+            exit
+        }
+    '
+}
+
+unmount_unused_drives() {
+    for drive_path in "$DRIVE_MOUNT_ROOT"/*; do
+        [ -d "$drive_path" ] && [ ! -L "$drive_path" ] || continue
+        drive_letter=${drive_path##*/}
+        case "$drive_letter" in [A-Z]) ;; *) continue ;; esac
+        case " $1 " in *" $drive_letter "*) continue ;; esac
+        case "$(drive_mount_type "$drive_path")" in
+            webdav) umount "$drive_path" >/dev/null 2>&1 || continue ;;
+            "") ;;
+            *) continue ;;
+        esac
+        drive_link="$HOME/Desktop/Windows $drive_letter"
+        if [ -L "$drive_link" ] && [ "$(readlink "$drive_link")" = "$drive_path" ]; then
+            rm -f "$drive_link" 2>/dev/null || true
+        fi
+        rmdir "$drive_path" 2>/dev/null || true
+    done
+}
+`
 
 // GuestPmsetScript offers an optional system-wide pmset configuration command
 // for users who want persistent no-sleep settings even before login.

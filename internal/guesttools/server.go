@@ -37,6 +37,8 @@ const (
 	ConfigFileName    = ".reims-go-tools.json"
 )
 
+const bridgeProtocolVersion = 4
+
 // ErrGuestToolsNotConnected is returned when a guest-assisted operation
 // requires a live Guest Tools agent inside macOS.
 var ErrGuestToolsNotConnected = errors.New("guest tools not connected")
@@ -692,7 +694,7 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":           true,
 		"vm":           vm.name,
-		"version":      DriveShareAgentVersion,
+		"version":      bridgeProtocolVersion,
 		"capabilities": caps,
 	})
 }
