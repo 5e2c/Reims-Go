@@ -9,6 +9,6 @@ const windowHandoffWorks = false
 
 func findWindow() uintptr { return 0 }
 
-func sendToWindow(uintptr, []string) error { return errors.ErrUnsupported }
+func sendToWindow(uintptr, []string, uint32) error { return errors.ErrUnsupported }
 
 func spawnWindow([]string) error { return errors.ErrUnsupported }

@@ -6,11 +6,13 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/cli"
 	"github.com/wailsapp/wails/v2/pkg/options"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // afterStartup runs the launch request once the window's context exists. A
@@ -41,6 +43,15 @@ func (a *App) onSecondInstance(data options.SecondInstanceData) {
 // (double-click while running in the tray) brings the window forward. A
 // `vm start` handed over from the command line leaves the window as it is.
 func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
+	if w.CloseVM != "" {
+		if a.ctx != nil {
+			go func() {
+				a.ShowMainWindow()
+				wailsRuntime.EventsEmit(a.ctx, "reims:vm-close-request", w.CloseVM)
+			}()
+		}
+		return
+	}
 	if w.StartVM == "" {
 		if secondLaunch && !w.Background {
 			a.ShowMainWindow()
@@ -68,6 +79,17 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 			}
 		}
 	}()
+}
+
+func vmCloseRequestEnv(name string) []string {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	return []string{
+		"REIMS_GO_VM_CLOSE_EXE=" + executable,
+		"REIMS_GO_VM_CLOSE_NAME=" + name,
+	}
 }
 
 // logCapture keeps the last few log lines one source emits while it is

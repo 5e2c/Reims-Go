@@ -1474,6 +1474,9 @@ func (a *App) StartVM(name string) error {
 		host.ShouldUseFixedGuestMode(curDetail.Borderless, curDetail.Resolution, rep.PrimaryDisplay) {
 		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
 	}
+	if prep.Runtime.Manifest.HasCapability("client-window-close") {
+		c.Env = append(c.Env, vmCloseRequestEnv(name)...)
+	}
 
 	a.mu.Lock()
 	a.transitions[name] = "starting"

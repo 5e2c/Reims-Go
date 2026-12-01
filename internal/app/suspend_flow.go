@@ -130,6 +130,9 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail) error {
 		host.ShouldUseFixedGuestMode(d.Borderless, d.Resolution, rep.PrimaryDisplay) {
 		prep.Client.Env = append(prep.Client.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
 	}
+	if prep.Runtime.Manifest.HasCapability("client-window-close") {
+		prep.Client.Env = append(prep.Client.Env, vmCloseRequestEnv(name)...)
+	}
 
 	startAt := time.Now()
 	out := vmstart.LineWriter(func(line string) { a.emitLog(name, line) })
