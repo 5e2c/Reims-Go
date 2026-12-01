@@ -2,6 +2,8 @@
   "keymapGroupTitle": "Modifier keys",
   "keymapGroupNote": "Applies only while this VM is focused. Ctrl+Alt+Win is reserved for releasing capture.",
   "keymapPresetTitle": "Preset",
+  "keymapCaptureHostShortcutsTitle": "Capture Host Shortcuts",
+  "keymapCaptureHostShortcutsDesc": "Block Windows shortcuts that use Win or Alt while the VM is focused. Unmapped Win and Alt keys act as Command and Option in macOS.",
   "keymapRunning": "Active while this VM is focused",
   "keymapStopped": "Applies when this VM is running",
   "keymapWaiting": "Waiting for Guest Tools to connect",

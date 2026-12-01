@@ -31,7 +31,7 @@ import {
 } from '../lib/format'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
-import { createKeymapRequests, keymapPresetUpdate, type KeymapState } from '../lib/vmKeymap'
+import { createKeymapRequests, keymapPresetUpdate, keymapUpdate, type KeymapState } from '../lib/vmKeymap'
 import { createVMSettingRequests, type VMSettingState } from '../lib/vmSettingRequests'
 import { DiskCompactResult, DiskResizeResult, DisplayInfo, DriveShareSettings, HostReport, Locale, Optimization, PluginInfo, SetOpts, SharedFolderInfo, SharedFolderMode, SharedFolderSettings, SMBIOSIdentity, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
 import { Button, IconButton } from '../ui/controls'
@@ -1607,7 +1607,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
         {keymapErr && <div className="notice notice-error" role="alert">{keymapErr}</div>}
         {keymap && <>
           <SetRow title={tr('keymapPresetTitle')} disabled={keymapBusy}
-            desc={keymap.preset === 'off' ? undefined
+            desc={keymap.preset === 'off' && !keymap.capture_host_shortcuts ? undefined
               : !keymap.input_service_available ? tr('keymapInputServiceRequired')
               : !keymap.running ? tr('keymapStopped')
               : keymap.needs_guest_tools && !keymap.guest_connected ? tr('keymapWaiting')
@@ -1621,6 +1621,10 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                 const request = keymapPresetUpdate(keymap, preset)
                 if (request) void keymapRequests.write(detail.name, request)
               }} />}
+          />
+          <SetRow title={tr('keymapCaptureHostShortcutsTitle')} desc={tr('keymapCaptureHostShortcutsDesc')} disabled={keymapBusy}
+            control={<Switch label={tr('keymapCaptureHostShortcutsTitle')} checked={keymap.capture_host_shortcuts}
+              onChange={(capture_host_shortcuts) => { void keymapRequests.write(detail.name, keymapUpdate(keymap, { capture_host_shortcuts })) }} />}
           />
           {keymap.preset === 'custom' && ([
             ['lwin', 'keymapHostLwin'],
@@ -1644,7 +1648,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                   { value: 'esc', label: tr('keymapGuestEsc') },
                   { value: 'disabled', label: tr('keymapGuestDisabled') },
                 ]}
-                onChange={(target) => { void keymapRequests.write(detail.name, { preset: 'custom', bindings: { ...keymap.bindings, [modifier]: target } }) }} />}
+                onChange={(target) => { void keymapRequests.write(detail.name, keymapUpdate(keymap, { bindings: { [modifier]: target } })) }} />}
             />
           ))}
         </>}

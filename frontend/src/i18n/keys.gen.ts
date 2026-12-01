@@ -510,6 +510,8 @@ export type I18nKey =
   | "kernelIrqchipLabel"
   | "kernelIrqchipOff"
   | "kernelIrqchipOn"
+  | "keymapCaptureHostShortcutsDesc"
+  | "keymapCaptureHostShortcutsTitle"
   | "keymapGroupNote"
   | "keymapGroupTitle"
   | "keymapGuestDefault"

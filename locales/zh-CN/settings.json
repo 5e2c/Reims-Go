@@ -2,6 +2,8 @@
   "keymapGroupTitle": "修饰键映射",
   "keymapGroupNote": "仅在此虚拟机窗口位于前台时生效。Ctrl+Alt+Win 保留用于释放捕获。",
   "keymapPresetTitle": "映射预设",
+  "keymapCaptureHostShortcutsTitle": "聚焦时拦截宿主机快捷键",
+  "keymapCaptureHostShortcutsDesc": "虚拟机获得焦点时，拦截 Windows 的 Win 和 Alt 快捷键。未单独映射的 Win 和 Alt 在 macOS 中仍用作 Command 和 Option。",
   "keymapRunning": "虚拟机获得焦点时生效",
   "keymapStopped": "虚拟机启动后生效",
   "keymapWaiting": "等待 Guest Tools 连接",

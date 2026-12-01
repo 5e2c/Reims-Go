@@ -36,6 +36,7 @@ export namespace app {
 	export class VMKeymapUpdate {
 		preset: string;
 		bindings: Record<string, string>;
+		capture_host_shortcuts?: boolean;
 
 		static createFrom(source: object | string = {}) {
 			return new VMKeymapUpdate(source);
@@ -45,12 +46,14 @@ export namespace app {
 			if (typeof source === "string") source = JSON.parse(source) as Partial<VMKeymapUpdate>;
 			this.preset = source.preset ?? "off";
 			this.bindings = source.bindings ?? {};
+			this.capture_host_shortcuts = source.capture_host_shortcuts;
 		}
 	}
 
 	export class VMKeymapStatus {
 		preset: string;
 		bindings: Record<string, string>;
+		capture_host_shortcuts: boolean;
 		needs_guest_tools: boolean;
 		guest_connected: boolean;
 		guest_agent_version?: number;
@@ -68,6 +71,7 @@ export namespace app {
 			if (typeof source === "string") source = JSON.parse(source) as Partial<VMKeymapStatus>;
 			this.preset = source.preset ?? "off";
 			this.bindings = source.bindings ?? {};
+			this.capture_host_shortcuts = source.capture_host_shortcuts ?? false;
 			this.needs_guest_tools = source.needs_guest_tools ?? false;
 			this.guest_connected = source.guest_connected ?? false;
 			this.guest_agent_version = source.guest_agent_version;
