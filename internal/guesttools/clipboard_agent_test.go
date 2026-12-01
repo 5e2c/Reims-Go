@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -19,8 +20,11 @@ func TestGuestAgentClipboardScript(t *testing.T) {
 	agent := string(GuestAgentScript())
 	start := strings.Index(agent, "read_local_clipboard() {")
 	end := strings.Index(agent, "sync_files() {")
-	if start < 0 || end <= start || !strings.Contains(agent, "agent_version\\\":6") {
-		t.Fatal("missing generated clipboard code or agent version 6")
+	if start < 0 || end <= start {
+		t.Fatal("missing generated clipboard code")
+	}
+	if !regexp.MustCompile(`agent_version\\":([6-9]|[1-9][0-9]+)\}`).MatchString(agent) {
+		t.Fatal("clipboard sync requires agent version 6 or newer")
 	}
 	if !strings.Contains(agent[start:end], `-H "Content-Type: $ct" ${1+"$@"}`) {
 		t.Fatal("POST must guard empty positional arguments under Bash 3.2 set -u")

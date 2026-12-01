@@ -413,6 +413,7 @@ export namespace app {
 	    uptime_seconds: number;
 	    guest_tools_connected: boolean;
 	    guest_tools_mount_mode?: string;
+	    guest_tools_agent_version?: number;
 	    guest_tools_sleep_guard: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -437,6 +438,7 @@ export namespace app {
 	        this.uptime_seconds = source["uptime_seconds"];
 	        this.guest_tools_connected = source["guest_tools_connected"];
 	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
+	        this.guest_tools_agent_version = source["guest_tools_agent_version"];
 	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
 	    }
 	}
