@@ -1,0 +1,525 @@
+diff --git a/crates/metal2vulkan-runtime/src/block.rs b/crates/metal2vulkan-runtime/src/block.rs
+index 0ac77ecac0f3abb9e9b76fb82d17c3536e22f4f5..426d025513a2f04e97f31efa66d1632635f7254d 100644
+--- a/crates/metal2vulkan-runtime/src/block.rs
++++ b/crates/metal2vulkan-runtime/src/block.rs
+@@ -54,6 +54,12 @@ impl Block {
+         Block { claim }
+     }
+ 
++    /// Returns capture/replay address metadata for this block (if supported).
++    pub fn capture_info(&self) -> Option<memory::BlockCaptureInfo> {
++        let (core, block) = self.held().ok()?;
++        core.pool.capture_info(&block.memory)
++    }
++
+     /// Whether the block is of `core`'s device.
+     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
+         Weak::as_ptr(&self.claim.core) == Arc::as_ptr(core)
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index 8edf1f27202f9a19b19cc4a4484d1e31341b8ab1..68f79440cc7727f2fae6063756380fe7a85ce7f9 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -273,6 +273,7 @@ pub(crate) struct Core {
+     /// every render pipeline takes its colour flag, and a draw reads an attachment of its pass
+     /// with the image in the feedback layout.
+     pub(crate) feedback_loop: bool,
++    pub(crate) capture_replay: bool,
+     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
+     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
+     pub(crate) fault: Option<ash::ext::device_fault::Device>,
+@@ -860,6 +861,7 @@ impl Device {
+             ticks,
+             calibrated,
+             feedback_loop: capabilities.feedback_loop,
++            capture_replay: capabilities.buffer_device_address_capture_replay,
+             fault,
+             indirect,
+             attachment_reads: capabilities.attachment_reads,
+@@ -1140,6 +1142,41 @@ impl Device {
+     /// allocation past the device's count; [`Limit::AllocationNotMapped`](crate::Limit::AllocationNotMapped)
+     /// where the consumer did not map the allocation the take made; [`Error::Vulkan`] where the
+     /// device is out of memory or lost; [`Error::Quiesced`].
++    /// Whether Vulkan `bufferDeviceAddressCaptureReplay` is enabled on this device.
++    pub fn buffer_device_address_capture_replay(&self) -> bool {
++        self.shared.core.capture_replay
++    }
++
++    /// Waits non-destructively until all in-flight GPU work has completed and retired.
++    pub fn wait_idle(&self) -> Result<(), Error> {
++        let core = &self.shared.core;
++        if core.closed() {
++            return Err(Error::Quiesced);
++        }
++        // Wait for submitted command buffers to retire on the completion thread.
++        let deadline = Instant::now() + Duration::from_secs(10);
++        while core.pool.in_flight() > 0 && Instant::now() < deadline {
++            std::thread::sleep(Duration::from_millis(1));
++        }
++        // SAFETY: `device` is live and wait_idle synchronizes all host queues.
++        let _q = lock(&core.queues.runtime);
++        unsafe { core.device.device_wait_idle() }.map_err(Error::vulkan("vkDeviceWaitIdle"))?;
++        Ok(())
++    }
++
++    /// Replays a previously captured block at its exact Vulkan device address.
++    pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
++        let core = &self.shared.core;
++        if core.closed() {
++            return Err(Error::Quiesced);
++        }
++        let memory = core.pool.take_replayed(core, capture, crate::counters::Site::take(capture.class))?;
++        let info = memory.info();
++        let block = memory::Block::new(memory, Arc::clone(core));
++        Ok(Block::claim(core, info, block))
++    }
++
++    /// Allocates a new GPU memory block of `class` and `len` bytes.
+     pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error> {
+         let core = &self.shared.core;
+         if core.closed() {
+diff --git a/crates/metal2vulkan-runtime/src/event.rs b/crates/metal2vulkan-runtime/src/event.rs
+index fe95046625fb1d1c81e2925458c22c4dd3641197..8b47e5604f50dec0549733c515ce80e02dbe348e 100644
+--- a/crates/metal2vulkan-runtime/src/event.rs
++++ b/crates/metal2vulkan-runtime/src/event.rs
+@@ -140,6 +140,35 @@ impl Event {
+     }
+ }
+ 
++impl Event {
++    /// Reads the current signaled value of this timeline event (for checkpointing).
++    pub fn signaled_value(&self) -> u64 {
++        let inner = &self.inner;
++        let state = lock(&inner.state);
++        let floor = state.observed.max(state.floor);
++        inner.reached(None).map_or(floor, |reached| reached.max(floor))
++    }
++
++    /// Restores the timeline semaphore and CPU floor to `value` on a freshly created event.
++    pub fn restore_signaled_value(&self, value: u64) -> Result<(), Error> {
++        if value == 0 {
++            return Ok(());
++        }
++        let inner = &self.inner;
++        let info = vk::SemaphoreSignalInfo::default()
++            .semaphore(inner.semaphore)
++            .value(value);
++        // SAFETY: `semaphore` is a live timeline semaphore on `inner.core.device`.
++        unsafe { inner.core.device.signal_semaphore(&info) }
++            .map_err(Error::vulkan("vkSignalSemaphore"))?;
++        let mut state = lock(&inner.state);
++        state.floor = state.floor.max(value);
++        state.observed = state.observed.max(value);
++        inner.changed.notify_all();
++        Ok(())
++    }
++}
++
+ impl SharedEvent {
+     /// `signaledValue`: the higher of the semaphore's value and the host's floor, the semaphore's
+     /// value being one a host wait confirmed: a counter read finds it, and a wait with a timeout
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+index 0e165934f4b7534d0a093b1a22bcd763a47db8d7..90c7f9e354af205aa5a6b2fbeb506e58fbba1ab8 100644
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -1079,6 +1079,8 @@ pub struct Capabilities {
+     /// [`ATTACHMENT_READ_EXTENSIONS`]: a draw reads an attachment through the attachment feedback
+     /// loop, the feedback layout its image moves to and the flag every render pipeline takes.
+     pub feedback_loop: bool,
++    /// Whether `bufferDeviceAddressCaptureReplay` is enabled for checkpoint/restore.
++    pub buffer_device_address_capture_replay: bool,
+     /// The features device creation enables: every one the floor requires, each of the optional,
+     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
+     /// and fault-report ones the device reports, the attachment-read ones where
+@@ -1425,6 +1427,10 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
+         return Err(BelowFloor { missing });
+     };
++    let capture_replay = reported.vulkan12.buffer_device_address_capture_replay == vk::TRUE;
++    if capture_replay {
++        features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
++    }
+     for feature in (OPTIONAL.iter().chain(STEP_RATES))
+         .chain(MIN_LOD_CLAMPS)
+         .chain(FILL_MODES)
+@@ -1491,6 +1497,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
+         attachment_reads,
+         feedback_loop,
++        buffer_device_address_capture_replay: capture_replay,
+         features,
+         extensions: DEVICE_EXTENSIONS
+             .iter()
+diff --git a/crates/metal2vulkan-runtime/src/lib.rs b/crates/metal2vulkan-runtime/src/lib.rs
+index a2d59cc6f31eb64307c1a886fe7cf75f401511b1..557a1a4b213773df976895f703cd4c037ad2602b 100644
+--- a/crates/metal2vulkan-runtime/src/lib.rs
++++ b/crates/metal2vulkan-runtime/src/lib.rs
+@@ -100,7 +100,7 @@ pub use host_bytes::HostBytes;
+ pub use import::ImportHandle;
+ pub use indirect::{IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType};
+ pub use instance::{Instance, PhysicalDevice};
+-pub use memory::{AllocationId, AllocationInfo, BlockId, BlockInfo, BlockMappings, MemoryClass};
++pub use memory::{AllocationId, AllocationInfo, BlockCaptureInfo, BlockId, BlockInfo, BlockMappings, MemoryClass};
+ /// `MTLLibrary`: the translator's, read from AIR or a metallib.
+ /// `MTLSamplerDescriptor`: the translator's.
+ pub use metal2vulkan::bind::SamplerDescriptor;
+diff --git a/crates/metal2vulkan-runtime/src/memory.rs b/crates/metal2vulkan-runtime/src/memory.rs
+index 173e0858f2e6d07660cafd5f7893aee280f2dcdc..2864f4ba6b48a4892e6d9651548c75a4babcf395 100644
+--- a/crates/metal2vulkan-runtime/src/memory.rs
++++ b/crates/metal2vulkan-runtime/src/memory.rs
+@@ -235,8 +235,28 @@ impl AllocationId {
+ /// device is torn down. It is a range of one allocation, whose one `VkBuffer`, with every buffer
+ /// usage and a device address, spans it; an imported or exported block is the whole of an
+ /// allocation of its own. Only an exported block is exportable.
++/// Capture/replay address metadata for restoring a block at its exact Vulkan device address.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct BlockCaptureInfo {
++    /// Storage mode (`Shared` or `Private`).
++    pub class: MemoryClass,
++    /// Full parent Vulkan allocation length in bytes.
++    pub alloc_len: u64,
++    /// Offset of this block inside its parent allocation.
++    pub offset: u64,
++    /// Block length in bytes.
++    pub len: u64,
++    /// Guest-visible `VkDeviceAddress` of this block's first byte.
++    pub gpu_address: u64,
++    /// Opaque capture address of the parent `VkBuffer`.
++    pub opaque_buffer_address: u64,
++    /// Opaque capture address of the parent `VkDeviceMemory`.
++    pub opaque_memory_address: u64,
++}
++
+ #[non_exhaustive]
+ #[derive(Clone, Copy, Debug)]
++/// Metadata describing an allocated GPU memory block.
+ pub struct BlockInfo {
+     /// The block's number.
+     pub id: BlockId,
+@@ -611,6 +631,10 @@ struct Allocation {
+     buffer: vk::Buffer,
+     /// The device address of its first byte.
+     address: u64,
++    /// Opaque capture address of `buffer` (0 if capture-replay unsupported).
++    opaque_buffer_address: u64,
++    /// Opaque capture address of `memory` (0 if capture-replay unsupported).
++    opaque_memory_address: u64,
+     len: u64,
+     mapping: Option<Mapping>,
+     device_local: bool,
+@@ -823,6 +847,8 @@ struct State {
+     /// The internal the block-maker thread took up and is making ([`run`]).
+     making: Option<Internal>,
+     stop: bool,
++    replaying: bool,
++    making_ahead: bool,
+     next_id: u32,
+     next_allocation: u32,
+     /// The allocations [`BlockMappings::map`] accepted whose unmap has not run.
+@@ -952,6 +978,8 @@ impl Pool {
+                 asked: [true; INTERNALS],
+                 making: None,
+                 stop: false,
++                replaying: false,
++                making_ahead: false,
+                 next_id: 1,
+                 next_allocation: 1,
+                 mapped: HashSet::new(),
+@@ -1368,6 +1396,158 @@ impl Pool {
+         }
+     }
+ 
++    /// Returns capture/replay info for a pool block, if capture-replay is enabled.
++    pub(crate) fn capture_info(&self, memory: &Memory) -> Option<BlockCaptureInfo> {
++        if memory.own.is_some() {
++            return None;
++        }
++        let state = self.lock();
++        let alloc = state.allocations[memory.class.index()]
++            .iter()
++            .find(|a| a.memory == memory.memory)?;
++
++        Some(BlockCaptureInfo {
++            class: memory.class,
++            alloc_len: alloc.len,
++            offset: memory.base,
++            len: memory.len,
++            gpu_address: memory.address,
++            opaque_buffer_address: alloc.opaque_buffer_address,
++            opaque_memory_address: alloc.opaque_memory_address,
++        })
++    }
++
++    /// Replays a previously captured pool block at its exact Vulkan device address.
++    pub(crate) fn take_replayed(
++        &self,
++        core: &Core,
++        cap: BlockCaptureInfo,
++        site: Site,
++    ) -> Result<Memory, Error> {
++        let index = cap.class.index();
++        // 1. Check if the parent allocation is already present (e.g. another sub-block restored it,
++        //    or a pre-stocked idle reserve landed at the exact same address!).
++        {
++            let mut state = self.lock();
++            if state.stop {
++                return Err(Error::Quiesced);
++            }
++            let id = number(&mut state)?;
++            let want_base = cap.gpu_address.saturating_sub(cap.offset);
++            if let Some(alloc) = state.allocations[index].iter_mut().find(|a| {
++                a.address == want_base
++                    && a.opaque_buffer_address == cap.opaque_buffer_address
++                    && a.opaque_memory_address == cap.opaque_memory_address
++                    && a.len == cap.alloc_len
++            }) {
++                if alloc.free.take_at(cap.offset, cap.len) {
++                    let carve = alloc.carve(cap.offset);
++                    alloc.live += 1;
++                    alloc.placed += cap.len;
++                    alloc.ahead = false;
++                    self.counters.rise_by(cap.class.placed_gauge(), cap.len);
++                    self.settle(&mut state, cap.class);
++                    self.changed.notify_all();
++                    return Ok(carve.block(id, cap.class, cap.len));
++                }
++            }
++        }
++        // 2. Pause block-maker ahead allocations, wait for any in-flight ahead make,
++        //    and purge idle reserve slabs so none collide with the target opaque VA!
++        let idle_allocs: Vec<Allocation> = {
++            let mut state = self.lock();
++            state.replaying = true;
++            while state.making_ahead {
++                state = self.wait(state);
++            }
++            // Re-check if an ahead allocation that just finished landed at the exact target VA!
++            let want_base = cap.gpu_address.saturating_sub(cap.offset);
++            let hit = state.allocations[index].iter_mut().find_map(|a| {
++                if a.address == want_base
++                    && a.opaque_buffer_address == cap.opaque_buffer_address
++                    && a.opaque_memory_address == cap.opaque_memory_address
++                    && a.len == cap.alloc_len
++                    && a.free.take_at(cap.offset, cap.len)
++                {
++                    let carve = a.carve(cap.offset);
++                    a.live += 1;
++                    a.placed += cap.len;
++                    a.ahead = false;
++                    Some(carve)
++                } else {
++                    None
++                }
++            });
++            if let Some(carve) = hit {
++                let id = number(&mut state)?;
++                state.replaying = false;
++                self.counters.rise_by(cap.class.placed_gauge(), cap.len);
++                self.settle(&mut state, cap.class);
++                self.changed.notify_all();
++                return Ok(carve.block(id, cap.class, cap.len));
++            }
++            let mut drained = Vec::new();
++            for c in MemoryClass::ALL {
++                let ci = c.index();
++                let mut kept = Vec::new();
++                for a in state.allocations[ci].drain(..) {
++                    if a.live == 0 {
++                        drained.push(a);
++                    } else {
++                        kept.push(a);
++                    }
++                }
++                state.allocations[ci] = kept;
++                self.settle(&mut state, c);
++            }
++            drained
++        };
++        for a in idle_allocs {
++            free_idle(core, a);
++        }
++        // 3. Allocate at the exact captured opaque buffer + memory addresses.
++        let alloc_res = make_allocation_ex(
++            core,
++            cap.class,
++            cap.alloc_len,
++            Some(site),
++            Some((cap.opaque_buffer_address, cap.opaque_memory_address)),
++        );
++        let mut allocation = match alloc_res {
++            Ok(a) => a,
++            Err(e) => {
++                let mut state = self.lock();
++                state.replaying = false;
++                self.changed.notify_all();
++                return Err(e);
++            }
++        };
++        let mapped = self.map(&allocation, cap.class, true);
++        if !mapped {
++            free_allocation(core, allocation);
++            let mut state = self.lock();
++            state.replaying = false;
++            self.changed.notify_all();
++            return Err(Error::Limit(Limit::AllocationNotMapped {
++                class: cap.class,
++                len: cap.alloc_len,
++            }));
++        }
++        let ok = allocation.free.take_at(cap.offset, cap.len);
++        debug_assert!(ok, "fresh allocation must contain captured block range");
++        let mut state = self.lock();
++        let id = number(&mut state)?;
++        let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
++        allocation.live = 1;
++        allocation.placed = cap.len;
++        state.allocations[index].push(allocation);
++        state.replaying = false;
++        self.counters.rise_by(cap.class.placed_gauge(), cap.len);
++        self.settle(&mut state, cap.class);
++        self.changed.notify_all();
++        Ok(memory)
++    }
++
+     /// Takes back a block taken with [`take`](Self::take): its bytes are a free range of its
+     /// allocation at once.
+     pub(crate) fn give_back(&self, memory: Memory) {
+@@ -1788,12 +1968,16 @@ pub(crate) fn run(core: Arc<Core>) {
+             state = pool.lock();
+             continue;
+         }
+-        let wanted = (MemoryClass::ALL.into_iter())
+-            .find(|&class| !state.failed[class.index()] && !state.whole(class));
++        let wanted = (!state.replaying).then(|| {
++            (MemoryClass::ALL.into_iter())
++                .find(|&class| !state.failed[class.index()] && !state.whole(class))
++        }).flatten();
+         if let Some(class) = wanted {
++            state.making_ahead = true;
+             drop(state);
+             let made = ahead(&core, class);
+             state = pool.lock();
++            state.making_ahead = false;
+             match made {
+                 // Idle from now: the reserve, which the idle rule does not weigh.
+                 Some(mut allocation) => {
+@@ -2022,6 +2206,16 @@ fn make_allocation(
+     class: MemoryClass,
+     len: u64,
+     site: Option<Site>,
++) -> Result<Allocation, Error> {
++    make_allocation_ex(core, class, len, site, None)
++}
++
++fn make_allocation_ex(
++    core: &Core,
++    class: MemoryClass,
++    len: u64,
++    site: Option<Site>,
++    replay: Option<(u64, u64)>,
+ ) -> Result<Allocation, Error> {
+     let device = &core.device;
+     let (id, freed_at) = {
+@@ -2031,22 +2225,38 @@ fn make_allocation(
+             state.freed_at[class.index()],
+         )
+     };
+-    let info = vk::BufferCreateInfo::default()
++    let mut buf_opaque = vk::BufferOpaqueCaptureAddressCreateInfo::default()
++        .opaque_capture_address(replay.map_or(0, |(b, _)| b));
++    let mut info = vk::BufferCreateInfo::default()
+         .size(len)
+         .usage(floor::BUFFER_USAGE)
+         .sharing_mode(vk::SharingMode::EXCLUSIVE);
++    if core.capture_replay {
++        info = info.flags(vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY);
++        if replay.is_some_and(|(b, _)| b != 0) {
++            info = info.push_next(&mut buf_opaque);
++        }
++    }
+     // SAFETY: the device is live, and the create info valid: `len` is at most its
+     // `maxBufferSize`.
+     let buffer =
+         unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
+     // SAFETY: the buffer is the device's.
+     let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
+-    let mut flags =
+-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+-    let allocate_info = vk::MemoryAllocateInfo::default()
++    let mut mem_flags = vk::MemoryAllocateFlags::DEVICE_ADDRESS;
++    if core.capture_replay {
++        mem_flags |= vk::MemoryAllocateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY;
++    }
++    let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(mem_flags);
++    let mut mem_opaque = vk::MemoryOpaqueCaptureAddressAllocateInfo::default()
++        .opaque_capture_address(replay.map_or(0, |(_, m)| m));
++    let mut allocate_info = vk::MemoryAllocateInfo::default()
+         .allocation_size(requirements.size.max(len))
+         .memory_type_index(core.memory_type(class))
+         .push_next(&mut flags);
++    if core.capture_replay && replay.is_some_and(|(_, m)| m != 0) {
++        allocate_info = allocate_info.push_next(&mut mem_opaque);
++    }
+     let bits = requirements.memory_type_bits;
+     // SAFETY: the floor chose the memory type for buffers of this usage on this device, and
+     // `bufferDeviceAddress` is enabled; a spill takes a type the buffer's requirements allow.
+@@ -2065,6 +2275,8 @@ fn make_allocation(
+         memory,
+         buffer,
+         address: 0,
++        opaque_buffer_address: 0,
++        opaque_memory_address: 0,
+         len,
+         mapping: None,
+         device_local: !spilled && core.device_local & (1 << core.memory_type(class)) != 0,
+@@ -2101,6 +2313,13 @@ fn make_allocation(
+     let of = vk::BufferDeviceAddressInfo::default().buffer(buffer);
+     // SAFETY: the buffer has device-address usage and is bound.
+     allocation.address = unsafe { device.get_buffer_device_address(&of) };
++    if core.capture_replay {
++        allocation.opaque_buffer_address =
++            unsafe { device.get_buffer_opaque_capture_address(&of) };
++        let mof = vk::DeviceMemoryOpaqueCaptureAddressInfo::default().memory(memory);
++        allocation.opaque_memory_address =
++            unsafe { device.get_device_memory_opaque_capture_address(&mof) };
++    }
+     (core.spans).made(
+         buffer,
+         allocation.address,
+diff --git a/crates/metal2vulkan-runtime/src/places.rs b/crates/metal2vulkan-runtime/src/places.rs
+index 137fb5790de850552affd179497df69d9912266a..3d679bbaa5285e87d1639a7cc140e0025b49e84f 100644
+--- a/crates/metal2vulkan-runtime/src/places.rs
++++ b/crates/metal2vulkan-runtime/src/places.rs
+@@ -248,6 +248,33 @@ impl Ranges {
+         Some(at)
+     }
+ 
++    /// Takes the exact range `at..at + len` if it is completely free.
++    pub(crate) fn take_at(&mut self, at: u64, len: u64) -> bool {
++        let Some(stop) = at.checked_add(len) else {
++            return false;
++        };
++        let Some(index) = self
++            .free
++            .iter()
++            .position(|&(start, end)| start <= at && stop <= end)
++        else {
++            return false;
++        };
++        let (start, end) = self.free[index];
++        match (start < at, stop < end) {
++            (false, false) => {
++                self.free.remove(index);
++            }
++            (true, false) => self.free[index] = (start, at),
++            (false, true) => self.free[index] = (stop, end),
++            (true, true) => {
++                self.free[index] = (start, at);
++                self.free.insert(index + 1, (stop, end));
++            }
++        }
++        true
++    }
++
+     /// Frees `offset..offset + len`, taken before, joining it to the free ranges beside it.
+     pub(crate) fn give(&mut self, offset: u64, len: u64) {
+         let end = offset + len;

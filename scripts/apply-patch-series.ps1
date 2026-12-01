@@ -16,23 +16,25 @@
     was really applied, AGENTS.md rule 5) and report merged or conflicting patches.
 
 .EXAMPLE
-    pwsh -File scripts/apply-patch-series.ps1 -ReimsRepo $env:RUNNER_TEMP\reims-vgpu -UtilRepo $env:RUNNER_TEMP\reims-util -ResultFile patches.json
+    pwsh -File scripts/apply-patch-series.ps1 -ReimsRepo $env:RUNNER_TEMP\reims-vgpu -UtilRepo $env:RUNNER_TEMP\reims-util -Metal2VulkanRepo $env:RUNNER_TEMP\metal2vulkan -ResultFile patches.json
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$ReimsRepo,
     [string]$ResultFile = '',
-    [string]$UtilRepo = ''
+    [string]$UtilRepo = '',
+    [string]$Metal2VulkanRepo = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot   = Split-Path -Parent $PSScriptRoot
 $patchesDir = Join-Path $repoRoot 'patches'
 $repositories = @{
-    'reims-vgpu' = $ReimsRepo
-    'vendor/qemu' = Join-Path $ReimsRepo 'vendor\qemu'
-    'reims-util' = $UtilRepo
+    'reims-vgpu'   = $ReimsRepo
+    'vendor/qemu'  = Join-Path $ReimsRepo 'vendor\qemu'
+    'reims-util'   = $UtilRepo
+    'metal2vulkan' = $Metal2VulkanRepo
 }
 
 function Read-PatchSeries {
@@ -58,6 +60,9 @@ function Save-Result {
 $series = @(Read-PatchSeries)
 if (-not $UtilRepo -and $series.Target -contains 'reims-util') {
     throw 'Pass -UtilRepo with a checkout at the reims-util revision pinned by reims-ctl.'
+}
+if (-not $Metal2VulkanRepo -and $series.Target -contains 'metal2vulkan') {
+    throw 'Pass -Metal2VulkanRepo with a checkout at the metal2vulkan revision pinned by reims-vgpu.'
 }
 
 foreach ($p in $series) {
