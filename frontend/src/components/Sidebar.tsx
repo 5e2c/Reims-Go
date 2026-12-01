@@ -25,7 +25,7 @@ interface Props {
   selected: string
   hostReady: boolean
   /** Whether the active runtime supports VM suspend/resume. */
-  canSuspend?: boolean
+  canSuspend: boolean
   onSelect: (id: string) => void
   /** VM name → display name (its note); empty or missing shows the name. */
   displayNames?: Record<string, string>
@@ -164,9 +164,10 @@ export const Sidebar: React.FC<Props> = ({
                     )}
                     {suspended && (
                       <>
-                        <Ctx.Item className="menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'resume')}>
+                        <Ctx.Item className="menu-item" disabled={vmBusy || !canSuspend} onSelect={() => onVMContextAction(vm.name, 'resume')}>
                           <Play size={14} /> {tr('resume')}
                         </Ctx.Item>
+                        {!canSuspend && <Ctx.Label className="menu-group-label">{tr('resumeUnavailable')}</Ctx.Label>}
                         <Ctx.Item className="menu-item danger" disabled={vmBusy} onSelect={() => onVMContextAction(vm.name, 'discardSuspend')}>
                           <Power size={14} /> {tr('discardSuspend')}
                         </Ctx.Item>

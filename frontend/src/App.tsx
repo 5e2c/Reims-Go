@@ -20,7 +20,7 @@ import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFo
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
 import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
-import { Modal } from './ui/dialog'
+import { ConfirmDialog, Modal } from './ui/dialog'
 import { Toaster, useToasts } from './ui/toast'
 import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise } from './wails'
 
@@ -335,15 +335,7 @@ export const App: React.FC = () => {
   const effectiveState = selectedVM ? (state?.transitions[selectedVM.name] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[selectedVM.name] ?? []) : []
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
-  const activeManifest = state?.active_runtime?.manifest
-  const canSuspend = Boolean(
-    activeManifest?.capabilities?.some((c) => c.toLowerCase() === 'vm-suspend')
-    || (
-      activeManifest?.patches?.some((p) => p.name.toLowerCase().includes('win32-mapped-ram-io'))
-      && activeManifest?.patches?.some((p) => p.name.toLowerCase().includes('intel-whpx-suspend'))
-      && activeManifest?.patches?.some((p) => p.name.toLowerCase().includes('reims-vgpu-snapshot-replay'))
-    ),
-  )
+  const canSuspend = state?.can_suspend ?? false
 
   onTaskRef.current = (task: Task) => {
     if (task.kind === 'app-update' && task.status === 'failed' && !notifiedTasks.current.has(task.id)) {
@@ -669,6 +661,7 @@ export const App: React.FC = () => {
   }
 
   const onVMActionFor = (name: string, action: VMAction, isRunning: boolean) => {
+    if (!canSuspend && (action === 'suspend' || action === 'resume')) return
     const activeBusy = activeVMBusy(name)
     if (
       activeBusy
@@ -905,7 +898,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     const offSelect = events.onTraySelectVM((name) => { setSelected(name) })
     const offNew = events.onTrayNewVM(() => { openWizardRef.current() })
-    return () => { offSelect(); offNew() }
+    const offDiscard = events.onTrayDiscardSuspend((name) => {
+      setSelected(name)
+      setDiscardSuspendTarget(name)
+    })
+    return () => { offSelect(); offNew(); offDiscard() }
   }, [])
 
   // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
@@ -1309,22 +1306,14 @@ export const App: React.FC = () => {
         )}
 
         {discardSuspendTarget && (
-          <Modal
+          <ConfirmDialog
             title={tr('discardSuspendTitle', { name: displayNames[discardSuspendTarget] || discardSuspendTarget })}
-            closeLabel={tr('close')}
-            onClose={() => setDiscardSuspendTarget(null)}
-          >
-            <div className="dialog-body">
-              <p className="dialog-desc">{tr('discardSuspendDesc')}</p>
-            </div>
-            <div className="dialog-foot">
-              <span />
-              <span className="hstack">
-                <Button variant="ghost" onClick={() => setDiscardSuspendTarget(null)}>{tr('cancel')}</Button>
-                <Button variant="danger" onClick={confirmDiscardSuspend}>{tr('discardSuspendConfirm')}</Button>
-              </span>
-            </div>
-          </Modal>
+            description={tr('discardSuspendDesc')}
+            cancelLabel={tr('cancel')}
+            confirmLabel={tr('discardSuspendConfirm')}
+            onCancel={() => setDiscardSuspendTarget(null)}
+            onConfirm={confirmDiscardSuspend}
+          />
         )}
 
         {cloneSource && (

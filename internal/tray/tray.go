@@ -94,15 +94,17 @@ type menuEntry struct {
 }
 
 type texts struct {
-	show, newVM, quit                                     string
-	start, stop, forceStop, restart, showWindow, shot     string
-	suspend, resume, discardSuspend                       string
-	shared, openInApp                                     string
-	running, stopped, suspended                           string
-	starting, stopping, suspending, resuming              string
-	broken, unknown                                       string
+	show, newVM, quit                                 string
+	start, stop, forceStop, restart, showWindow, shot string
+	suspend, resume, discardSuspend                   string
+	shared, openInApp                                 string
+	running, stopped, suspended                       string
+	starting, stopping, suspending, resuming          string
+	broken, unknown                                   string
 
 	toggleFullscreen string
+
+	resumeUnavailable string
 }
 
 func menuTexts(snap Snapshot) texts {
@@ -140,6 +142,8 @@ func menuTexts(snap Snapshot) texts {
 		unknown:        i18n.T(loc, "tray.state.unknown"),
 
 		toggleFullscreen: i18n.T(loc, "tray.menu.toggle_fullscreen"),
+
+		resumeUnavailable: i18n.T(loc, "tray.menu.resume_unavailable"),
 	}
 }
 
@@ -199,7 +203,11 @@ func buildMenu(snap Snapshot) []menuEntry {
 		case "suspended":
 			dot, state = dotSuspended, t.suspended
 			resume := cmd(ActResume, t.resume)
-			resume.Default = true
+			resume.Default = snap.CanSuspend
+			if !snap.CanSuspend {
+				resume.Label = t.resumeUnavailable
+				resume.Disabled = true
+			}
 			sub = []menuEntry{
 				resume, cmd(ActDiscardSuspend, t.discardSuspend), sep,
 				cmd(ActSharedFolder, t.shared), sep,

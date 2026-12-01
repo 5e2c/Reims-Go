@@ -72,6 +72,21 @@ func TestBuildMenuPerState(t *testing.T) {
 	}
 }
 
+func TestSuspendedVMWithoutCompatibleRuntime(t *testing.T) {
+	menu := buildMenu(Snapshot{LocaleZh: true, VMs: []VMItem{{Name: "macos-sleep", State: "suspended"}}})
+	vm := findEntry(menu, "macos-sleep\t已挂起")
+	if vm == nil {
+		t.Fatal("suspended VM is missing from the tray menu")
+	}
+	resume := vm.Sub[0]
+	if resume.ID != vmCmd(0, ActResume) || !resume.Disabled || resume.Default || resume.Label != "恢复（当前内核不支持挂起）" {
+		t.Fatalf("resume should be disabled and explain why: %+v", resume)
+	}
+	if discard := vm.Sub[1]; discard.ID != vmCmd(0, ActDiscardSuspend) || discard.Disabled {
+		t.Fatalf("discard should remain available: %+v", discard)
+	}
+}
+
 func TestDecodeVMCmdRoundTrip(t *testing.T) {
 	for i := 0; i < maxTrayVMs; i++ {
 		for act := ActStart; act <= ActDiscardSuspend; act++ {

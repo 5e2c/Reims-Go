@@ -43,6 +43,7 @@ type AppState struct {
 	Optimizations  []host.Optimization        `json:"optimizations"`
 	Runtimes       []rt.Installed             `json:"runtimes"`
 	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
+	CanSuspend     bool                       `json:"can_suspend"`
 	VMs            []reims.VMListItem         `json:"vms"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
@@ -658,6 +659,7 @@ func (a *App) GetState() AppState {
 		Optimizations:       opts,
 		Runtimes:            runtimes,
 		ActiveRuntime:       active,
+		CanSuspend:          active != nil && active.Manifest.HasCapability("vm-suspend"),
 		VMs:                 vms,
 		Transitions:         trCopy,
 		PendingChanges:      pcCopy,
@@ -852,7 +854,10 @@ func (a *App) trayVMAction(name string, act tray.Action) {
 	case tray.ActResume:
 		err, failTitle = a.ResumeVM(name), i18n.M(loc, "tray.notify.resume_fail", vars)
 	case tray.ActDiscardSuspend:
-		err, failTitle = a.DiscardSuspend(name), i18n.M(loc, "tray.notify.discard_suspend_fail", vars)
+		a.ShowMainWindow()
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "reims:tray-discard-suspend", name)
+		}
 	case tray.ActStop:
 		err, failTitle = a.StopVM(name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:

@@ -27,7 +27,7 @@ interface Props {
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
   /** The selected VM and its current state, or null on the system pages. */
-  vm: { name: string; state: string; busy: boolean; graphics?: string; canSuspend?: boolean } | null
+  vm: { name: string; state: string; busy: boolean; graphics?: string; canSuspend: boolean } | null
   onNewVM: () => void
   onVMAction: (action: VMAction) => void
   onVMSettings: () => void
@@ -220,8 +220,9 @@ export const TitleMenus: React.FC<Props> = ({
             {running
               ? item(tr('showWindow'), () => onVMAction('focus'), { shortcut: 'Ctrl+Enter', disabled: vmBusy })
               : suspended
-                ? item(tr('resume'), () => onVMAction('resume'), { shortcut: 'Ctrl+Enter', disabled: vmBusy })
+                ? item(tr('resume'), () => onVMAction('resume'), { shortcut: vm?.canSuspend ? 'Ctrl+Enter' : undefined, disabled: vmBusy || !vm?.canSuspend })
                 : item(tr('start'), () => onVMAction('start'), { shortcut: 'Ctrl+Enter', disabled: vmBusy || !stopped })}
+            {suspended && !vm?.canSuspend && <Menu.Label className="menu-group-label">{tr('resumeUnavailable')}</Menu.Label>}
             {item(fullscreenLabel, () => onVMAction('fullscreen'), { disabled: vmBusy || !canFullscreen })}
             {item(tr('suspend'), () => onVMAction('suspend'), { disabled: vmBusy || !running || !vm?.canSuspend })}
             {item(tr('stop'), () => onVMAction('stop'), { disabled: vmBusy || !running })}
