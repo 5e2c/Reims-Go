@@ -55,6 +55,7 @@ type AppState struct {
 	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
 	CanSuspend     bool                       `json:"can_suspend"`
 	VMs            []driver.VMListItem        `json:"vms"`
+	VMListError    string                     `json:"vm_list_error,omitempty"`
 	Transitions    map[string]string          `json:"transitions"`
 	PendingChanges map[string][]PendingChange `json:"pending_changes"`
 	ActiveGuides   []string                   `json:"active_guides,omitempty"`
@@ -110,6 +111,7 @@ type App struct {
 	vmStarts       sync.WaitGroup
 	lastVMs        []driver.VMListItem
 	lastVMsAt      time.Time     // when pollVMs last refreshed lastVMs; zero = stale
+	lastVMListErr  error
 	pollWake       chan struct{} // wakePoll: run pollVMs now instead of at its next tick
 	diskPaths      map[string]cachedDiskPath
 	procSamples    map[string]host.ProcessSample
@@ -327,6 +329,17 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		vms, err := a.listVMsInternal(ctx)
 		if err != nil {
+			a.mu.Lock()
+			changed := a.lastVMListErr == nil || a.lastVMListErr.Error() != err.Error()
+			a.lastVMListErr = err
+			if a.lastVMsAt.IsZero() && a.lastVMs == nil {
+				a.lastVMs = vms
+			}
+			a.lastVMsAt = time.Now()
+			a.mu.Unlock()
+			if changed {
+				a.emitLifecycleStateChanged()
+			}
 			continue
 		}
 		watchExits(ctx, vms, exitWatched, a.wakePoll)
@@ -411,6 +424,8 @@ func (a *App) pollVMs(ctx context.Context) {
 		gt := a.guestTools
 		a.lastVMs = append([]driver.VMListItem(nil), vms...)
 		a.lastVMsAt = time.Now()
+		listRecovered := a.lastVMListErr != nil
+		a.lastVMListErr = nil
 		a.mu.Unlock()
 		prunePinnedPIDs(pinnedPIDs, vms)
 		prunePinnedPIDs(guideCheckedPIDs, vms)
@@ -501,7 +516,7 @@ func (a *App) pollVMs(ctx context.Context) {
 				}
 			}
 		}
-		if sig != lastSig || guidesChanged {
+		if sig != lastSig || guidesChanged || listRecovered {
 			lastSig = sig
 			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}
@@ -589,8 +604,9 @@ func (a *App) polledVMs(ctx context.Context) ([]driver.VMListItem, error) {
 	a.mu.Lock()
 	if !a.lastVMsAt.IsZero() && time.Since(a.lastVMsAt) <= polledMaxAge {
 		vms := append([]driver.VMListItem(nil), a.lastVMs...)
+		err := a.lastVMListErr
 		a.mu.Unlock()
-		return vms, nil
+		return vms, err
 	}
 	a.mu.Unlock()
 	return a.listVMsInternal(ctx)
@@ -691,7 +707,15 @@ func (a *App) GetState() AppState {
 	active, _ := rt.ResolveActive(&cfgCopy)
 	// The poller's list (≤ polledMaxAge old, and invalidated by wakePoll after
 	// start/stop/delete) instead of another `reims-ctl list` per refresh.
-	vms, _ := a.polledVMs(context.Background())
+	var vms []driver.VMListItem
+	var listError string
+	if !needsSetup && !rootStatus.ReadOnly {
+		var err error
+		vms, err = a.polledVMs(context.Background())
+		if err != nil {
+			listError = host.RedactText(err.Error())
+		}
+	}
 
 	opts := a.evaluateOptimizations(rep)
 
@@ -724,6 +748,7 @@ func (a *App) GetState() AppState {
 		ActiveRuntime:       active,
 		CanSuspend:          active != nil && active.Manifest.HasCapability("vm-suspend"),
 		VMs:                 vms,
+		VMListError:         listError,
 		Transitions:         trCopy,
 		PendingChanges:      pcCopy,
 		ActiveGuides:        activeGuides,
@@ -924,6 +949,7 @@ func (a *App) resetDataRootCaches() {
 	a.mu.Lock()
 	a.lastVMs = nil
 	a.lastVMsAt = time.Time{}
+	a.lastVMListErr = nil
 	a.diskPaths = make(map[string]cachedDiskPath)
 	a.procSamples = make(map[string]host.ProcessSample)
 	a.mu.Unlock()

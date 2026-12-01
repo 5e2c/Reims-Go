@@ -96,7 +96,7 @@ func (a *App) initPlugins() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.cfg.DataRoot
-	})
+	}, guest.VMInventory())
 
 	mgr.Registry().SetInUseChecker(drvRouter.PluginInUseChecker())
 	mgr.Registry().SetBusyChecker(drvRouter.PluginBusyChecker())
@@ -195,6 +195,7 @@ func (a *App) initPlugins() {
 		a.syncKeymapRules()
 		a.syncClipboardPolicies()
 		a.syncLocales()
+		a.wakePoll()
 		if a.ctx != nil {
 			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 		}

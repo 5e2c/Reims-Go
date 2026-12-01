@@ -1140,6 +1140,7 @@ export const App: React.FC = () => {
 
           <main className="main rg-p-main">
             <div className="scroll">
+              {state?.vm_list_error && <div className="notice notice-error" role="alert">{state.vm_list_error}</div>}
               <Suspense fallback={null}>
               {!state ? (
                 <div className="page">

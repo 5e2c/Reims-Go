@@ -49,7 +49,7 @@ export type RemoteRuntime = Model<runtime.Remote> & {
 
 export type VMListItem = Model<driver.VMListItem> & {
   driver_id?: string
-  state: 'running' | 'stopped' | 'suspended' | 'broken'
+  state: 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
 }
 
 export type PendingChange = app.PendingChange
@@ -61,6 +61,7 @@ export type AppState = Omit<Model<app.AppState>, 'config' | 'host' | 'optimizati
   runtimes: InstalledRuntime[] | null
   active_runtime?: InstalledRuntime
   vms: VMListItem[] | null
+  vm_list_error?: string
 }
 
 export type AppUpdateInfo = version.UpdateInfo
