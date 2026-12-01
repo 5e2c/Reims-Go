@@ -23,7 +23,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Nwflower/reims-go/internal/driver"
-	"golang.org/x/net/webdav"
 )
 
 const (
@@ -179,6 +178,7 @@ type registeredVM struct {
 	name                string
 	token               string
 	sharedDir           string
+	sharedRoot          sharedRoot
 	preventSleep        bool
 	driveSharingEnabled bool
 	sharedDriveRoots    map[string]string
@@ -205,8 +205,7 @@ type Server struct {
 	clipWriteMu      sync.Mutex
 	clip             Clipboard
 	vms              map[string]*registeredVM // keyed by driver.VMRef.Key()
-	davHandlers      map[string]*webdav.Handler
-	davRoots         map[string]string
+	davCache         map[string]davCacheEntry
 	dynamicRoutes    map[string]http.HandlerFunc
 	clipboardActive  bool
 	globalClipPolicy ClipboardPolicy
@@ -232,8 +231,7 @@ func NewServer(clip Clipboard) *Server {
 	s := &Server{
 		clip:             clip,
 		vms:              make(map[string]*registeredVM),
-		davHandlers:      make(map[string]*webdav.Handler),
-		davRoots:         make(map[string]string),
+		davCache:         make(map[string]davCacheEntry),
 		dynamicRoutes:    make(map[string]http.HandlerFunc),
 		clipboardActive:  true,
 		globalClipPolicy: DefaultClipboardPolicy(),
@@ -403,19 +401,38 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	if cfg.VMName == "" || cfg.Token == "" {
 		return
 	}
-	if cfg.SharedDir != "" {
-		_ = os.MkdirAll(cfg.SharedDir, 0o755)
-	}
 	driveRoots := configuredDriveRoots(cfg)
 	key := vmRegistryKey(cfg.DriverID, cfg.VMName)
 	s.mu.Lock()
-	if cur := s.vms[key]; cur != nil {
+	defer s.mu.Unlock()
+	cur := s.vms[key]
+	var root sharedRoot
+	if cfg.SharedDir != "" {
+		if cur != nil && cur.sharedDir == cfg.SharedDir && cur.sharedRoot.err == nil {
+			root = cur.sharedRoot
+		} else {
+			root = configureSharedRoot(cfg.SharedDir)
+		}
+		if opened, err := openSharedRoot(root, true); err == nil {
+			opened.Close()
+		}
+	}
+	if entry, ok := s.davCache[key]; ok && entry.root != cfg.SharedDir {
+		delete(s.davCache, key)
+	}
+	for davKey, entry := range s.davCache {
+		if drive, ok := strings.CutPrefix(davKey, key+"/drives/"); ok &&
+			(!cfg.DriveSharingEnabled || driveRoots[drive] != entry.root) {
+			delete(s.davCache, davKey)
+		}
+	}
+	if cur != nil {
 		cur.token = cfg.Token
 		cur.sharedDir = cfg.SharedDir
+		cur.sharedRoot = root
 		cur.preventSleep = cfg.PreventSleep
 		cur.driveSharingEnabled = cfg.DriveSharingEnabled
 		cur.sharedDriveRoots = driveRoots
-		s.mu.Unlock()
 		return
 	}
 	s.vms[key] = &registeredVM{
@@ -423,13 +440,13 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 		name:                cfg.VMName,
 		token:               cfg.Token,
 		sharedDir:           cfg.SharedDir,
+		sharedRoot:          root,
 		preventSleep:        cfg.PreventSleep,
 		driveSharingEnabled: cfg.DriveSharingEnabled,
 		sharedDriveRoots:    driveRoots,
 		textActive:          make(map[string]*pendingTextInput),
 		textNotify:          make(chan struct{}),
 	}
-	s.mu.Unlock()
 }
 
 // UnregisterVM releases all host-side state owned by a deleted VM. In-flight
@@ -438,12 +455,10 @@ func (s *Server) UnregisterVM(vmKey string) {
 	key := normalizeVMRegistryKey(vmKey)
 	s.mu.Lock()
 	delete(s.vms, key)
-	delete(s.davHandlers, key)
-	delete(s.davRoots, key)
-	for davKey := range s.davHandlers {
-		if strings.HasPrefix(davKey, key+"/") {
-			delete(s.davHandlers, davKey)
-			delete(s.davRoots, davKey)
+	delete(s.davCache, key)
+	for davKey := range s.davCache {
+		if strings.HasPrefix(davKey, key+"/drives/") {
+			delete(s.davCache, davKey)
 		}
 	}
 	s.mu.Unlock()
@@ -664,6 +679,7 @@ func (s *Server) authenticate(r *http.Request) *registeredVM {
 				name:                vm.name,
 				token:               vm.token,
 				sharedDir:           vm.sharedDir,
+				sharedRoot:          vm.sharedRoot,
 				preventSleep:        vm.preventSleep,
 				driveSharingEnabled: vm.driveSharingEnabled,
 				sharedDriveRoots:    cloneStringMap(vm.sharedDriveRoots),
