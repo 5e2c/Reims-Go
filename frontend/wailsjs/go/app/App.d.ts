@@ -37,6 +37,14 @@ export function CompactVMDisk(arg1:string):Promise<driver.DiskCompactResult>;
 
 export function CompactVMDiskWithDriver(arg1:string,arg2:string):Promise<driver.DiskCompactResult>;
 
+export function OptimizeVMDisk(arg1:string):Promise<driver.DiskCompactResult>;
+
+export function OptimizeVMDiskWithDriver(arg1:string,arg2:string):Promise<driver.DiskCompactResult>;
+
+export function OpenWindowsSecurityExclusions():Promise<void>;
+
+export function GetDefenderExclusionCommand():Promise<string>;
+
 export function CompleteSetup(arg1:string):Promise<void>;
 
 export function CopyVMScreenshot(arg1:string):Promise<void>;

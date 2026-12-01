@@ -414,6 +414,8 @@ export namespace app {
 	    disk_virtual_bytes: number;
 	    disk_format?: string;
 	    disk_backing_depth?: number;
+	    disk_extended_l2?: boolean;
+	    disk_snapshot_count?: number;
 	    disk_backing_broken?: boolean;
 	    disk_backing_depth_warn?: boolean;
 	    uptime_seconds: number;
@@ -439,6 +441,8 @@ export namespace app {
 	        this.disk_virtual_bytes = source["disk_virtual_bytes"];
 	        this.disk_format = source["disk_format"];
 	        this.disk_backing_depth = source["disk_backing_depth"];
+	        this.disk_extended_l2 = source["disk_extended_l2"];
+	        this.disk_snapshot_count = source["disk_snapshot_count"];
 	        this.disk_backing_broken = source["disk_backing_broken"];
 	        this.disk_backing_depth_warn = source["disk_backing_depth_warn"];
 	        this.uptime_seconds = source["uptime_seconds"];
@@ -551,6 +555,7 @@ export namespace driver {
 	    }
 	}
 	export class DiskCompactResult {
+	    extended_l2_enabled?: boolean;
 	    path: string;
 	    before_bytes: number;
 	    after_bytes: number;
@@ -562,6 +567,7 @@ export namespace driver {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.extended_l2_enabled = source["extended_l2_enabled"];
 	        this.path = source["path"];
 	        this.before_bytes = source["before_bytes"];
 	        this.after_bytes = source["after_bytes"];
@@ -924,6 +930,7 @@ export namespace host {
 	    commit_limit_gb: number;
 	    data_root: string;
 	    data_root_drive_type?: string;
+	    defender_realtime_active?: boolean;
 	    deep_backing_chains?: BackingChainIssue[];
 	    free_disk_gb: number;
 	    whpx: string;
@@ -971,6 +978,7 @@ export namespace host {
 	        this.commit_limit_gb = source["commit_limit_gb"];
 	        this.data_root = source["data_root"];
 	        this.data_root_drive_type = source["data_root_drive_type"];
+	        this.defender_realtime_active = source["defender_realtime_active"];
 	        this.deep_backing_chains = this.convertValues(source["deep_backing_chains"], BackingChainIssue);
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];

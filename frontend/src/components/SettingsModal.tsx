@@ -157,9 +157,10 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const [err, setErr] = useState('')
   const [form, setForm] = useState<SetOpts>(base)
   const [resizeInput, setResizeInput] = useState('+64G')
-  const [diskOpBusy, setDiskOpBusy] = useState<'resize' | 'compact' | ''>('')
+  const [diskOpBusy, setDiskOpBusy] = useState<'resize' | 'compact' | 'optimize' | ''>('')
   const [resizeResult, setResizeResult] = useState<DiskResizeResult | null>(null)
   const [compactResult, setCompactResult] = useState<DiskCompactResult | null>(null)
+  const [optimizeResult, setOptimizeResult] = useState<DiskCompactResult | null>(null)
   const [driveSettings, setDriveSettings] = useState<DriveShareSettings | null>(null)
   const [driveBusy, setDriveBusy] = useState(false)
   const driveBusyRef = useRef(false)
@@ -182,6 +183,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
   useEffect(() => {
     let live = true
+    setResizeResult(null)
+    setCompactResult(null)
+    setOptimizeResult(null)
     Promise.all([api.ListPlugins(), api.GetVMPluginSettings(vmSettingsKey)])
       .then(([list, vals]) => {
         if (!live) return
@@ -790,35 +794,76 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
   const handleResizeDisk = async () => {
     if (running || diskOpBusy || !resizeInput.trim()) return
+    const vmName = detail.name
     setErr('')
     setDiskOpBusy('resize')
     try {
-      const res = await api.ResizeVMDiskWithDriver(driverID, detail.name, resizeInput.trim())
-      setResizeResult(res)
+      const res = await api.ResizeVMDiskWithDriver(driverID, vmName, resizeInput.trim())
+      if (activeVMNameRef.current === vmName) {
+        setResizeResult(res)
+      }
       onDiskChanged?.()
     } catch (e) {
-      setErr(parseAppError(e).summary)
-    } finally {
-      setDiskOpBusy('')
-    }
-  }
-
-  const handleCompactDisk = async () => {
-    if (running || diskOpBusy) return
-    setErr('')
-    setDiskOpBusy('compact')
-    try {
-      const res = await api.CompactVMDiskWithDriver(driverID, detail.name)
-      setCompactResult(res)
-      onDiskChanged?.()
-    } catch (e) {
-      setErr(parseAppError(e).summary)
+      if (activeVMNameRef.current === vmName) {
+        setErr(parseAppError(e).summary)
+      }
     } finally {
       setDiskOpBusy('')
     }
   }
 
   const isQcow2 = !stats?.disk_format || stats.disk_format === 'qcow2'
+  const diskRewriteBaseReason = running ? tr('stopBeforeDiskOp')
+    : (stats?.disk_snapshot_count ?? 0) > 0 ? tr('diskRewriteSnapshots')
+    : (stats?.disk_backing_depth ?? 0) > 0 ? tr('diskRewriteOverlay')
+    : !isQcow2 ? tr('diskCompactQcow2Only')
+    : undefined
+  const compactRowReason = diskRewriteBaseReason ?? (diskOpBusy && diskOpBusy !== 'compact' ? tr('diskRewriteBusy') : undefined)
+  const optimizeRowReason = diskRewriteBaseReason ?? (diskOpBusy && diskOpBusy !== 'optimize' ? tr('diskRewriteBusy') : undefined)
+
+  const handleCompactDisk = async (optimize: boolean) => {
+    if (diskRewriteBaseReason || diskOpBusy) return
+    const vmName = detail.name
+    setErr('')
+    setDiskOpBusy(optimize ? 'optimize' : 'compact')
+    try {
+      if (optimize) {
+        const res = await api.OptimizeVMDiskWithDriver(driverID, vmName)
+        if (activeVMNameRef.current === vmName) {
+          setOptimizeResult(res)
+          setCompactResult(null)
+        }
+      } else {
+        const res = await api.CompactVMDiskWithDriver(driverID, vmName)
+        if (activeVMNameRef.current === vmName) {
+          setCompactResult(res)
+        }
+      }
+      onDiskChanged?.()
+    } catch (e) {
+      if (activeVMNameRef.current === vmName) {
+        setErr(parseAppError(e).summary)
+      }
+    } finally {
+      setDiskOpBusy('')
+    }
+  }
+
+  const handleDefender = async (copy: boolean) => {
+    setErr('')
+    try {
+      if (copy) {
+        const command = await api.GetDefenderExclusionCommand()
+        if (command) onCopy?.(command)
+      } else {
+        await api.OpenWindowsSecurityExclusions()
+      }
+    } catch (e) {
+      setErr(parseAppError(e).summary)
+    }
+  }
+
+  const extendedL2 = stats?.disk_extended_l2 || optimizeResult?.extended_l2_enabled
   const diskControllerDesc = detail.has_installer
     ? tr('diskControllerInstallHint')
     : form.disk_controller === 'virtio'
@@ -937,19 +982,47 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
               })
               : tr('diskCompactNoGain')
             : tr('diskCompactDesc')}
-          disabled={running || !isQcow2}
-          reason={running ? tr('stopBeforeDiskOp') : tr('diskCompactQcow2Only')}
+          disabled={!!compactRowReason}
+          reason={compactRowReason}
           control={
             <Button
               variant="secondary"
               busy={diskOpBusy === 'compact'}
-              disabled={running || !isQcow2 || !!diskOpBusy}
-              onClick={handleCompactDisk}
+              disabled={!!compactRowReason || !!diskOpBusy}
+              onClick={() => handleCompactDisk(false)}
             >
               {tr('diskCompactAction')}
             </Button>
           }
         />
+        <SetRow
+          title={tr('diskOptimizeTitle')}
+          desc={optimizeResult ? tr('diskOptimizeDone', {
+            before: formatBytes(optimizeResult.before_bytes, locale),
+            after: formatBytes(optimizeResult.after_bytes, locale),
+            reclaimed: formatBytes(optimizeResult.reclaimed_bytes, locale),
+            status: tr(extendedL2 ? 'diskOptimizeEnabled' : 'diskOptimizeInactive'),
+          }) : tr(extendedL2 ? 'diskOptimizeEnabled' : 'diskOptimizeDesc')}
+          disabled={!extendedL2 && !!optimizeRowReason}
+          reason={extendedL2 ? undefined : optimizeRowReason}
+          control={extendedL2 ? undefined : (
+            <Button variant="secondary" busy={diskOpBusy === 'optimize'} disabled={!!optimizeRowReason || !!diskOpBusy} onClick={() => handleCompactDisk(true)}>
+              {tr('diskOptimizeAction')}
+            </Button>
+          )}
+        />
+        {host.defender_realtime_active && (
+          <SetRow
+            title={tr('defenderExclusionTitle')}
+            desc={tr('defenderExclusionDesc', { path: host.data_root })}
+            control={
+              <div className="hstack">
+                <Button variant="secondary" onClick={() => handleDefender(false)}>{tr('defenderOpenSecurity')}</Button>
+                {onCopy && <Button variant="secondary" onClick={() => handleDefender(true)}>{tr('defenderCopyCommand')}</Button>}
+              </div>
+            }
+          />
+        )}
       </SetGroup>
       <SetGroup title={tr('driveShareTitle')} note={tr('driveShareReadOnly')}>
         <SetRow
