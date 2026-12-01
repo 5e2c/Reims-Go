@@ -68,4 +68,4 @@
 
 如果公开仓库的 Actions 事件策略阻止 `pull_request_target`，由仓库管理员在 **Settings → Actions → Policies** 为 `.github/workflows/pr-review.yml` 配置允许该事件的策略。工作流从默认分支加载审核脚本，将 GitHub API 返回的差异作为文本交给 [OpenCode](https://docs.bigmodel.cn/cn/coding-plan/tool/opencode)，模型工具全部禁用。GitHub 写入权限仅用于提交审核意见。[GitHub 事件策略文档](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
 
-工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号。单次读取最多 300 个变更文件，PR 文本差异总量约 40 万字符，单文件约 3.6 万字符。审核会显示范围，使用 512,000 tokens 的模型上下文预算和 32,768 tokens 的输出上限。请求采用低档推理强度，给审核正文保留输出预算。PR 版本、对照主线和 CI 结果相同时会跳过重复审核。缺少密钥时跳过，模型请求或发布失败时在 Actions 中显示失败。
+工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号。单次读取最多 300 个变更文件，PR 文本差异总量约 40 万字符，单文件约 3.6 万字符。审核会显示范围，使用 512,000 tokens 的模型上下文预算和 32,768 tokens 的输出上限。请求采用低档推理强度，给审核正文保留输出预算。公开审核摘要包含四项短结论和最多三条待实测项，随附最多五条行内意见。PR 版本、对照主线和 CI 结果相同时会跳过重复审核。缺少密钥时跳过，模型请求或发布失败时在 Actions 中显示失败。
