@@ -146,7 +146,7 @@ export const TitleMenus: React.FC<Props> = ({
       <Menu.Portal>
         <Menu.Content
           className={`menu titlebar-menu-content${indented ? ' menu-indented' : ''}`}
-          data-menubar-switch={menuState.id === id && menuState.switched ? 'true' : undefined}
+          data-menubar-switch={menuState.switched ? 'true' : undefined}
           align="start"
           sideOffset={4}
           collisionPadding={8}
@@ -159,8 +159,9 @@ export const TitleMenus: React.FC<Props> = ({
             pointerClosedRef.current = false
           }}
           onPointerDownOutside={(e) => {
-            const target = e.target as Node | null
-            if (target && navRef.current?.contains(target)) {
+            const target = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null
+            const trigger = target?.closest('button.titlebar-menu') ?? null
+            if (trigger && navRef.current?.contains(trigger)) {
               e.preventDefault()
               return
             }

@@ -1323,6 +1323,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 /* ── Motion (emil-design-eng & apple-design) ───────────── */
 @keyframes rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: translate(-50%, -49%) scale(0.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 @keyframes menu-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes tip-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
@@ -1334,10 +1335,13 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .page { animation: rise-in var(--dur) var(--ease-out) both; }
 .overlay { animation: fade-in var(--dur) var(--ease-out) both; }
 .dialog { animation: pop-in var(--dur-modal) var(--ease-out) both; }
-.menu { transform-origin: var(--radix-dropdown-menu-content-transform-origin, top); animation: menu-in 160ms var(--ease-out) both; }
-.menu[data-menubar-switch="true"] { animation: none; }
-.tooltip { animation: tip-in 125ms var(--ease-out) both; }
-.tooltip[data-state="instant-open"] { animation-duration: 0ms; }
+.menu { transform-origin: var(--radix-dropdown-menu-content-transform-origin, top); }
+.menu[data-state="open"] { animation: menu-in 160ms var(--ease-out) both; }
+.menu[data-state="open"][data-menubar-switch="true"],
+.menu[data-state="closed"] { animation: none; }
+.tooltip[data-state="delayed-open"] { animation: tip-in 125ms var(--ease-out) both; }
+.tooltip[data-state="instant-open"],
+.tooltip[data-state="closed"] { animation: none; }
 .pane-anim { display: flex; flex-direction: column; gap: 20px; animation: rise-in var(--dur) var(--ease-out) both; }
 .step-anim { display: flex; flex-direction: column; gap: var(--sp-4); animation: rise-in var(--dur) var(--ease-out) both; }
 
@@ -1488,8 +1492,12 @@ button.status-issue + .status-metric { margin-left: 6px; }
   .status-busy, .vm-screen-live, .skeleton-bar { animation: none; }
   .vm-display-unit, .vm-display-unit.is-actionable:hover, .vm-display-unit.is-actionable:active { transform: none; }
   .vm-screen-img, .vm-spec-meter .meter-fill { transition: none; }
-  .page, .dialog, .menu, .tooltip, .pane-anim, .step-anim, .toast[data-state="open"], .toast[data-state="closed"] {
+  .page, .dialog, .menu[data-state="open"]:not([data-menubar-switch="true"]), .tooltip[data-state="delayed-open"], .pane-anim, .step-anim, .toast[data-state="open"] {
     animation-name: fade-in;
+    animation-duration: 140ms;
+  }
+  .toast[data-state="closed"] {
+    animation-name: fade-out;
     animation-duration: 140ms;
   }
 }

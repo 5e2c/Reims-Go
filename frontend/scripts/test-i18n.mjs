@@ -137,6 +137,45 @@ test('Static Guard (CRITICAL-2): every stack-*, notice-*, error-boundary*, and t
   }
 })
 
+test('Static Guard (CRITICAL-3): Radix Presence .menu/.tooltip animations never replay on close', () => {
+  const css = fs.readFileSync(path.join(srcDir, 'styles', 'app.css'), 'utf8')
+  const titleMenus = fs.readFileSync(path.join(srcDir, 'components', 'TitleMenus.tsx'), 'utf8')
+
+  // Unconditional `.menu { ... animation: ... }` causes Radix Presence to detect an
+  // animationName change (`none` -> `menu-in`) when `data-menubar-switch` is removed on close,
+  // suspending unmount and flashing the previous menu for 160ms.
+  assert.doesNotMatch(
+    css,
+    /\.menu\s*\{[^}]*animation\s*:/,
+    'Enter animation on .menu must be scoped to .menu[data-state="open"]',
+  )
+  assert.match(
+    css,
+    /\.menu\[data-state="open"\]\s*\{[^}]*animation\s*:/,
+    '.menu[data-state="open"] must define the menu enter animation',
+  )
+  assert.match(
+    css,
+    /\.menu\[data-state="closed"\]\s*\{[^}]*animation\s*:\s*none/,
+    '.menu[data-state="closed"] must explicitly disable animation so Radix Presence unmounts immediately',
+  )
+  assert.doesNotMatch(
+    css,
+    /\.tooltip\s*\{[^}]*animation\s*:/,
+    'Enter animation on .tooltip must be scoped to .tooltip[data-state="delayed-open"]',
+  )
+  assert.match(
+    css,
+    /\.tooltip\[data-state="closed"\]\s*\{[^}]*animation\s*:\s*none/,
+    '.tooltip[data-state="closed"] must explicitly disable animation',
+  )
+  assert.doesNotMatch(
+    titleMenus,
+    /data-menubar-switch=\{\s*menuState\.id\s*===\s*id\s*&&\s*menuState\.switched/,
+    'TitleMenus must not strip data-menubar-switch from the outgoing sibling menu on switch',
+  )
+})
+
 test('Runtime i18n v2: ICU formatting, ghost-locale isolation (H-3), parseAppError (HIGH-2), RTL (L-2), and en-XA', async () => {
   const mod = await loadBundledTS(`
     import './i18n/domains/wizard.gen'
