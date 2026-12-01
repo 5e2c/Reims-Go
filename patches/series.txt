@@ -1,8 +1,0 @@
-# Patch queue, in the order the patches are applied (see patches/README.md).
-# One patch per line: <target> <file>.
-# The runtime forks contain the Reims vGPU and QEMU changes.
-# This queue applies additional patches to their pinned dependencies.
-# CI (build-runtime.yml via scripts/apply-patch-series.ps1) and
-# scripts/pack-runtime.ps1 both read this file; add or retire patches here.
-reims-util   reims-util-parallel-offline-download.patch
-metal2vulkan metal2vulkan-snapshot-replay.patch
