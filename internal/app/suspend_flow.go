@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver/reims"
@@ -109,10 +110,20 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail) error {
 	defer end()
 
 	a.mu.Lock()
-	root, mgr := a.cfg.DataRoot, a.pluginMgr
+	root, tmpDir, mgr := a.cfg.DataRoot, a.cfg.TempDir(), a.pluginMgr
 	a.mu.Unlock()
 	rep := host.Inspect(root)
-	a.cancelRebootWatcher(name)
+	var qmpAddr string
+	if d.State == "stopped" && reims.HasSuspendState(d.Directory) && rep.NeedsColdRebootWorkaround {
+		sockPath := qmp.RebootSocketPath(d.Directory, tmpDir, name)
+		if qmp.HasWin10RebootUnixArgs(d.ExtraArgs, sockPath) {
+			a.cancelRebootWatcher(name)
+			if err := os.Remove(sockPath); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove stale reboot socket: %w", err)
+			}
+			qmpAddr = "unix:" + sockPath
+		}
+	}
 	if prep.Runtime.Manifest.HasCapability("win32-unicode-input") {
 		prep.Client.Env = append(prep.Client.Env, a.inputBridgeEnv(name, d.Directory)...)
 	}
@@ -129,8 +140,10 @@ func (a *App) resumeLocked(prep *vmstart.Prep, d reims.VMDetail) error {
 	}
 	if mgr != nil {
 		mgr.Registry().Hooks().DispatchObserve(plugin.EventVMAfterStart, plugin.VMEventPayload{
-			VMName: name, VMDir: d.Directory, DriverID: builtin.IDDriverReimsMacOS,
+			VMName: name, VMDir: d.Directory, DriverID: builtin.IDDriverReimsMacOS, QMPAddr: qmpAddr,
 		})
+	} else if qmpAddr != "" {
+		a.watchWin10ColdReboot(name, qmpAddr)
 	}
 	a.startVMMonitor(name, d, startAt)
 	a.emitLog(name, fmt.Sprintf("Resumed %s in %.1fs", name, time.Since(startAt).Seconds()))

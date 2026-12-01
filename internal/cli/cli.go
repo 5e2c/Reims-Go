@@ -561,7 +561,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm stop <name>")
 		}
-		_, release, err := vmstart.LockVM(ctx, client, args[1])
+		release, err := vmstart.LockVMForStop(ctx, client, args[1], false)
 		if err != nil {
 			return err
 		}
@@ -622,10 +622,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if len(args) < 3 {
 			return fmt.Errorf("usage: reims-go vm resize <name> <size>  (e.g. 256G or +64G)")
 		}
-		d, err := client.Show(ctx, args[1])
+		d, release, err := vmstart.LockVM(ctx, client, args[1])
 		if err != nil {
 			return err
 		}
+		defer release()
 		if d.State == "running" {
 			return fmt.Errorf("%s", i18n.T(loc, "vm.resize.stop_first", args[1]))
 		}
@@ -644,10 +645,11 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if len(args) < 2 {
 			return fmt.Errorf("usage: reims-go vm compact <name>")
 		}
-		d, err := client.Show(ctx, args[1])
+		d, release, err := vmstart.LockVM(ctx, client, args[1])
 		if err != nil {
 			return err
 		}
+		defer release()
 		if d.State == "running" {
 			return fmt.Errorf("%s", i18n.T(loc, "vm.compact.stop_first", args[1]))
 		}

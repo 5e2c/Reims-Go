@@ -11,7 +11,83 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+func TestSuspendToFileRequiresSeal(t *testing.T) {
+	if err := SuspendToFile(context.Background(), t.TempDir(), "state", nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "seal callback") {
+		t.Fatalf("suspend without a seal callback: %v", err)
+	}
+}
+
+func TestSuspendMigrationFailedBeforeSeal(t *testing.T) {
+	addr, _ := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+		reply := map[string]any{}
+		switch req.Execute {
+		case "query-status":
+			reply["status"] = "paused"
+			reply["running"] = false
+		case "query-migrate":
+			reply["status"] = "failed"
+			reply["error-desc"] = "write failed"
+		case "quit":
+			t.Error("QEMU would exit after an incomplete save")
+		}
+		return map[string]any{"return": reply}, false
+	})
+	ctx := context.Background()
+	c, err := Dial(ctx, "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	err = suspendToFileConn(ctx, c, "state.tmp", nil, func(*Conn) error {
+		t.Error("an incomplete save reached seal")
+		return nil
+	})
+	if !errors.Is(err, ErrIncompleteSuspend) || !strings.Contains(err.Error(), "write failed") {
+		t.Fatalf("incomplete save = %v", err)
+	}
+}
+
+func TestCancelIncompleteSuspendRechecksTerminalStatus(t *testing.T) {
+	for _, terminal := range []string{"cancelled", "completed"} {
+		t.Run(terminal, func(t *testing.T) {
+			cancelled := false
+			addr, recorded := startMockQMP(t, func(req mockQMPReq) (map[string]any, bool) {
+				switch req.Execute {
+				case "query-migrate":
+					status := "active"
+					if cancelled {
+						status = terminal
+					}
+					return map[string]any{"return": map[string]any{"status": status}}, false
+				case "migrate_cancel":
+					cancelled = true
+				case "query-status":
+					return map[string]any{"return": map[string]any{"running": false, "status": "paused"}}, false
+				}
+				return map[string]any{"return": map[string]any{}}, false
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			c, err := Dial(ctx, "tcp", addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			want := terminal == "cancelled"
+			if got := cancelIncompleteSuspend(ctx, c); got != want {
+				t.Fatalf("safe discard = %t, want %t", got, want)
+			}
+			cmds := recorded()
+			if sawCont := len(cmds) > 0 && cmds[len(cmds)-1].Execute == "cont"; sawCont != want {
+				t.Fatalf("unexpected rollback commands: %v", cmds)
+			}
+		})
+	}
+}
 
 func TestAttachedFiles(t *testing.T) {
 	vmDir := t.TempDir()
@@ -76,7 +152,7 @@ func TestSuspendSealFailureDoesNotQuitSource(t *testing.T) {
 	}
 	defer c.Close()
 	sealErr := errors.New("unable to publish state")
-	if err := suspendToFileConn(ctx, c, "test.vmstate", nil, func(*Conn) error { return sealErr }); !errors.Is(err, sealErr) {
+	if err := suspendToFileConn(ctx, c, "test.vmstate", nil, func(*Conn) error { return sealErr }); !errors.Is(err, sealErr) || errors.Is(err, ErrIncompleteSuspend) {
 		t.Fatalf("suspend error = %v", err)
 	}
 	cmds := recorded()
@@ -217,7 +293,7 @@ func TestSuspendToFileFailureResumesPausedVM(t *testing.T) {
 	defer c.Close()
 
 	err = suspendToFileConn(context.Background(), c, `C:\VMs\mac\suspend.vmstate`, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "disk full") {
+	if !errors.Is(err, ErrIncompleteSuspend) || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("expected disk full error, got %v", err)
 	}
 	var sawCont bool

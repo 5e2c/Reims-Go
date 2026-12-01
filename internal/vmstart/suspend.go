@@ -41,6 +41,30 @@ func LockVM(ctx context.Context, c *reims.Client, name string) (reims.VMDetail, 
 	return cur, release, nil
 }
 
+// LockMutableVM protects configuration and media updates and rejects updates
+// while a published suspend state depends on the current configuration.
+func LockMutableVM(ctx context.Context, c *reims.Client, name string) (reims.VMDetail, func(), error) {
+	d, release, err := LockVM(ctx, c, name)
+	if err != nil {
+		return d, nil, err
+	}
+	if reims.HasSuspendState(d.Directory) {
+		release()
+		return d, nil, i18n.NewCodedError(c.Locale, "E_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
+	}
+	return d, release, nil
+}
+
+// LockVMForStop serializes graceful shutdown. Emergency shutdown is also
+// the escape path for a stalled operation that already holds the lock.
+func LockVMForStop(ctx context.Context, c *reims.Client, name string, force bool) (func(), error) {
+	if force {
+		return func() {}, nil
+	}
+	_, release, err := LockVM(ctx, c, name)
+	return release, err
+}
+
 func (p *Prep) checkSuspendRuntime(d reims.VMDetail) error {
 	kind := strings.ToLower(d.Kind)
 	if !p.Runtime.Manifest.HasCapability("vm-suspend") || strings.Contains(kind, "arm64") || strings.Contains(kind, "aarch64") {
@@ -87,7 +111,7 @@ func (p *Prep) SuspendSnapshot(ctx context.Context, d reims.VMDetail, progress f
 		return err
 	})
 	if err != nil {
-		return info, err
+		return info, cleanupSuspendAttempt(tmp, err)
 	}
 	waitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
@@ -108,6 +132,15 @@ func (p *Prep) SuspendSnapshot(ctx context.Context, d reims.VMDetail, progress f
 		}
 	}
 	return info, nil
+}
+
+func cleanupSuspendAttempt(tmp string, err error) error {
+	if errors.Is(err, qmp.ErrIncompleteSuspend) {
+		if removeErr := os.Remove(tmp); removeErr != nil && !os.IsNotExist(removeErr) {
+			return errors.Join(err, fmt.Errorf("remove incomplete snapshot: %w", removeErr))
+		}
+	}
+	return err
 }
 
 // ResumeSnapshot owns the incoming launch and snapshot consumption while

@@ -45,12 +45,16 @@ func (c *Conn) Close() error { return c.nc.Close() }
 
 type qmpReply struct {
 	Return json.RawMessage `json:"return"`
-	Error  *struct {
-		Class string `json:"class"`
-		Desc  string `json:"desc"`
-	} `json:"error"`
-	Event string `json:"event"`
+	Error  *commandError   `json:"error"`
+	Event  string          `json:"event"`
 }
+
+type commandError struct {
+	Class string `json:"class"`
+	Desc  string `json:"desc"`
+}
+
+func (e *commandError) Error() string { return e.Class + ": " + e.Desc }
 
 // Query runs one command with the default 5-second timeout and waits for its
 // JSON return value, skipping async events.
@@ -82,7 +86,7 @@ func (c *Conn) QueryWithTimeout(command string, args any, timeout time.Duration)
 			continue
 		}
 		if r.Error != nil {
-			return nil, fmt.Errorf("QMP %s: %s: %s", command, r.Error.Class, r.Error.Desc)
+			return nil, fmt.Errorf("QMP %s: %w", command, r.Error)
 		}
 		if r.Return != nil {
 			return append(json.RawMessage(nil), r.Return...), nil

@@ -46,6 +46,27 @@ type vmStatusReply struct {
 	Status  string `json:"status"`
 }
 
+// ErrIncompleteSuspend marks a save that QEMU rejected, failed, or cancelled.
+// The caller may remove its staging file once QEMU no longer writes to it.
+var ErrIncompleteSuspend = errors.New("incomplete suspend snapshot")
+
+type migrationFailure struct {
+	status string
+	desc   string
+}
+
+func (e *migrationFailure) Error() string {
+	if e.desc != "" {
+		return fmt.Sprintf("migration %s: %s", e.status, e.desc)
+	}
+	return "migration " + e.status
+}
+
+// A timeout or a dropped connection can hide a completed migration.
+type unknownSuspendOutcome struct{ error }
+
+func (e *unknownSuspendOutcome) Unwrap() error { return e.error }
+
 // SuspendToFile pauses a running Intel VM via QMP, writes a mapped-ram +
 // multifd file snapshot to vmstatePath, waits for completion, and shuts down
 // QEMU cleanly via `quit`.
@@ -54,7 +75,11 @@ type vmStatusReply struct {
 // (not postmigrate), SuspendToFile attempts to resume the guest with `cont` so
 // the running VM is not left frozen.
 func SuspendToFile(ctx context.Context, vmDir, vmstatePath string, onProgress func(MigrateProgress), seal func([]string) error) error {
-	c, err := Dial(ctx, "unix", SocketPath(vmDir))
+	if seal == nil {
+		return errors.New("suspend snapshot requires a seal callback")
+	}
+	addr := SocketPath(vmDir)
+	c, err := Dial(ctx, "unix", addr)
 	if err != nil {
 		return err
 	}
@@ -63,7 +88,21 @@ func SuspendToFile(ctx context.Context, vmDir, vmstatePath string, onProgress fu
 	if err != nil {
 		return err
 	}
-	return suspendToFileConn(ctx, c, vmstatePath, onProgress, func(*Conn) error { return seal(paths) })
+	err = suspendToFileConn(ctx, c, vmstatePath, onProgress, func(*Conn) error { return seal(paths) })
+	var unknown *unknownSuspendOutcome
+	if errors.As(err, &unknown) {
+		_ = c.Close()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		defer cancel()
+		fresh, dialErr := dialMigrateConnWithRetry(cleanup, "unix", addr, 3*time.Second)
+		if dialErr == nil {
+			defer fresh.Close()
+			if cancelIncompleteSuspend(cleanup, fresh) {
+				return fmt.Errorf("%w: %w", ErrIncompleteSuspend, err)
+			}
+		}
+	}
+	return err
 }
 
 func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgress func(MigrateProgress), seal func(*Conn) error) error {
@@ -88,13 +127,21 @@ func suspendToFileConn(ctx context.Context, c *Conn, vmstatePath string, onProgr
 		"channels": fileChannels(vmstatePath),
 	}
 	if err := c.ExecuteWithTimeout("migrate", args, migrateCmdTimeout); err != nil {
-		tryResumePaused(c)
-		return fmt.Errorf("start snapshot save: %w", err)
+		var rejected *commandError
+		if errors.As(err, &rejected) {
+			tryResumePaused(c)
+			return fmt.Errorf("%w: start snapshot save: %w", ErrIncompleteSuspend, err)
+		}
+		return &unknownSuspendOutcome{fmt.Errorf("start snapshot save: %w", err)}
 	}
 
 	if err := waitMigrateDone(ctx, c, onProgress); err != nil {
-		tryResumePaused(c)
-		return fmt.Errorf("save snapshot: %w", err)
+		var failed *migrationFailure
+		if errors.As(err, &failed) {
+			tryResumePaused(c)
+			return fmt.Errorf("%w: save snapshot: %w", ErrIncompleteSuspend, err)
+		}
+		return &unknownSuspendOutcome{fmt.Errorf("save snapshot: %w", err)}
 	}
 	if seal != nil {
 		if err := seal(c); err != nil {
@@ -223,6 +270,43 @@ func tryResumePaused(c *Conn) {
 	}
 }
 
+func cancelIncompleteSuspend(ctx context.Context, c *Conn) bool {
+	cancelSent := false
+	for ctx.Err() == nil {
+		info, err := queryMigration(c, 2*time.Second)
+		if err != nil {
+			return false
+		}
+		switch info.Status {
+		case "failed", "cancelled":
+			tryResumePaused(c)
+			return true
+		case "completed", "none", "":
+			return false
+		}
+		if !cancelSent {
+			// Completion can race cancellation. Check the terminal status
+			// even if QEMU rejects the cancel request.
+			_ = c.ExecuteWithTimeout("migrate_cancel", nil, 2*time.Second)
+			cancelSent = true
+		}
+		sleep(ctx, migratePollInterval)
+	}
+	return false
+}
+
+func queryMigration(c *Conn, timeout time.Duration) (migrateInfo, error) {
+	var info migrateInfo
+	raw, err := c.QueryWithTimeout("query-migrate", nil, timeout)
+	if err != nil {
+		return info, err
+	}
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return info, fmt.Errorf("parse query-migrate: %w", err)
+	}
+	return info, nil
+}
+
 func waitMigrateDone(ctx context.Context, c *Conn, onProgress func(MigrateProgress)) error {
 	deadline := time.Now().Add(migrateTotalTimeout)
 	for {
@@ -232,13 +316,9 @@ func waitMigrateDone(ctx context.Context, c *Conn, onProgress func(MigrateProgre
 		if time.Now().After(deadline) {
 			return errors.New("timed out waiting for migration to finish")
 		}
-		raw, err := c.QueryWithTimeout("query-migrate", nil, migrateCmdTimeout)
+		info, err := queryMigration(c, migrateCmdTimeout)
 		if err != nil {
 			return err
-		}
-		var info migrateInfo
-		if err := json.Unmarshal(raw, &info); err != nil {
-			return fmt.Errorf("parse query-migrate: %w", err)
 		}
 		prog := MigrateProgress{
 			Status:      info.Status,
@@ -256,11 +336,7 @@ func waitMigrateDone(ctx context.Context, c *Conn, onProgress func(MigrateProgre
 		case "completed":
 			return nil
 		case "failed", "cancelled":
-			desc := strings.TrimSpace(info.ErrorDesc)
-			if desc != "" {
-				return fmt.Errorf("migration %s: %s", info.Status, desc)
-			}
-			return fmt.Errorf("migration %s", info.Status)
+			return &migrationFailure{status: info.Status, desc: strings.TrimSpace(info.ErrorDesc)}
 		}
 		sleep(ctx, migratePollInterval)
 	}

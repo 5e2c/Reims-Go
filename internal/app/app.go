@@ -1512,7 +1512,7 @@ func (a *App) StopVM(name string, force bool) error {
 	if err != nil {
 		return err
 	}
-	_, release, err := vmstart.LockVM(a.baseCtx(), c, name)
+	release, err := vmstart.LockVMForStop(a.baseCtx(), c, name, force)
 	if err != nil {
 		return err
 	}
