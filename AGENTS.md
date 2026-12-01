@@ -6,7 +6,9 @@
 
 Reims-Go 是面向 Windows x86-64 的免编译 macOS 虚拟机桌面启动器与工作台，桌面窗口与命令行共用同一份 Go 核心。
 
-上游 [`steelbrain/reims-vgpu`](https://github.com/steelbrain/reims-vgpu) 提供虚拟显卡引擎、Metal 转 Vulkan 运行库与底层命令行工具。本仓库负责客户端界面、命令行外壳、硬件体检、宿客协作、恢复点与插件托管。便携运行时的编译、依赖补丁、打包与预览发布由 [Reims vGPU fork 的构建流水线](https://github.com/yxc0915/reims-vgpu/blob/master/.github/workflows/runtime-preview.yml) 独立负责。
+`steelbrain/reims-vgpu` 是虚拟显卡引擎、Metal 转 Vulkan 运行库与底层命令行工具的技术上游。本仓库负责客户端界面、命令行外壳、硬件体检、宿客协作、恢复点与插件托管。 [技术上游](https://github.com/steelbrain/reims-vgpu)
+
+Reims-Go 发布的便携运行时基于团队独立维护的 `reims-go/reims-vgpu` 和 `reims-go/qemu-reims-vgpu` 构建。运行时维护仓库通过 `vendor/qemu` 固定团队 QEMU 仓库的提交，并负责编译、依赖补丁、打包和预览发布。 [运行时维护仓库](https://github.com/reims-go/reims-vgpu) · [QEMU 维护仓库](https://github.com/reims-go/qemu-reims-vgpu) · [运行时构建流程](https://github.com/reims-go/reims-vgpu/blob/master/.github/workflows/runtime-preview.yml)
 
 ## 存储与调试目录纪律
 
