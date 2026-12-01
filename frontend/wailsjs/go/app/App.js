@@ -318,6 +318,14 @@ export function GetVMThumbnailWithDriver(arg1, arg2) {
   return window['go']['app']['App']['GetVMThumbnailWithDriver'](arg1, arg2);
 }
 
+export function GetVMTimezone(arg1) {
+  return window['go']['app']['App']['GetVMTimezone'](arg1);
+}
+
+export function GetVMTimezoneWithDriver(arg1, arg2) {
+  return window['go']['app']['App']['GetVMTimezoneWithDriver'](arg1, arg2);
+}
+
 export function InspectPluginArchive(arg1) {
   return window['go']['app']['App']['InspectPluginArchive'](arg1);
 }
@@ -592,6 +600,14 @@ export function SetVMSSHUserWithDriver(arg1, arg2, arg3) {
 
 export function SetVMSharedFolderMode(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetVMSharedFolderMode'](arg1, arg2, arg3);
+}
+
+export function SetVMTimezone(arg1, arg2) {
+  return window['go']['app']['App']['SetVMTimezone'](arg1, arg2);
+}
+
+export function SetVMTimezoneWithDriver(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetVMTimezoneWithDriver'](arg1, arg2, arg3);
 }
 
 export function ShowMainWindow() {
