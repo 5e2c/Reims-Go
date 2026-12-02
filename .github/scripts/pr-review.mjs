@@ -9,8 +9,12 @@ const MAX_FILES = 300;
 const MAX_DIFF_LENGTH = 400_000;
 const MAX_FILE_LENGTH = 36_000;
 const CI_WAIT_MS = 240_000;
+const CI_APPEAR_WAIT_MS = 60_000;
 const MAX_FINDINGS = 5;
 const MAX_PENDING_CHECKS = 3;
+const MAX_PREVIOUS_COMMENTS = 8;
+const MARKER_PREFIX = "<!-- reims-pr-review ";
+const SKIP_CI_PATTERN = /\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]/i;
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 const REVIEW_SECTIONS = ["value", "upgrade", "ui", "implementation"];
 const DECISIONS = new Set(["merge", "changes", "verify", "decline"]);
@@ -54,7 +58,18 @@ async function githubRequest(url, token, body) {
   }
 }
 
-function diffAnchors(patch) {
+export function hasSkipCIToken(message) {
+  return typeof message === "string" && SKIP_CI_PATTERN.test(message);
+}
+
+export function shouldSkipAutoReview({ isManual, draft, commitMessage }) {
+  if (isManual) return null;
+  if (draft) return "PR is a draft";
+  if (hasSkipCIToken(commitMessage)) return "head commit requested [skip ci]";
+  return null;
+}
+
+export function diffAnchors(patch) {
   const anchors = new Set();
   let left = 0;
   let right = 0;
@@ -68,14 +83,14 @@ function diffAnchors(patch) {
     } else if (row.startsWith("-")) {
       anchors.add("LEFT:" + left++);
     } else if (row.startsWith(" ")) {
+      anchors.add("RIGHT:" + right++);
       left++;
-      right++;
     }
   }
   return anchors;
 }
 
-function selectDiffs(files, budget = MAX_DIFF_LENGTH) {
+export function selectDiffs(files, budget = MAX_DIFF_LENGTH) {
   const diffs = [];
   const locations = new Map();
   let partial = 0;
@@ -83,10 +98,14 @@ function selectDiffs(files, budget = MAX_DIFF_LENGTH) {
     const hunks = file.patch?.split(/(?=^@@ -)/m).filter((hunk) => HUNK.test(hunk));
     if (!hunks?.length) continue;
     const diff = { path: file.filename, patch: "" };
+    let included = 0;
     for (const hunk of hunks) {
       const candidate = diff.patch + hunk;
       const size = JSON.stringify({ ...diff, patch: candidate }).length;
-      if (size <= budget && size <= MAX_FILE_LENGTH) diff.patch = candidate;
+      if (size <= budget && size <= MAX_FILE_LENGTH) {
+        diff.patch = candidate;
+        included++;
+      }
     }
     if (!diff.patch) continue;
     const anchors = diffAnchors(diff.patch);
@@ -94,7 +113,7 @@ function selectDiffs(files, budget = MAX_DIFF_LENGTH) {
     diffs.push(diff);
     locations.set(diff.path, anchors);
     budget -= JSON.stringify(diff).length + 1;
-    if (anchors.size < file.changes) partial++;
+    if (included < hunks.length) partial++;
   }
   return { diffs, locations, partial };
 }
@@ -109,13 +128,14 @@ const instructions = [
   "4. 找出重复路径、可以复用的现有实现和多余的防御分支。明确哪些检查重复、不可达或会吞错，保留覆盖真实边界条件的处理。",
   "5. 结合该 PR 当前提交的 CI 记录核对已执行的关键流程，列出尚需人工或真机实测的用例，每条写清入口、旧数据条件或预期结果。只承认输入中明确通过的步骤。",
   "CI 记录对应 PR 的 head 提交。若主线同一流程已有新改动，或 PR 修改了 CI 本身，检查合入当前主线还需要哪些验证。",
+  "若输入包含 previousReview（上一轮自动审核记录），先核对其中指出的问题是否已修复；对未改动代码仅报告新发现的 P1/P2 实质问题，不再对未改动代码反复新增 P3 建议，避免多轮审查发散。",
   "最后用实际证据给出合并建议。缺少关键测试、主线对照或重要文件时标明限制。存在阻塞问题时指出合并前必须解决的事项。",
   "只返回一个 JSON 对象，不加前言、后记或 Markdown。包含 language、value、upgrade、ui、implementation、decision、reason、pending_checks 和 findings。",
   "四项短结论每项最多 75 字。decision 为 merge、changes、verify 或 decline，reason 用一句话给出依据，最多 110 字。",
   "pending_checks 最多 3 条，每条最多 75 字。全部有证据时返回空数组。无行内发现时 findings 为空数组。",
   "行内发现只报告有证据的可操作问题，避免格式偏好、猜测或可执行的攻击步骤。",
-  "每条包含 path、side、line、priority、body。side 为 RIGHT（新增）或 LEFT（删除）。",
-  "line 使用 diff hunk 对应的文件行号，只能锚定到改动行。priority 为 P1、P2 或 P3。",
+  "每条包含 path、side、line、priority、body。side 为 RIGHT（新增或上下文行）或 LEFT（删除行）。",
+  "line 使用 diff hunk 对应的文件行号，只能锚定到 diff 内的改动行或相邻上下文行。priority 为 P1、P2 或 P3。",
   "行内发现按影响从大到小排列，最多 5 条。body 每条最多 130 字，简述触发条件、影响及建议，使用纯文本，不抄录代码或外部链接。",
   "如果差异为空，如实说明覆盖限制并选择 verify。",
   "结果语言为英语或简体中文时省略 labels。其他语言须返回 labels 对象，沿用下列键，将各值翻译为结果语言。保持短标签简洁。",
@@ -240,7 +260,7 @@ function localizedCopy({ language, labels }) {
   }));
 }
 
-function parseReviewJSON(answer) {
+export function parseReviewJSON(answer) {
   const fenced = [...answer.matchAll(/```(?:json)?[^\S\n]*\n([\s\S]*?)\n```/gi)].map((match) => match[1]);
   const object = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
   for (const candidate of [answer, ...fenced, object]) {
@@ -266,7 +286,7 @@ function plainMarkdown(value) {
     .replace(/[\\`*_~<>&[\]#!|]/g, "\\$&");
 }
 
-function inlineComments(findings, locations) {
+export function inlineComments(findings, locations) {
   const comments = [];
   const seen = new Set();
   for (const finding of findings) {
@@ -288,12 +308,69 @@ function inlineComments(findings, locations) {
   return comments;
 }
 
-async function alreadyReviewed(github, path, marker) {
+export function extractPreviousReview(reviews, reviewComments = [], changedFilesSince = null) {
+  const latest = reviews.findLast((review) => review.user?.login === "github-actions[bot]"
+    && review.state === "COMMENTED" && review.body?.startsWith(MARKER_PREFIX));
+  if (!latest) return null;
+  const body = latest.body.replace(/^<!--[^\n]*-->\r?\n?/, "").trim();
+  const result = {
+    commit: latest.commit_id || null,
+    summary: shortText(body, 1200),
+    inlineFindings: reviewComments.slice(0, MAX_PREVIOUS_COMMENTS).map((comment) => ({
+      path: comment.path,
+      side: comment.side ?? "RIGHT",
+      line: comment.line ?? comment.original_line ?? null,
+      body: shortText(comment.body ?? "", 160),
+    })),
+  };
+  if (Array.isArray(changedFilesSince)) {
+    result.changedFilesSincePreviousReview = changedFilesSince.slice(0, 60);
+  }
+  return result;
+}
+
+async function fetchReviewHistory(github, repoPath, path, headSha, marker) {
+  const botReviews = [];
+  let reviewed = false;
   for (let page = 1; ; page++) {
     const { data, link } = await github(path + "/reviews?per_page=100&page=" + page);
-    if (data.some((review) => review.user?.login === "github-actions[bot]"
-      && review.state === "COMMENTED" && review.body?.startsWith(marker + "\n"))) return true;
-    if (!link?.includes('rel="next"')) return false;
+    for (const review of data) {
+      if (review.user?.login !== "github-actions[bot]" || review.state !== "COMMENTED") continue;
+      if (review.body?.startsWith(marker + "\n")) reviewed = true;
+      if (review.body?.startsWith(MARKER_PREFIX)) botReviews.push(review);
+    }
+    if (reviewed || !link?.includes('rel="next"')) break;
+  }
+  if (reviewed) return { alreadyReviewed: true, previousReview: null };
+  const latest = botReviews.at(-1);
+  if (!latest) return { alreadyReviewed: false, previousReview: null };
+  let comments = [];
+  try {
+    ({ data: comments } = await github(path + "/reviews/" + latest.id + "/comments?per_page=100"));
+  } catch {
+    comments = [];
+  }
+  let changedSince = null;
+  if (latest.commit_id && latest.commit_id !== headSha) {
+    try {
+      const { data: comparison } = await github(repoPath + "/compare/" + latest.commit_id + "..." + headSha + "?per_page=1");
+      changedSince = (comparison.files ?? []).map((file) => file.filename);
+    } catch {
+      changedSince = null;
+    }
+  }
+  return {
+    alreadyReviewed: false,
+    previousReview: extractPreviousReview(botReviews, comments, changedSince),
+  };
+}
+
+async function fetchHeadCommitMessage(github, repoPath, sha) {
+  try {
+    const { data } = await github(repoPath + "/commits/" + sha);
+    return data?.commit?.message ?? "";
+  } catch {
+    return "";
   }
 }
 
@@ -311,9 +388,11 @@ async function listChangedFiles(github, path) {
   return files.slice(0, MAX_FILES);
 }
 
-async function waitForCI(github, repoPath, pull, number) {
+async function waitForCI(github, repoPath, pull, number, { skipCI = false } = {}) {
   if (pull.base.ref !== pull.base.repo.default_branch || !pull.head.repo) return { status: "unavailable" };
-  const deadline = Date.now() + CI_WAIT_MS;
+  const startedAt = Date.now();
+  const deadline = startedAt + CI_WAIT_MS;
+  const appearDeadline = startedAt + CI_APPEAR_WAIT_MS;
   const path = repoPath + "/actions/workflows/ci.yml/runs?event=pull_request&per_page=20&head_sha=" + pull.head.sha;
   for (;;) {
     const { data } = await github(path);
@@ -330,8 +409,9 @@ async function waitForCI(github, repoPath, pull, number) {
         steps: (steps ?? []).map(({ name, conclusion }) => ({ name, conclusion })),
       };
     }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0 || pull.mergeable === false) {
+    const now = Date.now();
+    const remaining = deadline - now;
+    if (remaining <= 0 || pull.mergeable === false || (!run && (skipCI || now >= appearDeadline))) {
       return { status: run?.status ?? "unavailable", id: run?.id, attempt: run?.run_attempt, url: run?.html_url };
     }
     await delay(Math.min(20_000, remaining));
@@ -367,7 +447,7 @@ async function mainlineContext(github, repoPath, pull, files) {
   };
 }
 
-function reviewSummary(copy, assessment, ci, incomplete, mainMoved, mergeable) {
+export function reviewSummary(copy, assessment, ci, incomplete, mainMoved, mergeable) {
   const lines = [];
   for (const key of REVIEW_SECTIONS) {
     lines.push("- **" + copy[key] + "**　" + plainMarkdown(shortText(assessment[key], 75)));
@@ -424,12 +504,24 @@ export async function run() {
     return;
   }
 
+  const isManual = !event.pull_request;
+  const headCommitMessage = !isManual && pull.draft ? "" : await fetchHeadCommitMessage(github, repoPath, pull.head.sha);
+  const skipReason = shouldSkipAutoReview({ isManual, draft: Boolean(pull.draft), commitMessage: headCommitMessage });
+  if (skipReason) {
+    console.log("PR review skipped: " + skipReason);
+    return;
+  }
+
   const revision = snapshot(pull).join(":");
-  const [files, ci] = await Promise.all([listChangedFiles(github, path), waitForCI(github, repoPath, pull, number)]);
+  const [files, ci] = await Promise.all([
+    listChangedFiles(github, path),
+    waitForCI(github, repoPath, pull, number, { skipCI: hasSkipCIToken(headCommitMessage) }),
+  ]);
   const mainline = await mainlineContext(github, repoPath, pull, files);
-  const marker = "<!-- reims-pr-review " + [revision, mainline.sha, ci.id ?? "none",
+  const marker = MARKER_PREFIX + [revision, mainline.sha, ci.id ?? "none",
     ci.attempt ?? "none", ci.conclusion ?? ci.status].join(":") + " -->";
-  if (await alreadyReviewed(github, path, marker)) {
+  const history = await fetchReviewHistory(github, repoPath, path, pull.head.sha, marker);
+  if (history.alreadyReviewed) {
     console.log("This PR revision has already been reviewed");
     return;
   }
@@ -445,7 +537,7 @@ export async function run() {
   }
 
   const { refPath, ...comparison } = mainline;
-  const assessment = await reviewDiffs({
+  const reviewInput = {
     title: pull.title.slice(0, 300),
     description: (pull.body ?? "").slice(0, 3500),
     head: pull.head.sha,
@@ -454,7 +546,12 @@ export async function run() {
     coverage: { reviewedFiles: diffs.length, changedFiles: pull.changed_files, partialFiles: partial },
     ci: { ...ci, changesCIWorkflow: files.some((file) => file.filename === ".github/workflows/ci.yml") },
     diffs,
-  }, files.some((file) => file.filename.startsWith("frontend/") || file.previous_filename?.startsWith("frontend/")));
+  };
+  if (history.previousReview) reviewInput.previousReview = history.previousReview;
+  const assessment = await reviewDiffs(
+    reviewInput,
+    files.some((file) => file.filename.startsWith("frontend/") || file.previous_filename?.startsWith("frontend/")),
+  );
   const { findings } = assessment;
   const copy = localizedCopy(assessment);
   const comments = inlineComments(findings, locations);
